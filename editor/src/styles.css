@@ -318,16 +318,19 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .action-picker-value { display: flex; align-items: baseline; min-width: 0; gap: 6px; }
 .action-picker-value strong { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .action-picker-value small { flex: 0 1 auto; overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.action-picker-popover { position: absolute; z-index: 12; top: calc(100% + 6px); right: 0; width: min(360px, calc(100vw - 30px)); max-height: min(440px, calc(100dvh - 110px)); overflow: hidden; padding: 6px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-raised); box-shadow: var(--shadow-popover); }
+.action-picker-popover { position: absolute; z-index: 12; top: calc(100% + 6px); right: 0; display: flex; flex-direction: column; width: min(360px, calc(100vw - 30px)); overflow: hidden; padding: 6px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-raised); box-shadow: var(--shadow-popover); }
+.action-picker-popover.opens-above { top: auto; bottom: calc(100% + 6px); }
 .action-picker-search { position: relative; display: flex; align-items: center; margin-bottom: 5px; }
 .action-picker-search > svg { position: absolute; left: 10px; width: 14px; height: 14px; color: var(--text-muted); pointer-events: none; }
 .action-picker-search input { height: 33px; padding: 0 9px 0 31px; border-color: var(--border); background: var(--surface-muted); font-size: 13px; }
-.action-picker-list { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; }
+.action-picker-list { min-height: 0; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; }
 .action-picker-group { display: grid; gap: 2px; padding: 3px 0 5px; }
 .action-picker-group + .action-picker-group { border-top: 1px solid var(--border); }
 .action-picker-group-label { padding: 6px 8px 3px; color: var(--text-muted); font-size: 10px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
 .action-picker-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; width: 100%; gap: 10px; padding: 7px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); text-align: left; }
 .action-picker-option:hover, .action-picker-option.is-active { background: var(--surface-muted); }
+.action-picker-option.is-disabled { color: var(--text-muted); cursor: not-allowed; }
+.action-picker-option.is-disabled:hover { background: transparent; }
 .action-picker-option > span { display: grid; min-width: 0; gap: 1px; }
 .action-picker-option strong { overflow: hidden; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .action-picker-option small { overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
@@ -716,7 +719,12 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .trigger-logic-control select { width: 100%; }
 .trigger-logic-status:empty { display: none; }
 .trigger-logic-status .field-state-wrap { justify-content: flex-end; }
-.chain-field { display: grid; gap: 7px; max-width: 390px; }
+.chain-state-row { grid-template-columns: minmax(0, 1fr) minmax(280px, 320px); align-items: center; gap: 22px; padding: 14px 16px; }
+.chain-state-copy { display: grid; gap: 3px; min-width: 0; }
+.chain-state-copy strong { font-size: 13px; }
+.chain-state-copy span { color: var(--text-muted); font-size: 13px; }
+.chain-state-control { min-width: 0; }
+.chain-state-control .field-state-wrap { justify-content: flex-start; margin-top: 7px; }
 .advanced-copy { display: grid; gap: 10px; color: var(--text-soft); font-size: 13px; line-height: 1.5; }
 .advanced-copy p { margin: 0; }
 .advanced-copy a { display: inline-flex; align-items: center; gap: 5px; width: fit-content; color: var(--text); font-size: 13px; font-weight: 650; }
@@ -748,7 +756,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .modal-icon svg { width: 17px; height: 17px; }
 .modal h2 { margin-bottom: 8px; font-size: 18px; }
 .modal p { margin-bottom: 18px; color: var(--text-soft); font-size: 13px; line-height: 1.55; }
-.reference-block { display: grid; gap: 5px; margin-bottom: 20px; padding: 11px 12px; border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--border)); border-radius: 7px; background: var(--danger-soft); color: var(--danger); font-size: 13px; }
+.reference-block { display: grid; gap: 5px; margin-bottom: 20px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-muted); color: var(--text); font-size: 13px; }
 .reference-block strong { font-size: 13px; }
 .reference-block span { color: var(--text-soft); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -782,7 +790,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
   .payload-mode-row { grid-template-columns: 1fr; gap: 10px; }
   .override-field { grid-template-columns: minmax(0, 320px) 32px; grid-template-areas: "copy copy" "control utility" "status status"; justify-content: start; gap: 10px; }
   .override-setting { width: 100%; }
-  .insertion-empty-state, .insertion-footer { grid-template-columns: 1fr; gap: 10px; }
+  .insertion-empty-state, .insertion-footer, .chain-state-row { grid-template-columns: 1fr; gap: 10px; }
   .insertion-add-control { justify-self: start; }
   .insertion-footer { justify-content: flex-start; }
   .insertion-add-control { width: min(100%, 320px); }
@@ -823,7 +831,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
   .insert-disclosure-section .defaults-disclosure .disclosure-body { padding-inline: 15px; }
   .override-grid, .unsupported-grid { grid-template-columns: 1fr; }
   .override-field { grid-template-columns: minmax(0, 320px) 32px; grid-template-areas: "copy copy" "control utility" "status status"; justify-content: start; gap: 10px; }
-  .insertion-empty-state, .insertion-footer { grid-template-columns: 1fr; gap: 10px; }
+  .insertion-empty-state, .insertion-footer, .chain-state-row { grid-template-columns: 1fr; gap: 10px; }
   .insertion-add-control { justify-self: start; }
   .insertion-footer { justify-content: flex-start; }
   .insertion-add-control { width: min(100%, 320px); }

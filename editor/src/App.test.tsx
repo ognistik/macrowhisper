@@ -398,21 +398,49 @@ describe('configuration editor interactions', () => {
     await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
+    expect(screen.getByText('Uses Defaults · Stops')).toBeInTheDocument()
     await user.click(screen.getByText('Chaining', { selector: 'strong' }))
 
     const nextAction = screen.getByRole('combobox', { name: 'Next action' })
     await user.click(nextAction)
     let choices = screen.getByRole('listbox', { name: 'Next action choices' })
-    expect(within(choices).getByRole('option', { name: /Use Defaults next action/ })).toBeInTheDocument()
+    expect(within(choices).getByRole('option', { name: /Use Defaults/ })).toBeInTheDocument()
     expect(within(choices).getByRole('option', { name: /Stop chain/ })).toBeInTheDocument()
     expect(within(choices).queryByRole('option', { name: /dailyNotes/ })).not.toBeInTheDocument()
     await user.click(within(choices).getByRole('option', { name: /Stop chain/ }))
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.nextAction).toBe(''))
+    expect(screen.getByText('Stops after this action', { selector: 'strong' })).toBeInTheDocument()
 
     await user.click(nextAction)
     choices = screen.getByRole('listbox', { name: 'Next action choices' })
-    await user.click(within(choices).getByRole('option', { name: /Use Defaults next action/ }))
+    await user.click(within(choices).getByRole('option', { name: /Use Defaults/ }))
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.nextAction).toBeNull())
+  })
+
+  it('marks the current Default and prevents an explicit chain loop', async () => {
+    const user = userEvent.setup()
+    const store = new FixtureStore('populated', { writeDelayMs: 0 })
+    store.externalChange((snapshot) => {
+      snapshot.defaults.nextAction = 'quickReply'
+      snapshot.inserts.quickReply.nextAction = 'dailyNotes'
+    })
+    render(<App store={store} />)
+
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
+    expect(screen.getByText('Uses Defaults · quickReply when first')).toBeInTheDocument()
+    await user.click(screen.getByText('Chaining', { selector: 'strong' }))
+
+    const nextAction = screen.getByRole('combobox', { name: 'Next action' })
+    expect(nextAction).toHaveTextContent('Use Defaults')
+    expect(nextAction).toHaveTextContent('quickReply when first')
+    await user.click(nextAction)
+    const choices = screen.getByRole('listbox', { name: 'Next action choices' })
+    const explicitDefault = within(choices).getByRole('option', { name: /quickReply \(current Default\)/ })
+    expect(explicitDefault).toBeDisabled()
+    expect(explicitDefault).toHaveTextContent('Creates loop')
   })
 
   it('labels the fixture as an in-memory preview instead of a connected configuration', async () => {
@@ -1982,6 +2010,33 @@ describe('configuration editor interactions', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog', { name: /Delete/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
+  })
+
+  it('clears inbound links while deleting an Insert', async () => {
+    const user = userEvent.setup()
+    const store = new FixtureStore('populated', { writeDelayMs: 0 })
+    store.externalChange((snapshot) => {
+      snapshot.defaults.nextAction = 'quickReply'
+      snapshot.urls.search.nextAction = 'quickReply'
+    })
+    render(<App store={store} />)
+
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    await user.click(within(actionList).getByRole('option', { name: /quickReply/ }))
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+
+    const dialog = screen.getByRole('dialog', { name: /Delete/ })
+    expect(within(dialog).getByText('Used in 2 places. Deleting it will clear those links.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Defaults › Default next action')).toBeInTheDocument()
+    expect(within(dialog).getByText('URLs › search › Next action')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Clear links and delete' }))
+
+    await waitFor(() => expect(store.getSnapshot().inserts.quickReply).toBeUndefined())
+    expect(store.getSnapshot().defaults.nextAction).toBe('')
+    expect(store.getSnapshot().urls.search.nextAction).toBe('')
+    expect(screen.queryByRole('dialog', { name: /Delete/ })).not.toBeInTheDocument()
   })
 
   it('uses the mobile navigation as a sequential action browser', async () => {

@@ -89,26 +89,26 @@ describe('FixtureStore transactions', () => {
     expect(store.getSnapshot().inserts['renamed.with.dots'].action).toBe('payload')
   })
 
-  it('renames references in one transaction and guards deletion references', async () => {
+  it('renames references and clears inbound links when deleting', async () => {
     const store = new FixtureStore()
     await store.mutate(store.request([
       edit(['defaults', 'nextAction'], 'dailyNotes'),
       edit(['inserts', 'quickReply', 'nextAction'], 'dailyNotes'),
+      edit(['urls', 'search', 'nextAction'], 'dailyNotes'),
     ]))
 
     const renamed = await store.renameInsert('dailyNotes', 'notes.with.dots')
     expect(renamed.snapshot.defaults.nextAction).toBe('notes.with.dots')
     expect(renamed.snapshot.inserts.quickReply.nextAction).toBe('notes.with.dots')
+    expect(renamed.snapshot.urls.search.nextAction).toBe('notes.with.dots')
     expect(renamed.snapshot.inserts['notes.with.dots']).toBeDefined()
     expect(renamed.snapshot.inserts.dailyNotes).toBeUndefined()
 
-    await expect(store.deleteInsert('notes.with.dots')).rejects.toMatchObject({ code: 'validation', path: ['inserts', 'notes.with.dots'] })
-    await store.mutate(store.request([
-      edit(['defaults', 'nextAction'], ''),
-      edit(['inserts', 'quickReply', 'nextAction'], ''),
-    ]))
-    await store.deleteInsert('notes.with.dots')
-    expect(store.getSnapshot().inserts['notes.with.dots']).toBeUndefined()
+    const deleted = await store.deleteInsert('notes.with.dots')
+    expect(deleted.snapshot.defaults.nextAction).toBe('')
+    expect(deleted.snapshot.inserts.quickReply.nextAction).toBe('')
+    expect(deleted.snapshot.urls.search.nextAction).toBe('')
+    expect(deleted.snapshot.inserts['notes.with.dots']).toBeUndefined()
   })
 
   it('serializes same-tab field writes but rejects writes after an external change', async () => {

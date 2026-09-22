@@ -8,6 +8,7 @@ export interface ActionPickerOption {
   detail?: string
   group: string
   keywords?: string
+  disabled?: boolean
 }
 
 interface ActionPickerProps {
@@ -39,9 +40,11 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
+  const [placement, setPlacement] = useState({ above: false, maxHeight: 440 })
 
   const selected = options.find((option) => option.value === value)
   const filtered = useMemo(() => {
@@ -55,7 +58,9 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
 
   useEffect(() => {
     if (!open) return
-    setActiveIndex(Math.max(0, filtered.findIndex((option) => option.value === value)))
+    const selectedIndex = filtered.findIndex((option) => option.value === value && !option.disabled)
+    const firstEnabledIndex = filtered.findIndex((option) => !option.disabled)
+    setActiveIndex(selectedIndex >= 0 ? selectedIndex : Math.max(0, firstEnabledIndex))
   }, [filtered, open, value])
 
   useEffect(() => {
@@ -68,6 +73,30 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
     return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
   }, [open])
 
+  useEffect(() => {
+    if (!open) return
+    const updatePlacement = () => {
+      const trigger = triggerRef.current?.getBoundingClientRect()
+      if (!trigger) return
+      const below = window.innerHeight - trigger.bottom - 12
+      const above = trigger.top - 12
+      const opensAbove = below < 260 && above > below
+      const available = opensAbove ? above : below
+      setPlacement({ above: opensAbove, maxHeight: Math.min(440, Math.max(180, available)) })
+    }
+    updatePlacement()
+    window.addEventListener('resize', updatePlacement)
+    return () => window.removeEventListener('resize', updatePlacement)
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const option = filtered[activeIndex]
+    if (!option || option.disabled) return
+    const optionId = `${listboxId}-option-${option.value.replace(/[^a-zA-Z0-9_-]/g, '-')}`
+    document.getElementById(optionId)?.scrollIntoView?.({ block: 'nearest' })
+  }, [activeIndex, filtered, listboxId, open])
+
   const close = (returnFocus = false) => {
     setOpen(false)
     setQuery('')
@@ -75,6 +104,7 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
   }
 
   const select = (option: ActionPickerOption) => {
+    if (option.disabled) return
     onChange(option.value)
     close(true)
   }
@@ -95,16 +125,21 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
       close(false)
       return
     }
-    if (filtered.length === 0) return
+    const enabledIndexes = filtered.flatMap((option, index) => option.disabled ? [] : [index])
+    if (enabledIndexes.length === 0) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const direction = event.key === 'ArrowDown' ? 1 : -1
-      setActiveIndex((current) => (current + direction + filtered.length) % filtered.length)
+      setActiveIndex((current) => {
+        const currentPosition = enabledIndexes.indexOf(current)
+        const start = currentPosition >= 0 ? currentPosition : direction > 0 ? -1 : 0
+        return enabledIndexes[(start + direction + enabledIndexes.length) % enabledIndexes.length]
+      })
       return
     }
     if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault()
-      setActiveIndex(event.key === 'Home' ? 0 : filtered.length - 1)
+      setActiveIndex(event.key === 'Home' ? enabledIndexes[0] : enabledIndexes.at(-1)!)
       return
     }
     if (event.key === 'Enter') {
@@ -153,7 +188,7 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
       </button>
 
       {open && (
-        <div className="action-picker-popover">
+        <div className={`action-picker-popover${placement.above ? ' opens-above' : ''}`} style={{ maxHeight: placement.maxHeight }}>
           <label className="action-picker-search" htmlFor={searchId}>
             <MagnifyingGlassIcon aria-hidden="true" />
             <span className="sr-only">Search {label.toLocaleLowerCase()}</span>
@@ -174,7 +209,7 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
               onKeyDown={handleListKeyDown}
             />
           </label>
-          <div id={listboxId} className="action-picker-list" role="listbox" aria-label={`${label} choices`}>
+          <div ref={listRef} id={listboxId} className="action-picker-list" role="listbox" aria-label={`${label} choices`}>
             {grouped.map((group) => (
               <div key={group.name} className="action-picker-group" role="group" aria-label={group.name}>
                 <div className="action-picker-group-label">{group.name}</div>
@@ -189,9 +224,11 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
                       id={optionId}
                       type="button"
                       role="option"
-                      className={active ? 'action-picker-option is-active' : 'action-picker-option'}
+                      className={`${active ? 'action-picker-option is-active' : 'action-picker-option'}${option.disabled ? ' is-disabled' : ''}`}
                       aria-selected={selectedOption}
-                      onMouseMove={() => setActiveIndex(index)}
+                      aria-disabled={option.disabled || undefined}
+                      disabled={option.disabled}
+                      onMouseMove={() => { if (!option.disabled) setActiveIndex(index) }}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => select(option)}
                     >

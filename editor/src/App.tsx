@@ -679,8 +679,9 @@ function cloneValue<T>(value: T): T {
   return structuredClone(value)
 }
 
-function sourceForAction(name: string, action: InsertConfig): 'custom' | 'inherited' | 'template' | 'invalid' {
-  if (name === 'brokenLink' || action.nextAction === 'does-not-exist' || action.triggerLogic === 'xor') return 'invalid'
+function sourceForAction(action: InsertConfig, snapshot: ConfigSnapshot): 'custom' | 'inherited' | 'template' | 'invalid' {
+  const nextAction = typeof action.nextAction === 'string' ? action.nextAction.trim() : ''
+  if ((nextAction && !findAction(snapshot, nextAction)) || action.triggerLogic === 'xor') return 'invalid'
   if (action.action === '.autoPaste' || action.action === '.none') return 'template'
   if (overrideFields.every((field) => action[field] === null || action[field] === undefined)) return 'inherited'
   return 'custom'
@@ -844,13 +845,33 @@ function actionOptions(snapshot: ConfigSnapshot, currentPath?: string[]): Select
   return options
 }
 
+function findAction(snapshot: ConfigSnapshot, name: string): { group: ActionGroup; action: InsertConfig } | undefined {
+  for (const group of groups) {
+    const action = snapshot[group.id][name]
+    if (action) return { group: group.id, action }
+  }
+  return undefined
+}
+
+function nextActionCreatesCycle(snapshot: ConfigSnapshot, sourceName: string, targetName: string): boolean {
+  const visited = new Set<string>()
+  let current = targetName
+  while (current) {
+    if (current === sourceName || visited.has(current)) return true
+    visited.add(current)
+    const next = findAction(snapshot, current)?.action.nextAction
+    current = typeof next === 'string' ? next.trim() : ''
+  }
+  return false
+}
+
 function inboundReferences(snapshot: ConfigSnapshot, name: string): string[] {
   const inbound: string[] = []
-  if (snapshot.defaults.activeAction === name) inbound.push('Defaults › Fallback action')
-  if (snapshot.defaults.nextAction === name) inbound.push('Defaults › Default next action')
+  if (typeof snapshot.defaults.activeAction === 'string' && snapshot.defaults.activeAction.trim() === name) inbound.push('Defaults › Fallback action')
+  if (typeof snapshot.defaults.nextAction === 'string' && snapshot.defaults.nextAction.trim() === name) inbound.push('Defaults › Default next action')
   for (const group of groups) {
     for (const [actionName, action] of Object.entries(snapshot[group.id])) {
-      if (action.nextAction === name) inbound.push(`${group.label} › ${actionName} › Next action`)
+      if (typeof action.nextAction === 'string' && action.nextAction.trim() === name) inbound.push(`${group.label} › ${actionName} › Next action`)
     }
   }
   return inbound
@@ -2445,9 +2466,12 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
   // error states hold canonical text, as does the configuration snapshot.
   const payload = payloadEntry?.status === 'dirty' ? storedPayload : presentMacrowhisperInsertPayload(storedPayload)
   const payloadMode = storedPayload === '.autoPaste' ? 'autoPaste' : storedPayload === '.none' ? 'none' : 'text'
-  const source = sourceForAction(selectedName, { ...action, action: storedPayload })
+  const source = sourceForAction({ ...action, action: storedPayload }, snapshot)
+  const savedNextAction = typeof action.nextAction === 'string' ? action.nextAction.trim() : ''
+  const savedNextActionUnavailable = Boolean(savedNextAction && !findAction(snapshot, savedNextAction))
+  const invalidDisclosure: 'conditions' | 'triggers' | 'chaining' | null = savedNextActionUnavailable ? 'chaining' : action.triggerLogic === 'xor' ? 'triggers' : source === 'invalid' ? 'conditions' : null
   const [placeholderOpen, setPlaceholderOpen] = useState(false)
-  const [openDisclosure, setOpenDisclosure] = useState<'placeholders' | 'insertion' | 'conditions' | 'triggers' | 'chaining' | null>(source === 'invalid' ? 'conditions' : null)
+  const [openDisclosure, setOpenDisclosure] = useState<'placeholders' | 'insertion' | 'conditions' | 'triggers' | 'chaining' | null>(invalidDisclosure)
   const [selectedPlaceholderIndex, setSelectedPlaceholderIndex] = useState<number | null>(null)
   const [inspectedPlaceholder, setInspectedPlaceholder] = useState<EditablePlaceholder | null>(null)
   const [pendingOverrides, setPendingOverrides] = useState<string[]>([])
@@ -2488,8 +2512,8 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
     setSelectedPlaceholderIndex(null)
     setInspectedPlaceholder(null)
     setPlaceholderOpen(false)
-    setOpenDisclosure(source === 'invalid' ? 'conditions' : null)
-  }, [selectedName, source])
+    setOpenDisclosure(invalidDisclosure)
+  }, [invalidDisclosure, selectedName])
 
   const setDisclosureOpen = (disclosure: 'placeholders' | 'insertion' | 'conditions' | 'triggers' | 'chaining', open: boolean) => {
     setOpenDisclosure((current) => open ? disclosure : current === disclosure ? null : current)
@@ -2729,17 +2753,50 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
         : 'No conditions'
     : 'Uses built-in input behavior'
   const nextActionValue = valueFor(actionPath('nextAction'))
-  const inheritedNextAction = displayValue(effectiveDefault(snapshot, 'nextAction'))
-  const resolvedNextAction = nextActionValue === null || nextActionValue === undefined ? inheritedNextAction : displayValue(nextActionValue)
-  const nextActionRecord = groups.flatMap((group) => Object.entries(snapshot[group.id])).find(([name]) => name === resolvedNextAction)?.[1]
+  const inheritsNextAction = nextActionValue === null || nextActionValue === undefined
+  const inheritedNextAction = displayValue(effectiveDefault(snapshot, 'nextAction')).trim()
+  const explicitNextAction = inheritsNextAction ? '' : displayValue(nextActionValue).trim()
+  const resolvedNextAction = inheritsNextAction ? inheritedNextAction : explicitNextAction
+  const nextActionRecord = resolvedNextAction ? findAction(snapshot, resolvedNextAction)?.action : undefined
   const nextActionLabel = resolvedNextAction ? actionDisplayName(resolvedNextAction, nextActionRecord) : ''
-  const nextSummary = nextActionValue === null || nextActionValue === undefined
-    ? resolvedNextAction
-      ? `Uses Defaults next step (${nextActionLabel}) when first in a chain`
-      : 'Stops after this action'
-    : resolvedNextAction
-      ? `Continues to ${nextActionLabel}`
-      : 'Stops after this action'
+  const nextActionUnavailable = Boolean(explicitNextAction && !nextActionRecord)
+  const nextSummary = nextActionUnavailable
+    ? 'Needs repair · Action unavailable'
+    : inheritsNextAction
+      ? inheritedNextAction
+        ? `Uses Defaults · ${nextActionLabel} when first`
+        : 'Uses Defaults · Stops'
+      : explicitNextAction
+        ? `Continues to ${nextActionLabel}`
+        : 'Stops after this action'
+  const chainStateTitle = nextActionUnavailable
+    ? 'Needs repair'
+    : inheritsNextAction
+      ? 'Uses Defaults'
+      : explicitNextAction
+        ? `Continues to ${nextActionLabel}`
+        : 'Stops after this action'
+  const chainStateDetail = nextActionUnavailable
+    ? `“${explicitNextAction}” is unavailable.`
+    : inheritsNextAction
+      ? inheritedNextAction
+        ? `${nextActionLabel} when first · Stops when chained`
+        : 'Stops'
+      : ''
+  const nextActionOptions: ActionPickerOption[] = [
+    ...(nextActionUnavailable ? [{ value: explicitNextAction, label: explicitNextAction, detail: 'Unavailable', group: 'Needs repair', disabled: true }] : []),
+    { value: NULL_CHOICE, label: 'Use Defaults', detail: inheritedNextAction ? `${actionDisplayName(inheritedNextAction, findAction(snapshot, inheritedNextAction)?.action)} when first` : 'Stops', group: 'Defaults', keywords: 'inherit root first' },
+    { value: EMPTY_CHOICE, label: 'Stop chain', group: 'Chain behavior', keywords: 'none stop' },
+    ...actionOptions(snapshot, ['inserts', selectedName]).map((option) => {
+      const createsCycle = nextActionCreatesCycle(snapshot, selectedName, option.value)
+      return {
+        ...option,
+        label: currentDefaultLabel(option.label, option.value === inheritedNextAction),
+        detail: createsCycle ? [option.detail, 'Creates loop'].filter(Boolean).join(' · ') : option.detail,
+        disabled: createsCycle,
+      }
+    }),
+  ]
   const effectiveBehavior = `${triggerSummary} · ${payloadSummary} · ${insertionSummary} · ${conditionsSummary} · ${nextSummary}`
   const insertionDisclosureMeta = payloadMode === 'text'
     ? (overrideCount === 0 ? 'Uses Defaults' : `${overrideCount} override${overrideCount === 1 ? '' : 's'}`)
@@ -2881,11 +2938,12 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
 
         <TriggerEditor action={action} selectedName={selectedName} actionPath={actionPath} drafts={drafts} valueFor={valueFor} setDraftValue={setDraftValue} commitField={commitField} revertField={revertField} retryField={retryField} resyncField={resyncField} open={openDisclosure === 'triggers'} onToggle={(open) => setDisclosureOpen('triggers', open)} />
 
-        <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Chaining" subtitle="Continue to another action after this step." meta={valueFor(actionPath('nextAction')) ? 'Linked' : 'No next action'} open={openDisclosure === 'chaining'} onToggle={(open) => setDisclosureOpen('chaining', open)} variant="defaults"><div className="chain-field"><label htmlFor="next-action">Next action</label><p>The Defaults next action applies only to the root step. Select an action from any group.</p><ActionPicker id="next-action" label="Next action" describedBy={drafts[pathKey(actionPath('nextAction'))]?.error ? fieldErrorId(actionPath('nextAction')) : undefined} value={valueFor(actionPath('nextAction')) === null || valueFor(actionPath('nextAction')) === undefined ? NULL_CHOICE : valueFor(actionPath('nextAction')) === '' ? EMPTY_CHOICE : displayValue(valueFor(actionPath('nextAction')))} options={[
-          { value: NULL_CHOICE, label: 'Use Defaults next action', detail: 'Only for the first step', group: 'Defaults', keywords: 'inherit root' },
-          { value: EMPTY_CHOICE, label: 'Stop chain', detail: 'Do not continue to another action', group: 'Chain behavior', keywords: 'none stop' },
-          ...actionOptions(snapshot, ['inserts', selectedName]),
-        ]} onChange={(selectedValue) => { const next = selectedValue === NULL_CHOICE ? null : selectedValue === EMPTY_CHOICE ? '' : selectedValue; void commitField(actionPath('nextAction'), next) }} />{action.nextAction === 'does-not-exist' && <div className="inline-field-error"><ExclamationTriangleIcon aria-hidden="true" />The saved link “does-not-exist” is unavailable. Choose another action or Stop chain.</div>}{drafts[pathKey(actionPath('nextAction'))] && <FieldState entry={drafts[pathKey(actionPath('nextAction'))]} onRevert={() => revertField(actionPath('nextAction'))} onRetry={() => retryField(actionPath('nextAction'))} onResync={() => resyncField(actionPath('nextAction'))} errorId={fieldErrorId(actionPath('nextAction'))} />}</div></Disclosure></div>
+        <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Chaining" subtitle="Continue to another action after this step." meta={nextSummary} open={openDisclosure === 'chaining'} onToggle={(open) => setDisclosureOpen('chaining', open)} variant="defaults">
+          <div className="section-empty chain-state-row">
+            <div className="chain-state-copy"><strong>{chainStateTitle}</strong>{chainStateDetail && <span id="next-action-description">{chainStateDetail}</span>}</div>
+            <div className="chain-state-control"><ActionPicker id="next-action" label="Next action" describedBy={[chainStateDetail ? 'next-action-description' : '', drafts[pathKey(actionPath('nextAction'))]?.error ? fieldErrorId(actionPath('nextAction')) : ''].filter(Boolean).join(' ') || undefined} value={inheritsNextAction ? NULL_CHOICE : explicitNextAction === '' ? EMPTY_CHOICE : explicitNextAction} options={nextActionOptions} onChange={(selectedValue) => { const next = selectedValue === NULL_CHOICE ? null : selectedValue === EMPTY_CHOICE ? '' : selectedValue; void commitField(actionPath('nextAction'), next) }} /><FieldState entry={drafts[pathKey(actionPath('nextAction'))]} onRevert={() => revertField(actionPath('nextAction'))} onRetry={() => retryField(actionPath('nextAction'))} onResync={() => resyncField(actionPath('nextAction'))} errorId={fieldErrorId(actionPath('nextAction'))} /></div>
+          </div>
+        </Disclosure></div>
       </div>
     </section>
   )
@@ -3428,7 +3486,8 @@ function DeleteDialog({ name, storedName, fixtureBacked, references, onClose, on
   const dialogRef = useRef<HTMLDialogElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   useModalBehavior(dialogRef, cancelRef, onClose)
-  return <div className="modal-backdrop" role="presentation"><dialog open ref={dialogRef} className="modal" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-description"><div className="modal-icon"><TrashIcon aria-hidden="true" /></div><h2 id="delete-title">Delete “{name}”?</h2>{storedName && storedName !== name && <p className="stored-action-name">Stored action name: <code>{storedName}</code></p>}<p id="delete-description">This removes the Insert from the {fixtureBacked ? 'fixture configuration' : 'configuration'}. The action will be blocked while another action or Defaults points to it.</p>{references.length > 0 && <div className="reference-block" role="alert"><strong>Change these references first</strong>{references.map((reference) => <span key={reference}>{reference}</span>)}</div>}<div className="modal-actions"><button ref={cancelRef} type="button" className="quiet-button" onClick={onClose}>Cancel</button><button type="button" className="danger-button filled" disabled={references.length > 0 || busy} onClick={onDelete}>{busy ? 'Deleting…' : 'Delete Insert'}</button></div></dialog></div>
+  const referenceCount = references.length
+  return <div className="modal-backdrop" role="presentation"><dialog open ref={dialogRef} className="modal" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-description"><div className="modal-icon"><TrashIcon aria-hidden="true" /></div><h2 id="delete-title">Delete “{name}”?</h2>{storedName && storedName !== name && <p className="stored-action-name">Stored action name: <code>{storedName}</code></p>}<p id="delete-description">{referenceCount > 0 ? `Used in ${referenceCount} ${referenceCount === 1 ? 'place' : 'places'}. Deleting it will clear those links.` : `This removes the Insert from the ${fixtureBacked ? 'preview' : 'configuration'}.`}</p>{referenceCount > 0 && <div className="reference-block" role="note"><strong>Affected settings</strong>{references.map((reference) => <span key={reference}>{reference}</span>)}</div>}<div className="modal-actions"><button ref={cancelRef} type="button" className="quiet-button" onClick={onClose}>Cancel</button><button type="button" className="danger-button filled" disabled={busy} onClick={onDelete}>{busy ? 'Deleting…' : referenceCount > 0 ? 'Clear links and delete' : 'Delete Insert'}</button></div></dialog></div>
 }
 
 function NavigationDialog({ target, onClose, onDiscard }: { target: string; onClose: () => void; onDiscard: () => void }) {

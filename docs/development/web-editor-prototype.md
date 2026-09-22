@@ -204,9 +204,9 @@ accepted runtime configuration only after persistence. A rejected candidate
 is never published. Reconciling an independently changed file can still update
 the runtime view, including its established in-memory fallback for invalid
 JSON; the snapshot reports that disk error separately. The callback is installed before the socket begins
-accepting commands. CLI removal retains its existing active-action cleanup;
-the browser's deletion flow instead requires inbound references to be changed
-explicitly before deletion.
+accepting commands. CLI removal retains its existing active-action cleanup.
+Browser deletion lists inbound references, then clears them and removes the
+Insert in one revision-checked transaction so no dangling link is published.
 
 A disk fingerprint catches ordinary external edits, including changes that
 arrive before a watcher notification. Atomic replacement is not a filesystem

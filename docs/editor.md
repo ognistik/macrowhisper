@@ -196,8 +196,11 @@ values retain their JSON meaning:
   editor clears this temporary recovery value.
 
 Insert names are unique across all five action groups. Rename updates inbound
-`activeAction` and `nextAction` references in the same transaction. Deletion is
-blocked while Defaults or another action still points at the Insert.
+`activeAction` and `nextAction` references in the same transaction. When a
+deleted Insert is still referenced, the confirmation lists the affected
+settings and clears those links in the same transaction as the deletion.
+Affected chains stop at the referring action, the Default next action becomes
+**No next action**, and the Default fallback becomes **No fallback action**.
 
 Collapsed action sections summarize the behavior that is actually configured.
 Placeholder review, Action overrides, Conditions, Triggers, and Chaining form
@@ -213,6 +216,12 @@ inherited icon or recording destination is custom, choosing **Custom** starts
 from that inherited value so it can be pinned unchanged or edited. Numeric
 overrides similarly open an editable **Custom** field prefilled from Defaults,
 whether the user chooses the displayed current value or **Custom** directly.
+Chaining uses the same compact state-and-control row. An inherited link shows
+**Uses Defaults** and the action used when this Insert starts the chain; later
+steps do not inherit it. An explicitly selected action that currently matches
+Defaults is marked **(current Default)** but remains explicit if Defaults
+changes. **Stop chain** stores an intentional empty value. Choices that would
+create a loop stay visible but unavailable.
 The Add override menu and established override rows use the same alphabetical
 label order. Newly added rows keep their insertion order while Action overrides
 stays open, including when a later row receives its value before an earlier

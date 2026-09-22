@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EditorStoreError } from '../model/types'
 import type { Edit, Revision } from '../model/types'
 import { API_SESSION_STORAGE_KEY, ApiStore, BOOTSTRAP_HEADER } from './apiStore'
 
@@ -192,13 +191,23 @@ describe('ApiStore', () => {
     store.dispose()
   })
 
-  it('protects Inserts with inbound references before making a delete request', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(snapshotPayload()))
+  it('clears inbound references and deletes an Insert in one atomic request', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload()))
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload({
+        revision: { ...revision, version: 4, fingerprint: 'disk-4' },
+      })))
     const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
     await store.start()
-    await expect(store.deleteInsert('oldName')).rejects.toBeInstanceOf(EditorStoreError)
-    await expect(store.deleteInsert('oldName')).rejects.toMatchObject({ code: 'validation', path: ['inserts', 'oldName'] })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await store.deleteInsert('oldName')
+    const body = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { expectedRevision: Revision; edits: Edit[] }
+    expect(body.expectedRevision).toEqual(revision)
+    expect(body.edits).toEqual([
+      { path: ['inserts', 'other', 'nextAction'], operation: 'set', value: '' },
+      { path: ['urls', 'open', 'nextAction'], operation: 'set', value: '' },
+      { path: ['defaults', 'activeAction'], operation: 'set', value: '' },
+      { path: ['inserts', 'oldName'], operation: 'remove' },
+    ])
     store.dispose()
   })
 

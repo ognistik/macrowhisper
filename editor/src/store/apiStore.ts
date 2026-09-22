@@ -604,11 +604,22 @@ export class ApiStore implements EditorStore {
     if (!this.getAction('inserts', name)) {
       return Promise.reject(new EditorStoreError('validation', 'The Insert is no longer available.', ['inserts', name]))
     }
-    const inbound = this.inboundReferences(name)
-    if (inbound.length > 0) {
-      return Promise.reject(new EditorStoreError('validation', `This Insert is referenced by ${inbound.join(', ')}. Change those links before deleting it.`, ['inserts', name]))
+    const edits: Edit[] = []
+    for (const group of actionGroups) {
+      for (const actionName of Object.keys(this.snapshot[group])) {
+        const action = this.snapshot[group][actionName]
+        if (!isRecord(action) || typeof action.nextAction !== 'string' || action.nextAction.trim() !== name) continue
+        edits.push({ path: [group, actionName, 'nextAction'], operation: 'set', value: '' })
+      }
     }
-    return this.mutate(this.request([{ path: ['inserts', name], operation: 'remove' }]))
+    if (typeof this.snapshot.defaults.activeAction === 'string' && this.snapshot.defaults.activeAction.trim() === name) {
+      edits.push({ path: ['defaults', 'activeAction'], operation: 'set', value: '' })
+    }
+    if (typeof this.snapshot.defaults.nextAction === 'string' && this.snapshot.defaults.nextAction.trim() === name) {
+      edits.push({ path: ['defaults', 'nextAction'], operation: 'set', value: '' })
+    }
+    edits.push({ path: ['inserts', name], operation: 'remove' })
+    return this.mutate(this.request(edits))
   }
 
   async chooseDirectory(purpose: FolderPickerPurpose): Promise<string | null> {
@@ -883,19 +894,6 @@ export class ApiStore implements EditorStore {
   private getAction(group: ActionGroup, name: string): InsertConfig | undefined {
     const actions = this.snapshot[group]
     return hasOwn(actions, name) ? actions[name] : undefined
-  }
-
-  private inboundReferences(name: string): string[] {
-    const inbound: string[] = []
-    if (typeof this.snapshot.defaults.activeAction === 'string' && this.snapshot.defaults.activeAction.trim() === name) inbound.push('defaults.activeAction')
-    if (typeof this.snapshot.defaults.nextAction === 'string' && this.snapshot.defaults.nextAction.trim() === name) inbound.push('defaults.nextAction')
-    for (const group of actionGroups) {
-      for (const actionName of Object.keys(this.snapshot[group])) {
-        const action = this.snapshot[group][actionName]
-        if (isRecord(action) && typeof action.nextAction === 'string' && action.nextAction.trim() === name) inbound.push(`${group}.${actionName}.nextAction`)
-      }
-    }
-    return inbound
   }
 
   private schedulePoll(): void {
