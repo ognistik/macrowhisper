@@ -46,6 +46,9 @@ multiple trigger types are configured, Trigger logic offers **Any type can match
 The Add trigger and Trigger logic rows share a compact, vertically balanced
 footer rhythm; save and recovery feedback expands the logic control only while
 that feedback is present.
+When no trigger groups are configured, the expanded section shows **No triggers
+configured** beside **Add trigger**. Once a trigger group exists, the remaining
+trigger choices stay available in a compact footer.
 Short info notes below a group explain contextual consequences without adding
 another setting: regex matches stay in the dictation, while an exception-only
 group matches when none of its values match.
@@ -187,7 +190,10 @@ values retain their JSON meaning:
 - built-in action values such as `.autoPaste` and `.none` remain distinct from
   custom text and preserve stored sibling settings. Stored conditions are also
   retained, but the protected built-in payload behavior governs until the
-  action returns to **Insert custom text**.
+  action returns to **Insert custom text**. Switching away from non-empty Custom
+  text keeps it in memory without showing a notice. Switching back to **Insert
+  custom text** restores it, even after visiting another action. Reloading the
+  editor clears this temporary recovery value.
 
 Insert names are unique across all five action groups. Rename updates inbound
 `activeAction` and `nextAction` references in the same transaction. Deletion is
@@ -220,6 +226,9 @@ setting uses **Defaults**; when a Payload condition does not match, the payload
 is skipped. If a saved condition targets a setting the action no longer
 configures, the editor keeps and displays it, explains that it currently has no
 effect, and links to the place where the target can be configured.
+When every eligible target already has a condition, the footer keeps save or
+recovery status available and shows **All available conditions added** where the
+Add condition control normally appears.
 
 The normal Conditions interface never exposes pipe-separated tokens. Repeated,
 contradictory, malformed, or unsupported condition expressions remain

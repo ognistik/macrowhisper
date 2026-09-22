@@ -541,9 +541,6 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .payload-template-summary > div { display: grid; gap: 3px; }
 .payload-template-summary strong { font-size: 13px; }
 .payload-template-summary span { color: var(--text-muted); font-size: 13px; line-height: 1.45; }
-.payload-template-summary .payload-recovery { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
-.payload-recovery > div { display: grid; gap: 3px; }
-.payload-recovery .quiet-button { flex: 0 0 auto; }
 .disclosure { border-top: 1px solid var(--border); }
 .disclosure:last-child { border-bottom: 1px solid var(--border); }
 .disclosure summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 58px; padding: 8px 1px; list-style: none; cursor: pointer; }
@@ -573,6 +570,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .defaults-disclosure[open] .disclosure-body { animation: defaults-disclosure-in 180ms cubic-bezier(.22, 1, .36, 1); transform-origin: top; }
 .insert-disclosure-section { overflow: visible; }
 .insert-disclosure-section .defaults-disclosure .disclosure-body { padding: 0 20px 20px; }
+.insert-disclosure-section .defaults-disclosure .disclosure-body:has(> .trigger-logic-row) { padding-bottom: 7px; }
 .defaults-screen .field-state-saved { animation: defaults-saved-acknowledgement 1800ms ease both; }
 
 @keyframes defaults-disclosure-in {
@@ -588,6 +586,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .configured-list { display: grid; gap: 0; }
 .configured-item { min-width: 0; padding: 14px 0; border-bottom: 1px solid var(--border); }
 .configured-item:first-child { padding-top: 2px; }
+.override-configured-list:last-child > .configured-item:last-child { border-bottom: 0; }
 .configured-item .remove-configured { display: grid; align-self: start; justify-self: end; width: 32px; height: 32px; padding: 0; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
 .configured-item .remove-configured:hover { background: var(--surface-muted); color: var(--text); }
 .configured-item .remove-configured svg { width: 13px; height: 13px; }
@@ -638,9 +637,10 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .condition-copy .condition-configure-target { width: fit-content; margin-top: 4px; padding: 0; }
 .condition-configured-item.is-inert { border-color: color-mix(in srgb, var(--warning) 32%, var(--border)); }
 .condition-configured-item.is-inert .condition-copy > span { color: var(--warning); }
-.condition-footer { display: flex; min-height: 48px; align-items: flex-end; justify-content: flex-end; gap: 16px; padding-top: 14px; }
+.condition-footer { display: flex; min-height: 48px; align-items: center; justify-content: flex-end; gap: 16px; padding-top: 14px; }
 .condition-footer .field-state-wrap { justify-content: flex-start; margin-right: auto; }
 .condition-add-control { width: min(100%, 320px); }
+.condition-exhausted-state { display: flex; width: min(100%, 320px); min-height: 32px; align-items: center; justify-content: flex-end; color: var(--text-muted); font-size: 13px; text-align: right; }
 .condition-empty-state .field-state-wrap { justify-content: flex-start; }
 .condition-template-state { display: grid; gap: 4px; padding: 3px 0 2px; }
 .condition-template-state strong { font-size: 13px; }
@@ -662,7 +662,8 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .trigger-copy { display: grid; grid-area: copy; gap: 3px; min-width: 0; }
 .trigger-copy strong { font-size: 13px; font-weight: 650; }
 .trigger-copy > span { color: var(--text-muted); font-size: 13px; line-height: 1.45; }
-.trigger-status { min-height: 20px; margin-top: 3px; }
+.trigger-status { margin-top: 3px; }
+.trigger-status:empty { display: none; }
 .trigger-status .field-state-wrap { justify-content: flex-start; }
 .trigger-control { display: grid; grid-area: control; gap: 10px; min-width: 0; }
 .trigger-group-remove { grid-area: utility; }
@@ -697,13 +698,13 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .trigger-recovery strong { color: var(--danger); font-size: 13px; }
 .trigger-recovery span { color: var(--text-soft); font-size: 13px; line-height: 1.5; }
 .trigger-recovery-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
-.trigger-footer { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(420px, 560px) 32px; align-items: center; gap: 12px; padding: 6px 0; }
+.trigger-footer { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(420px, 560px) 32px; align-items: center; gap: 12px; padding: 6px 0 0; }
+.trigger-footer:has(+ .trigger-logic-row) { padding: 14px 0; }
 .trigger-add-control { width: min(100%, 320px); }
 .trigger-footer .trigger-add-control.is-compact { position: relative; grid-column: 2 / 4; justify-self: end; width: min(100%, 320px); margin: 0; }
 .trigger-add-control.is-compact > svg { position: absolute; z-index: 1; left: 11px; }
 .trigger-add-control.is-compact select { width: 100%; min-width: 0; height: 36px; padding-left: 31px; color: var(--text-soft); font-weight: 600; }
 .trigger-add-control.is-compact:hover, .trigger-add-control.is-compact:focus-within { color: var(--text); }
-.trigger-empty-state { display: flex; justify-content: flex-end; }
 .trigger-empty-state .trigger-add-control { width: min(100%, 320px); }
 .add-trigger-button { width: fit-content; text-decoration: none; }
 .add-trigger-button svg { width: 13px; height: 13px; }
@@ -839,6 +840,9 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
   .trigger-logic-control { width: min(100%, 320px); }
   .condition-footer { align-items: flex-start; flex-direction: column; }
   .condition-add-control { align-self: flex-start; }
+  .condition-footer:has(.condition-exhausted-state) { min-height: 52px; align-items: center; flex-direction: row; gap: 8px; }
+  .condition-footer:has(.condition-exhausted-state) .field-state-wrap { margin-right: 0; }
+  .condition-exhausted-state { flex: 1; width: auto; justify-content: flex-end; text-align: right; }
   .trigger-field { grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: "copy utility" "control control"; gap: 10px; }
   .trigger-token-row { grid-template-columns: minmax(0, 1fr) 44px; gap: 7px; }
   .voice-trigger-token-row { grid-template-columns: minmax(0, 1fr) 124px 44px; }
@@ -849,7 +853,6 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
   .trigger-footer { grid-template-columns: 1fr; gap: 0; }
   .trigger-footer .trigger-add-control.is-compact { grid-column: 1; justify-self: start; }
   .trigger-footer .trigger-add-control.is-compact select { height: 44px; min-height: 44px; }
-  .trigger-empty-state { justify-content: flex-start; }
   .configured-item .remove-configured { width: 44px; height: 44px; }
   .placeholder-inspector-grid { grid-template-columns: 1fr; }
   .replacement-stage-fields { grid-template-columns: 1fr; }
@@ -895,9 +898,6 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, .48); }
   .action-title-editor { align-items: stretch; }
   .action-title-editor input { flex-basis: 100%; }
   .action-title-editor .primary-button, .action-title-editor .quiet-button { flex: 1 1 0; }
-  .payload-recovery { min-width: 0; flex-wrap: wrap; }
-  .payload-recovery > div { min-width: 0; }
-  .payload-recovery .quiet-button { width: 100%; }
   .override-control { flex-wrap: wrap; }
   .override-control select { flex-basis: 100%; }
   .override-setting .nullable-control-icon { grid-template-columns: 1fr; }

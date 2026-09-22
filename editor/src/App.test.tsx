@@ -868,6 +868,28 @@ describe('configuration editor interactions', () => {
     expect(within(addCondition).queryByRole('option', { name: 'Type instead of paste' })).not.toBeInTheDocument()
   })
 
+  it('shows a quiet exhausted state when every eligible condition is configured', async () => {
+    const user = userEvent.setup()
+    const store = new FixtureStore('populated', { writeDelayMs: 0 })
+    store.externalChange((snapshot) => {
+      snapshot.inserts.quickReply.inputCondition = 'action|actionDelay|moveTo|nextAction|restoreClipboard|restoreClipboardDelay|simEsc|simReturn'
+    })
+    render(<App store={store} />)
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    await user.click(within(actionList).getByRole('option', { name: /quickReply/ }))
+    const conditionsHeading = screen.getByText('Conditions', { selector: 'strong' })
+    await user.click(conditionsHeading)
+    const conditions = conditionsHeading.closest('details') as HTMLDetailsElement
+
+    const exhausted = within(conditions).getByText('All available conditions added')
+    expect(exhausted.tagName).toBe('SPAN')
+    expect(within(conditions).queryByRole('button', { name: 'All available conditions added' })).not.toBeInTheDocument()
+    expect(within(conditions).queryByRole('combobox', { name: 'Add condition' })).not.toBeInTheDocument()
+    expect(within(conditions).getByRole('combobox', { name: 'Condition for action' })).toHaveValue('inside')
+  })
+
   it('preserves inert saved conditions and routes users to configure their target', async () => {
     const user = userEvent.setup()
     const store = new FixtureStore('populated', { writeDelayMs: 0 })
@@ -1016,7 +1038,7 @@ describe('configuration editor interactions', () => {
     await waitFor(() => expect(payloadMode).toHaveValue('none'))
   })
 
-  it('retains and restores exact custom text when a built-in payload mode replaces it', async () => {
+  it('retains and restores exact custom text when returning to Insert custom text', async () => {
     const user = userEvent.setup()
     const store = renderWithStore('populated', 35)
     const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
@@ -1029,11 +1051,12 @@ describe('configuration editor interactions', () => {
     fireEvent.change(payload, { target: { value: exactText, selectionStart: exactText.length } })
     await user.selectOptions(screen.getByRole('combobox', { name: 'Payload mode' }), 'none')
     await waitFor(() => expect(store.getSnapshot().inserts.quickReply.action).toBe('.none'))
-    expect(screen.getByText('Custom text retained')).toBeInTheDocument()
+    expect(screen.queryByText('Custom text retained')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Restore custom text' })).not.toBeInTheDocument()
 
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
     await user.click(within(actionList).getByRole('option', { name: /quickReply/ }))
-    await user.click(screen.getByRole('button', { name: 'Restore custom text' }))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Payload mode' }), 'text')
     await waitFor(() => expect(store.getSnapshot().inserts.quickReply.action).toBe('First line\\n\\n{{swResult::ensureSentence}}'))
     expect(screen.getByRole('textbox', { name: 'Insert payload' })).toHaveValue(exactText)
   })
@@ -1050,7 +1073,9 @@ describe('configuration editor interactions', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Insert payload' }), { target: { value: whitespace, selectionStart: whitespace.length } })
     await user.selectOptions(screen.getByRole('combobox', { name: 'Payload mode' }), 'autoPaste')
     await waitFor(() => expect(store.getSnapshot().inserts.quickReply.action).toBe('.autoPaste'))
-    await user.click(screen.getByRole('button', { name: 'Restore custom text' }))
+    expect(screen.queryByText('Custom text retained')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Restore custom text' })).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Payload mode' }), 'text')
     await waitFor(() => expect(store.getSnapshot().inserts.quickReply.action).toBe(' \\n  '))
     expect(screen.getByRole('textbox', { name: 'Insert payload' })).toHaveValue(whitespace)
   })
@@ -1158,9 +1183,10 @@ describe('configuration editor interactions', () => {
     await user.click(within(actionList).getByRole('option', { name: /autoPaste/ }))
     await user.click(screen.getByText('Triggers', { selector: 'strong' }))
 
-    expect(screen.getByRole('combobox', { name: 'Add trigger' })).toBeInTheDocument()
+    const triggers = screen.getByText('Triggers', { selector: 'strong' }).closest('details') as HTMLDetailsElement
+    expect(within(triggers).getByText('No triggers configured')).toBeInTheDocument()
+    expect(within(triggers).getByRole('combobox', { name: 'Add trigger' })).toBeInTheDocument()
     expect(screen.queryByText(/Matching priority/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/No triggers configured/i)).not.toBeInTheDocument()
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Add trigger' }), 'triggerVoice')
     expect(screen.getByRole('textbox', { name: 'voice phrase 1' })).toHaveValue('')

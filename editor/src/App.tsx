@@ -2803,12 +2803,12 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
               ? <PlaceholderInspector placeholder={inspectedPlaceholder} onChange={updatePlaceholder} />
               : <RawPlaceholderInspector occurrence={activeOccurrence} />)}
             <div className="payload-footer"><span>{payload.length} characters</span><FieldState entry={payloadEntry} onRevert={() => revertField(payloadPath)} onRetry={() => retryField(payloadPath)} onResync={() => resyncField(payloadPath)} errorId={fieldErrorId(payloadPath)} /></div>
-          </div> : <div className="payload-template-summary"><div><strong>{payloadMode === 'autoPaste' ? 'Auto-paste dictation' : 'Do nothing'}</strong><span>{payloadMode === 'autoPaste' ? 'Macrowhisper uses its protected built-in paste flow and insertion behavior. This action cannot be deleted.' : 'This Insert performs no payload operation. Its triggers and chain settings can still apply.'}</span></div>{recoveredPayload !== undefined && <div className="payload-recovery" role="status"><div><strong>Custom text retained</strong><span>{recoveredPayload.length} character{recoveredPayload.length === 1 ? '' : 's'} kept for this editing session.</span></div><button type="button" className="quiet-button" onClick={() => void setActionChoice('text')}>Restore custom text</button></div>}</div>}
+          </div> : <div className="payload-template-summary"><div><strong>{payloadMode === 'autoPaste' ? 'Auto-paste dictation' : 'Do nothing'}</strong><span>{payloadMode === 'autoPaste' ? 'Macrowhisper uses its protected built-in paste flow and insertion behavior. This action cannot be deleted.' : 'This Insert performs no payload operation. Its triggers and chain settings can still apply.'}</span></div></div>}
         </section>
 
         <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Action overrides" subtitle="Change inherited Defaults for this action." meta={insertionDisclosureMeta} open={openDisclosure === 'insertion'} onToggle={(open) => setDisclosureOpen('insertion', open)} variant="defaults">
           {visibleOverrides.length === 0 && <div className="section-empty insertion-empty-state"><div className="insertion-empty-copy"><strong>Using Defaults</strong></div>{addOverrideControl}</div>}
-          <div className="configured-list">{visibleOverrides.map((field) => {
+          <div className="configured-list override-configured-list">{visibleOverrides.map((field) => {
             const configured = configuredOverrides.includes(field)
             const disabled = payloadMode !== 'text' && (field === 'simEsc' || field === 'restoreClipboard')
             const disabledNote = disabled ? `${payloadMode === 'autoPaste' ? 'Template: Off outside text fields; Defaults inside text fields.' : 'Template: Off.'} Stored override is retained.` : undefined
@@ -2875,7 +2875,7 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
             })}</div>
             {visibleConditions.length === 0
               ? <div className="section-empty insertion-empty-state condition-empty-state"><div className="insertion-empty-copy"><strong>Same behavior everywhere</strong><FieldState entry={drafts[pathKey(conditionPath)]} onRevert={() => revertField(conditionPath)} onRetry={() => retryField(conditionPath)} onResync={() => resyncField(conditionPath)} errorId={fieldErrorId(conditionPath)} /></div>{addConditionControl}</div>
-              : <div className="condition-footer"><FieldState entry={drafts[pathKey(conditionPath)]} onRevert={() => revertField(conditionPath)} onRetry={() => retryField(conditionPath)} onResync={() => resyncField(conditionPath)} errorId={fieldErrorId(conditionPath)} />{addConditionControl}</div>}
+              : <div className="condition-footer"><FieldState entry={drafts[pathKey(conditionPath)]} onRevert={() => revertField(conditionPath)} onRetry={() => retryField(conditionPath)} onResync={() => resyncField(conditionPath)} errorId={fieldErrorId(conditionPath)} />{addConditionControl ?? <span className="condition-exhausted-state">All available conditions added</span>}</div>}
           </fieldset>}
         </Disclosure></div>
 
@@ -3292,7 +3292,7 @@ function TriggerEditor({ action, selectedName, actionPath, drafts, valueFor, set
     return <FieldState entry={drafts[pathKey(path)]} onRevert={() => { revertField(path); setRemovingFields((current) => current.filter((item) => item !== field)) }} onRetry={() => retryField(path)} onResync={() => { resyncField(path); setRemovingFields((current) => current.filter((item) => item !== field)) }} errorId={fieldErrorId(path)} />
   }
   return <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Triggers" subtitle="Match a phrase, app, mode, or URL." meta={summary} open={open} onToggle={onToggle} variant="defaults">
-    {visibleFields.length === 0 && availableFields.length > 0 && <div className="section-empty trigger-empty-state"><TriggerAddControl fields={availableFields} onAdd={(field) => {
+    {visibleFields.length === 0 && availableFields.length > 0 && <div className="section-empty insertion-empty-state trigger-empty-state"><div className="insertion-empty-copy"><strong>No triggers configured</strong></div><TriggerAddControl fields={availableFields} onAdd={(field) => {
       setPendingFields((current) => [...current, field])
       setRows((current) => ({ ...current, [field]: [{ value: '', excluded: false, ...(field === 'triggerVoice' ? { placement: 'beginning' as const } : {}) }] }))
     }} /></div>}
