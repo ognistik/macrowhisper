@@ -94,6 +94,18 @@ trust enrollment and Safari/Chromium behavior must be proven before the
 current HTTP origin is replaced; opening a certificate warning and clicking
 through it is not an acceptable enrollment flow.
 
+The owner rejected the HTTPS trust-enrollment route after it produced a
+Keychain password prompt during investigation. Do not make a Keychain password
+or certificate trust prompt part of browser approval. The remaining no-Keychain
+choices have different user experiences: a native approval on each new browser
+visit can avoid Terminal and keep an active session uninterrupted, but does not
+provide silent bookmarked access after tab closure or restart; a browser
+extension with native messaging could keep that access by mediating editor
+operations over the same-user Unix socket, but requires one-time extension
+installation and permission setup in each browser. An extension must not pass
+a durable capability back to the plain-HTTP page. Neither choice has been
+approved or implemented yet; the temporary editor-access plan remains open.
+
 Release verification still needs an explicitly authorized connected runtime
 session for Safari and Chromium, normal and alternate ports, the live port
 handoff, keyboard and VoiceOver operation, light and dark themes, narrow
