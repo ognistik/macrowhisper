@@ -403,6 +403,10 @@ final class EditorServer {
         let edits: [ConfigurationEdit]
     }
 
+    private struct PinnedActionsPayload: Codable {
+        let pins: [EditorPinnedActionRef]
+    }
+
     private struct FolderPickerRequest: Codable {
         let purpose: EditorFolderPickerPurpose
     }
@@ -794,6 +798,9 @@ final class EditorServer {
             }
             return HTTPResponse(status: 200, reason: "OK", body: data, contentType: "application/json; charset=utf-8")
 
+        case "/api/config/pins":
+            return handlePinnedActions(request)
+
         case "/api/config/edits":
             guard request.method == "POST" else {
                 return makeAPIErrorResponse(status: 405, reason: "Method Not Allowed", code: "methodNotAllowed", message: "Configuration edits require POST")
@@ -843,6 +850,61 @@ final class EditorServer {
         default:
             return makeAPIErrorResponse(status: 404, reason: "Not Found", code: "notFound", message: "Editor API endpoint was not found")
         }
+    }
+
+    private func handlePinnedActions(_ request: HTTPRequest) -> HTTPResponse {
+        guard request.method == "GET" || request.method == "PUT" else {
+            return makeAPIErrorResponse(status: 405, reason: "Method Not Allowed", code: "methodNotAllowed", message: "Pinned actions require GET or PUT")
+        }
+        guard hasValidSession(request) else {
+            return makeAPIErrorResponse(status: 401, reason: "Unauthorized", code: "unauthorized", message: "A valid editor session is required")
+        }
+        let configPath = configManager.getCurrentConfigPath()
+
+        if request.method == "GET" {
+            let pins = UserDefaultsManager.shared.getEditorPinnedActions(for: configPath)
+            return makePinnedActionsResponse(pins)
+        }
+
+        guard mediaType(request.headers["content-type"]) == "application/json" else {
+            return makeAPIErrorResponse(status: 415, reason: "Unsupported Media Type", code: "contentType", message: "Pinned actions require application/json")
+        }
+        guard let origin = request.headers["origin"], origin == editorOrigin else {
+            return makeAPIErrorResponse(status: 403, reason: "Forbidden", code: "origin", message: "Pinned action changes require the editor origin")
+        }
+
+        let decoded: PinnedActionsPayload
+        do {
+            decoded = try JSONDecoder().decode(PinnedActionsPayload.self, from: request.body)
+        } catch {
+            return makeAPIErrorResponse(status: 400, reason: "Bad Request", code: "malformedPins", message: "Pinned actions must contain a pins array with group and name")
+        }
+        guard decoded.pins.allSatisfy(Self.isValidPinnedActionRef) else {
+            return makeAPIErrorResponse(status: 422, reason: "Unprocessable Entity", code: "invalidPins", message: "Pinned action groups and names are invalid")
+        }
+
+        UserDefaultsManager.shared.setEditorPinnedActions(
+            decoded.pins,
+            for: configPath
+        )
+        return makePinnedActionsResponse(decoded.pins)
+    }
+
+    private func makePinnedActionsResponse(_ pins: [EditorPinnedActionRef]) -> HTTPResponse {
+        let payload = PinnedActionsPayload(pins: pins)
+        guard let data = try? Self.encodeJSON(payload) else {
+            return makeAPIErrorResponse(status: 500, reason: "Internal Server Error", code: "encoding", message: "Pinned actions could not be encoded")
+        }
+        return HTTPResponse(status: 200, reason: "OK", body: data, contentType: "application/json; charset=utf-8")
+    }
+
+    private static func isValidPinnedActionRef(_ pin: EditorPinnedActionRef) -> Bool {
+        guard !pin.name.isEmpty,
+              !pin.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !pin.name.contains("\0") else {
+            return false
+        }
+        return true
     }
 
     private func handleConfigurationReveal(_ request: HTTPRequest) -> HTTPResponse {

@@ -19,12 +19,27 @@ The connected, writable slice is deliberately small and complete:
 | URLs, Shortcuts, Shell, AppleScript | Names and counts come from the authenticated live snapshot, but the type-specific panels remain read-only until their editor slice is implemented. In the standalone Vite preview, these values are fixtures. |
 
 Names from every action group can still appear in the Defaults and Insert
-pickers. These pickers are searchable by action name and type, keep the
-no-action/inheritance choices explicit, and support arrow-key selection. This
-lets an Insert link to an existing action without pretending that the
-type-specific editor is finished. The runtime action behavior itself is
-unchanged. Manual JSON editing and the existing CLI remain available for URL,
-Shortcut, Shell, and AppleScript actions.
+pickers. In the sidebar root, action search finds names across all five groups.
+Inside a group, search filters only that group's actions while keeping its
+heading and Back control visible. **New Insert** is available before searching;
+once a query is entered, a divider takes its place above the results. The query
+and results remain visible after selecting an action. Selecting a pinned action
+or root search result keeps the root sidebar open; selecting a group result
+keeps that group list open. Leaving a group clears its search query. When an
+Inserts search has no matches and the name is unused in other groups, **Create Insert
+“<query>”** opens the existing creation form with the name prefilled; the Insert
+is created only after the form is completed and submitted. The read-only action
+groups have no create control. The Defaults and Insert pickers keep the
+no-action/inheritance choices explicit and support arrow-key selection. In
+action rows, the stored action name is always primary. An action's overflow
+trigger displays only an ellipsis and retains an accessible label. For Insert
+actions,
+**Auto-paste** or **Do nothing** appears as secondary template detail when the
+stored payload uses `.autoPaste` or `.none`; the detail never replaces the
+stored name. This lets an Insert link to an existing action without pretending
+that the type-specific editor is finished. The runtime action behavior itself
+is unchanged. Manual JSON editing and the existing CLI remain available for
+URL, Shortcut, Shell, and AppleScript actions.
 
 Voice triggers use one ordered list that can mix **Phrase** and **Regular
 expression** rows. Phrase rows can match at the **Beginning** or **End** of a
@@ -188,17 +203,23 @@ values retain their JSON meaning:
 - `""` means an intentional empty string, not inheritance;
 - `false`, `0`, and empty payloads are not converted by truthiness rules; and
 - built-in action values such as `.autoPaste` and `.none` remain distinct from
-  custom text and preserve stored sibling settings. Stored conditions are also
-  retained, but the protected built-in payload behavior governs until the
-  action returns to **Insert custom text**. Switching away from non-empty Custom
-  text keeps it in memory without showing a notice. Switching back to **Insert
-  custom text** restores it, even after visiting another action. Reloading the
-  editor clears this temporary recovery value.
+  custom text and preserve stored sibling settings. Template-owned controls and
+  Conditions are unavailable while a template is active, but their stored
+  values are retained and resume when the action returns to **Insert custom
+  text**. Switching away from non-empty Custom text keeps it in memory without
+  showing a notice. Switching back to **Insert custom text** restores it, even
+  after visiting another action. Reloading the editor clears this temporary
+  recovery value.
 
 Insert names are unique across all five action groups. Rename updates inbound
-`activeAction` and `nextAction` references in the same transaction. When a
-deleted Insert is still referenced, the confirmation lists the affected
-settings and clears those links in the same transaction as the deletion.
+`activeAction` and `nextAction` references in the same transaction. Rename
+stays visible on the action surface, while its overflow menu contains **Pin**
+or **Unpin**, **Duplicate**, and **Delete**. Pins are editor preferences stored
+outside `macrowhisper.json` and scoped to the selected configuration, so they
+do not change runtime behavior or carry over to another config. Any Insert,
+including an `.autoPaste` action, can be deleted. When a deleted Insert is
+still referenced, the confirmation lists the affected settings and clears
+those fallback and chain links in the same transaction as the deletion.
 Affected chains stop at the referring action, the Default next action becomes
 **No next action**, and the Default fallback becomes **No fallback action**.
 

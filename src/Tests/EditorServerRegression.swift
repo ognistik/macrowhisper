@@ -27,6 +27,14 @@ private struct EditorConfigurationRevealResponse: Decodable {
     let success: Bool
 }
 
+private struct EditorPinnedActionsResponse: Decodable {
+    let pins: [EditorPinnedActionRef]
+}
+
+private struct EditorPinnedActionsRequest: Encodable {
+    let pins: [EditorPinnedActionRef]
+}
+
 private struct EditorAPIErrorResponse: Decodable {
     let code: String
     let message: String
@@ -292,6 +300,73 @@ private func runEditorServerRegression() throws {
     assertTrue(snapshotResponse.status == 200, "authenticated snapshot succeeds")
     let snapshot = try decode(ConfigurationSnapshot.self, snapshotResponse)
     assertTrue(snapshot.diskIsValid, "snapshot carries valid disk state")
+
+    let pinHeaders = [
+        "Authorization": authorization,
+        "Origin": "http://127.0.0.1:\(port)",
+        "Content-Type": "application/json"
+    ]
+    let unauthenticatedPins = try request(port: port, method: "GET", path: "/api/config/pins")
+    assertTrue(unauthenticatedPins.status == 401, "pinned action reads require bearer authentication")
+    let initialPins = try request(
+        port: port,
+        method: "GET",
+        path: "/api/config/pins",
+        headers: ["Authorization": authorization]
+    )
+    assertTrue(initialPins.status == 200, "authenticated pinned action read succeeds")
+    assertTrue(try decode(EditorPinnedActionsResponse.self, initialPins).pins.isEmpty, "new configurations start with no pins")
+
+    let pins: [EditorPinnedActionRef] = [
+        EditorPinnedActionRef(group: .scriptsAS, name: "sayIt"),
+        EditorPinnedActionRef(group: .inserts, name: "paste"),
+        EditorPinnedActionRef(group: .urls, name: "open"),
+        EditorPinnedActionRef(group: .shortcuts, name: "openNotes"),
+        EditorPinnedActionRef(group: .scriptsShell, name: "notify")
+    ]
+    let pinBody = try encoded(EditorPinnedActionsRequest(pins: pins))
+    let missingPinOrigin = try request(
+        port: port,
+        method: "PUT",
+        path: "/api/config/pins",
+        headers: ["Authorization": authorization, "Content-Type": "application/json"],
+        body: pinBody
+    )
+    assertTrue(missingPinOrigin.status == 403, "pinned action writes require the editor origin")
+    let malformedPins = try request(
+        port: port,
+        method: "PUT",
+        path: "/api/config/pins",
+        headers: pinHeaders,
+        body: Data("{\"pins\":[{\"group\":\"unknown\",\"name\":\"bad\"}]}".utf8)
+    )
+    assertTrue(malformedPins.status == 400, "pinned action writes reject unknown groups")
+    let invalidPins = try request(
+        port: port,
+        method: "PUT",
+        path: "/api/config/pins",
+        headers: pinHeaders,
+        body: Data("{\"pins\":[{\"group\":\"inserts\",\"name\":\"   \"}]}".utf8)
+    )
+    assertTrue(invalidPins.status == 422, "pinned action writes reject blank names")
+    let savedPins = try request(
+        port: port,
+        method: "PUT",
+        path: "/api/config/pins",
+        headers: pinHeaders,
+        body: pinBody
+    )
+    assertTrue(savedPins.status == 200, "authenticated same-origin pin replacement succeeds")
+    assertTrue(try decode(EditorPinnedActionsResponse.self, savedPins).pins == pins, "pin replacement preserves all groups and order")
+    let loadedPins = try request(
+        port: port,
+        method: "GET",
+        path: "/api/config/pins",
+        headers: ["Authorization": authorization]
+    )
+    assertTrue(try decode(EditorPinnedActionsResponse.self, loadedPins).pins == pins, "pinned action read returns the saved order")
+    let configBytes = try Data(contentsOf: configPath)
+    assertTrue(!String(decoding: configBytes, as: UTF8.self).contains("pinned"), "pinned actions stay outside the configuration file")
 
     // Exercise the explicit migration route against a separate legacy file so
     // the rest of this regression can continue to cover ordinary v3 edits.

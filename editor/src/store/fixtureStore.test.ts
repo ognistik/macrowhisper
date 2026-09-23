@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createFixtureSnapshot } from '../fixtures'
-import type { Edit, InsertConfig } from '../model/types'
+import type { Edit, InsertConfig, PinnedActionRef } from '../model/types'
 import { EditorStoreError, isEditorStoreError } from '../model/types'
 import { FixtureStore } from './fixtureStore'
 
@@ -25,6 +25,33 @@ describe('fixture configuration snapshots', () => {
 })
 
 describe('FixtureStore transactions', () => {
+  it('replaces ordered pins in memory without changing the configuration snapshot', async () => {
+    const store = new FixtureStore()
+    const pins: PinnedActionRef[] = [
+      { group: 'scriptsAS', name: 'sayIt' },
+      { group: 'inserts', name: 'quickReply' },
+      { group: 'urls', name: 'search' },
+      { group: 'shortcuts', name: 'openNotes' },
+      { group: 'scriptsShell', name: 'notify' },
+    ]
+    const before = store.getSnapshot()
+
+    await expect(store.getPinnedActions()).resolves.toEqual([])
+    await expect(store.setPinnedActions(pins)).resolves.toEqual(pins)
+    await expect(store.getPinnedActions()).resolves.toEqual(pins)
+    expect(store.getSnapshot()).toEqual(before)
+  })
+
+  it('rejects malformed fixture pins atomically', async () => {
+    const store = new FixtureStore()
+    const pins: PinnedActionRef[] = [{ group: 'inserts', name: 'quickReply' }]
+    await store.setPinnedActions(pins)
+
+    await expect(store.setPinnedActions([{ group: 'not-a-group' as PinnedActionRef['group'], name: 'x' }]))
+      .rejects.toMatchObject({ code: 'validation' })
+    await expect(store.getPinnedActions()).resolves.toEqual(pins)
+  })
+
   it('preserves explicit null, false, zero, and empty string values', async () => {
     const store = new FixtureStore()
     const result = await store.mutate(store.request([

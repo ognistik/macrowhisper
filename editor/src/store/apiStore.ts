@@ -10,6 +10,7 @@ import type {
   InsertConfig,
   JsonValue,
   MutationResult,
+  PinnedActionRef,
   ReadOnlyField,
   Revision,
   StoreListener,
@@ -22,6 +23,7 @@ export const SESSION_STORAGE_KEY = API_SESSION_STORAGE_KEY
 export const BOOTSTRAP_HEADER = 'X-Macrowhisper-Bootstrap'
 
 const actionGroups: ActionGroup[] = ['inserts', 'urls', 'shortcuts', 'scriptsShell', 'scriptsAS']
+const actionGroupSet = new Set<string>(actionGroups)
 const unavailableRevision: Revision = {
   generation: 'unavailable',
   version: 0,
@@ -47,6 +49,10 @@ interface ApiErrorPayload {
   path?: unknown
   message?: unknown
   issues?: unknown
+}
+
+interface PinnedActionsPayload {
+  pins?: unknown
 }
 
 export interface ApiStoreOptions {
@@ -151,6 +157,26 @@ function mapActionGroup(config: Record<string, unknown>, group: ActionGroup): Re
   const value = config[group]
   if (!isRecord(value)) return {}
   return cloneValue(value) as Record<string, ActionConfig>
+}
+
+function parsePinnedActions(payload: unknown): PinnedActionRef[] {
+  if (!isRecord(payload)) {
+    throw new Error('The pinned actions response is malformed.')
+  }
+  const pinsValue = (payload as PinnedActionsPayload).pins
+  if (!Array.isArray(pinsValue)) throw new Error('The pinned actions response is malformed.')
+  const pins: unknown[] = pinsValue
+  if (!pins.every((pin) => {
+    if (!isRecord(pin)) return false
+    return typeof pin.group === 'string'
+      && actionGroupSet.has(pin.group)
+      && typeof pin.name === 'string'
+      && pin.name.trim() !== ''
+      && !pin.name.includes('\u0000')
+  })) {
+    throw new Error('The pinned actions response contains an invalid action reference.')
+  }
+  return cloneValue(pins) as PinnedActionRef[]
 }
 
 function mapDefaults(config: Record<string, unknown>): DefaultsConfig {
@@ -372,6 +398,8 @@ const errorCodeMap: Record<string, 'validation' | 'stale' | 'persistence' | 'dis
   resourceMismatch: 'stale',
   invalidDiskState: 'validation',
   legacyConfiguration: 'validation',
+  malformedPins: 'validation',
+  invalidPins: 'validation',
   updateFailed: 'persistence',
   persistenceFailed: 'persistence',
   encodingFailed: 'persistence',
@@ -698,6 +726,72 @@ export class ApiStore implements EditorStore {
     if (!isRecord(payload) || payload.success !== true) {
       throw new EditorStoreError('persistence', 'The reveal response was malformed.')
     }
+  }
+
+  /** Load editor-only pins for the daemon's currently selected configuration. */
+  async getPinnedActions(): Promise<PinnedActionRef[]> {
+    await this.start()
+    if (!this.sessionToken) throw new EditorStoreError('disconnected', 'The editor is not connected.')
+    let response: ResponseLike
+    try {
+      response = await this.fetchImpl(this.endpoint('/api/config/pins'), {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${this.sessionToken}`,
+        },
+        cache: 'no-store',
+      }) as ResponseLike
+    } catch {
+      throw new EditorStoreError('disconnected', 'Macrowhisper could not be reached to load pinned actions.')
+    }
+    if (!response.ok) throw await this.responseError(response)
+    try {
+      return parsePinnedActions(await responseBody(response))
+    } catch (error) {
+      throw new EditorStoreError('persistence', error instanceof Error ? error.message : 'The pinned actions response was malformed.')
+    }
+  }
+
+  /** Replace the complete editor-only pin list atomically on the daemon. */
+  setPinnedActions(pins: PinnedActionRef[]): Promise<PinnedActionRef[]> {
+    let queuedPins: PinnedActionRef[]
+    try {
+      queuedPins = parsePinnedActions({ pins: cloneValue(pins) })
+    } catch {
+      return Promise.reject(new EditorStoreError('validation', 'Pinned actions must contain valid groups and names.'))
+    }
+
+    const operation = async (): Promise<PinnedActionRef[]> => {
+      await this.start()
+      if (this.disposed) throw new EditorStoreError('disconnected', 'The editor store has been disposed.')
+      if (!this.sessionToken) throw new EditorStoreError('disconnected', 'The editor is not connected.')
+
+      let response: ResponseLike
+      try {
+        response = await this.fetchImpl(this.endpoint('/api/config/pins'), {
+          method: 'PUT',
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${this.sessionToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ pins: cloneValue(queuedPins) }),
+          cache: 'no-store',
+        }) as ResponseLike
+      } catch {
+        throw new EditorStoreError('disconnected', 'Macrowhisper could not be reached to save pinned actions.')
+      }
+      if (!response.ok) throw await this.responseError(response)
+      try {
+        return parsePinnedActions(await responseBody(response))
+      } catch (error) {
+        throw new EditorStoreError('persistence', error instanceof Error ? error.message : 'The pinned actions response was malformed.')
+      }
+    }
+    const queued = this.mutationQueue.then(operation, operation)
+    this.mutationQueue = queued.then(() => undefined, () => undefined)
+    return queued
   }
 
   /**

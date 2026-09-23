@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Edit, Revision } from '../model/types'
+import type { Edit, PinnedActionRef, Revision } from '../model/types'
 import { API_SESSION_STORAGE_KEY, ApiStore, BOOTSTRAP_HEADER } from './apiStore'
 
 const revision: Revision = { generation: 'daemon-1', version: 3, fingerprint: 'disk-3' }
@@ -108,6 +108,50 @@ describe('ApiStore', () => {
     expect(snapshot.runtime.status).toBe('fallback')
     expect(snapshot.isLegacy).toBe(true)
     expect(snapshot.readOnly).toEqual([{ path: [], reason: expect.stringContaining('legacy') }])
+    store.dispose()
+  })
+
+  it('loads and atomically replaces authenticated configuration-scoped pins', async () => {
+    const pins: PinnedActionRef[] = [
+      { group: 'scriptsAS', name: 'sayIt' },
+      { group: 'inserts', name: 'oldName' },
+      { group: 'urls', name: 'open' },
+      { group: 'shortcuts', name: 'openNotes' },
+      { group: 'scriptsShell', name: 'notify' },
+    ]
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload()))
+      .mockResolvedValueOnce(jsonResponse({ pins: [] }))
+      .mockResolvedValueOnce(jsonResponse({ pins }))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
+    await store.start()
+
+    await expect(store.getPinnedActions()).resolves.toEqual([])
+    await expect(store.setPinnedActions(pins)).resolves.toEqual(pins)
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/config/pins', expect.objectContaining({
+      method: 'GET',
+      headers: expect.objectContaining({ Authorization: 'Bearer stored-bearer' }),
+    }))
+    expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/config/pins', expect.objectContaining({
+      method: 'PUT',
+      headers: expect.objectContaining({
+        Authorization: 'Bearer stored-bearer',
+        'Content-Type': 'application/json',
+      }),
+      body: JSON.stringify({ pins }),
+    }))
+    store.dispose()
+  })
+
+  it('rejects malformed pin responses and local pin inputs', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload()))
+      .mockResolvedValueOnce(jsonResponse({ pins: [{ group: 'unknown', name: 'bad' }] }))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
+    await store.start()
+
+    await expect(store.getPinnedActions()).rejects.toMatchObject({ code: 'persistence' })
+    await expect(store.setPinnedActions([{ group: 'inserts', name: '' }])).rejects.toMatchObject({ code: 'validation' })
     store.dispose()
   })
 

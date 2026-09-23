@@ -47,6 +47,7 @@ import type {
   FolderPickerPurpose,
   InsertConfig,
   JsonValue,
+  PinnedActionRef,
   Revision,
   Scalar,
   StoreScenario,
@@ -690,12 +691,13 @@ function sourceForAction(action: InsertConfig, snapshot: ConfigSnapshot): 'custo
 /** Keep serialized sentinel names in the data model, but give them a human
  * label anywhere an action is presented as something a person can choose. */
 function actionDisplayName(name: string, action?: InsertConfig): string {
-  return action?.action === '.none' ? 'Do nothing' : name
+  void action
+  return name
 }
 
-function actionDisplayDetail(name: string, action: InsertConfig): string {
-  if (action.action === '.autoPaste') return 'Built-in auto-paste'
-  if (action.action === '.none') return `Built-in do-nothing template · stored as ${name}`
+function actionDisplayDetail(_name: string, action: InsertConfig): string {
+  if (action.action === '.autoPaste') return 'Auto-paste · Template'
+  if (action.action === '.none') return 'Do nothing · Template'
   return action.action.replace(/\s+/g, ' ').slice(0, 42) || 'Empty payload'
 }
 
@@ -824,22 +826,18 @@ function actionOptions(snapshot: ConfigSnapshot, currentPath?: string[]): Select
     .sort((a, b) => a.name.localeCompare(b.name))
   for (const item of names) {
     const action = (snapshot[item.group] as Record<string, InsertConfig>)[item.name]
-    const name = actionDisplayName(item.name, action)
-    const builtInLabel = action.action === '.autoPaste'
-      ? 'Auto-paste'
-      : action.action === '.none'
-        ? 'Do nothing'
-        : name
     const groupLabel = groupById.get(item.group)?.shortLabel ?? item.group
-    const detail = name === item.name && action.action !== '.none'
-      ? groupLabel
-      : `${item.name} · ${groupLabel}`
+    const templateDetail = action.action === '.autoPaste'
+      ? 'Auto-paste template'
+      : action.action === '.none'
+        ? 'Do nothing template'
+        : ''
     options.push({
       value: item.name,
-      label: builtInLabel,
-      detail,
+      label: item.name,
+      detail: [groupLabel, templateDetail].filter(Boolean).join(' · '),
       group: 'Actions',
-      keywords: `${item.name} ${name} ${groupLabel}`,
+      keywords: `${item.name} ${groupLabel} ${templateDetail}`,
     })
   }
   return options
@@ -1209,6 +1207,7 @@ interface NavigationPrompt {
   name?: string
   label: string
   scenario?: StoreScenario
+  preserveRail?: boolean
 }
 
 function hasLiveEditorCredential(): boolean {
@@ -1243,7 +1242,11 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const [screen, setScreen] = useState<Screen>('defaults')
   const [railGroup, setRailGroup] = useState<ActionGroup | null>(null)
   const [selectedName, setSelectedName] = useState('dailyNotes')
-  const [search, setSearch] = useState('')
+  const [globalSearch, setGlobalSearch] = useState('')
+  const [searchActiveIndex, setSearchActiveIndex] = useState(0)
+  const [pinnedActions, setPinnedActions] = useState<PinnedActionRef[]>([])
+  const [pinsLoaded, setPinsLoaded] = useState(false)
+  const [pinError, setPinError] = useState('')
   const [theme, setTheme] = useState<ThemeChoice>(() => {
     try {
       const stored = localStorage.getItem('macrowhisper-editor-theme')
@@ -1278,8 +1281,10 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const requestCounterRef = useRef(0)
   const epochRef = useRef(0)
   const lifecyclePromiseRef = useRef<Promise<boolean> | null>(null)
+  const pinRequestRef = useRef(0)
   const mobileMenuRef = useRef<HTMLButtonElement>(null)
   const sidebarRef = useRef<HTMLElement>(null)
+  const globalSearchRef = useRef<HTMLInputElement>(null)
 
   snapshotRef.current = snapshot
   draftsRef.current = drafts
@@ -1291,6 +1296,54 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   }, [store])
 
   useEffect(() => {
+    let active = true
+    const preferenceStore = store as EditorStore & { getPinnedActions?: () => Promise<PinnedActionRef[]> }
+    if (!preferenceStore.getPinnedActions) {
+      setPinsLoaded(true)
+      return
+    }
+    void preferenceStore.getPinnedActions().then((pins) => {
+      if (!active) return
+      setPinnedActions(pins)
+      setPinsLoaded(true)
+    }).catch((error) => {
+      if (!active) return
+      setPinError(error instanceof Error ? error.message : 'Pinned actions could not be loaded.')
+      setPinsLoaded(true)
+    })
+    return () => { active = false }
+  }, [store])
+
+  const persistPinnedActions = useCallback((next: PinnedActionRef[]) => {
+    const preferenceStore = store as EditorStore & { setPinnedActions?: (pins: PinnedActionRef[]) => Promise<PinnedActionRef[]> }
+    const previous = pinnedActions
+    const requestId = ++pinRequestRef.current
+    setPinnedActions(next)
+    setPinError('')
+    if (!preferenceStore.setPinnedActions) return
+    void preferenceStore.setPinnedActions(next).then((saved) => {
+      if (pinRequestRef.current === requestId) setPinnedActions(saved)
+    }).catch((error) => {
+      if (pinRequestRef.current !== requestId) return
+      setPinnedActions(previous)
+      setPinError(error instanceof Error ? error.message : 'Pinned actions could not be saved.')
+    })
+  }, [pinnedActions, store])
+
+  const isPinned = useCallback((group: ActionGroup, name: string) => pinnedActions.some((pin) => pin.group === group && pin.name === name), [pinnedActions])
+  const togglePinnedAction = useCallback((group: ActionGroup, name: string) => {
+    persistPinnedActions(isPinned(group, name)
+      ? pinnedActions.filter((pin) => !(pin.group === group && pin.name === name))
+      : [...pinnedActions, { group, name }])
+  }, [isPinned, persistPinnedActions, pinnedActions])
+
+  useEffect(() => {
+    if (!pinsLoaded) return
+    const available = pinnedActions.filter((pin) => Boolean(snapshot[pin.group]?.[pin.name]))
+    if (available.length !== pinnedActions.length) persistPinnedActions(available)
+  }, [pinnedActions, pinsLoaded, persistPinnedActions, snapshot])
+
+  useEffect(() => {
     const media = window.matchMedia?.('(max-width: 780px)')
     if (!media) return
     const update = () => setIsNarrow(media.matches)
@@ -1298,6 +1351,17 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     media.addEventListener?.('change', update)
     return () => media.removeEventListener?.('change', update)
   }, [])
+
+  useEffect(() => {
+    const focusGlobalSearch = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLocaleLowerCase() !== 'k') return
+      event.preventDefault()
+      if (isNarrow) setMobileNavOpen(true)
+      requestAnimationFrame(() => globalSearchRef.current?.focus())
+    }
+    document.addEventListener('keydown', focusGlobalSearch)
+    return () => document.removeEventListener('keydown', focusGlobalSearch)
+  }, [isNarrow])
 
   useEffect(() => {
     if (!isNarrow) return
@@ -1346,7 +1410,14 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const currentGroup = isActionGroup(screen) ? groupById.get(screen) : undefined
   const currentAction = isActionGroup(screen) && selectedName ? snapshot[screen][selectedName] : undefined
   const browsedGroup = railGroup ? groupById.get(railGroup) : undefined
+  const searchResults = useMemo(() => findSidebarActions(snapshot, globalSearch, railGroup), [snapshot, globalSearch, railGroup])
+  const activeSearchIndex = Math.min(searchActiveIndex, Math.max(searchResults.length - 1, 0))
   const updateRequired = isLegacySnapshot(snapshot)
+
+  const updateSidebarSearch = useCallback((value: string) => {
+    setGlobalSearch(value)
+    setSearchActiveIndex(0)
+  }, [])
 
   const valueFor = useCallback((path: string[]): FieldValue => {
     const entry = draftsRef.current[pathKey(path)]
@@ -1698,12 +1769,16 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
       const nextName = target.name ?? ''
       setSelectedName(nextName)
       if (target.screen === 'inserts') setRenameValue(nextName)
-      setRailGroup(target.screen)
+      if (!target.preserveRail) {
+        setRailGroup(target.screen)
+        updateSidebarSearch('')
+      }
     } else {
       setRailGroup(null)
+      updateSidebarSearch('')
     }
     setMobileNavOpen(false)
-  }, [applyScenario])
+  }, [applyScenario, updateSidebarSearch])
 
   const flushDrafts = useCallback(async (): Promise<boolean> => {
     const pending = Array.from(pendingMutationsRef.current.values())
@@ -1727,7 +1802,10 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   }, [commitField])
 
   const requestNavigation = useCallback(async (target: NavigationPrompt) => {
-    if (!target.scenario && target.screen === screen && (target.name ?? '') === (isActionGroup(screen) ? selectedName : '')) return
+    if (!target.scenario && target.screen === screen && (target.name ?? '') === (isActionGroup(screen) ? selectedName : '')) {
+      if (target.preserveRail) setMobileNavOpen(false)
+      return
+    }
     if (screen === 'inserts' && renameValue.trim() !== selectedName) {
       const renamed = await renameInsert()
       if (!renamed) {
@@ -1750,18 +1828,18 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   }, [flushDrafts, navigate, renameValue, screen, selectedName])
 
   const handleSelectAction = async (group: ActionGroup, name: string) => {
-    await requestNavigation({ screen: group, name, label: name })
+    await requestNavigation({ screen: group, name, label: name, preserveRail: true })
   }
 
   const goToDefaults = () => void requestNavigation({ screen: 'defaults', label: 'Defaults' })
   const browseGroup = (group: GroupDefinition) => {
     setRailGroup(group.id)
-    setSearch('')
+    updateSidebarSearch('')
   }
 
   const showSectionNavigation = () => {
     setRailGroup(null)
-    setSearch('')
+    updateSidebarSearch('')
   }
 
   const discardAndNavigate = () => {
@@ -1779,13 +1857,14 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     void requestNavigation({ screen: 'defaults', label: 'Defaults', scenario: next })
   }
 
-  const openCreate = () => {
+  const openCreate = (prefilledName = '') => {
     if (isLegacySnapshot(snapshotRef.current)) return
+    if (railGroup !== 'inserts') updateSidebarSearch('')
     setRailGroup('inserts')
     if (isNarrow) setMobileNavOpen(true)
     setCreateOpen(true)
     setDuplicateOpen(false)
-    setCreateName('')
+    setCreateName(prefilledName)
     setCreatePayload('{{swResult}}')
     setLifecycleError('')
   }
@@ -1817,6 +1896,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         setLifecycleStatus('saved')
         setScreen('inserts')
         setRailGroup('inserts')
+        updateSidebarSearch('')
         setSelectedName(createdName)
         setRenameValue(createdName)
         setMobileNavOpen(false)
@@ -1850,6 +1930,9 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         const result = await store.renameInsert(selectedName, clean)
         snapshotRef.current = result.snapshot
         setSnapshot(result.snapshot)
+        if (isPinned('inserts', selectedName)) {
+          persistPinnedActions(pinnedActions.map((pin) => pin.group === 'inserts' && pin.name === selectedName ? { ...pin, name: clean } : pin))
+        }
         setPayloadRecovery((current) => {
           if (!(selectedName in current)) return current
           const retained = current[selectedName]
@@ -1886,6 +1969,9 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         const result = await store.deleteInsert(selectedName)
         snapshotRef.current = result.snapshot
         setSnapshot(result.snapshot)
+        if (isPinned('inserts', selectedName)) {
+          persistPinnedActions(pinnedActions.filter((pin) => !(pin.group === 'inserts' && pin.name === selectedName)))
+        }
         setPayloadRecovery((current) => {
           if (!(selectedName in current)) return current
           const next = { ...current }
@@ -1949,16 +2035,22 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
           <button type="button" className="icon-button close-mobile" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)}><Cross2Icon /></button>
         </div>
 
+        <SidebarActionSearch scope={browsedGroup} query={globalSearch} setQuery={updateSidebarSearch} results={searchResults} activeIndex={activeSearchIndex} setActiveIndex={setSearchActiveIndex} screen={screen} selectedName={selectedName} onSelect={(group, name) => void handleSelectAction(group, name)} inputRef={globalSearchRef} />
+        {pinError && <div className="sidebar-preference-error" role="status">{pinError}</div>}
+
         {browsedGroup ? (
           <ActionList
             group={browsedGroup}
             snapshot={snapshot}
             selectedName={screen === browsedGroup.id ? selectedName : ''}
-            search={search}
-            setSearch={setSearch}
+            query={globalSearch}
+            matchedNames={searchResults.map((result) => result.name)}
+            activeSearchIndex={activeSearchIndex}
+            onSearchActiveIndexChange={setSearchActiveIndex}
             onBack={showSectionNavigation}
             onSelect={(name) => void handleSelectAction(browsedGroup.id, name)}
-            onCreate={openCreate}
+            onCreate={() => openCreate()}
+            onCreateFromSearch={() => openCreate(globalSearch.trim())}
             createOpen={createOpen}
             duplicateOpen={duplicateOpen}
             createName={createName}
@@ -1971,12 +2063,13 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
             lifecycleStatus={lifecycleStatus}
             readOnly={updateRequired}
           />
-        ) : (
+        ) : globalSearch.trim() ? null : (
           <nav className="sidebar-nav" aria-label="Configuration sections">
             <div className="nav-label">Workspace</div>
             <button type="button" className={screen === 'defaults' ? 'nav-item is-active' : 'nav-item'} aria-current={screen === 'defaults' ? 'page' : undefined} onClick={goToDefaults}>
               <GearIcon aria-hidden="true" /><span>Defaults</span>
             </button>
+            <PinnedActionList pins={pinnedActions} snapshot={snapshot} screen={screen} selectedName={selectedName} onSelect={(group, name) => void handleSelectAction(group, name)} />
             <div className="nav-label nav-label-spaced">Actions</div>
             {groups.map((group) => {
               const count = Object.keys(snapshot[group.id]).length
@@ -1984,8 +2077,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
                 <button
                   type="button"
                   key={group.id}
-                  className={screen === group.id ? 'nav-item is-active' : 'nav-item'}
-                  aria-current={screen === group.id ? 'page' : undefined}
+                  className="nav-item"
                   onClick={() => browseGroup(group)}
                 >
                   {group.icon}<span>{group.label}</span><span className="nav-count">{count}</span>
@@ -2041,9 +2133,11 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
                 renameValue={renameValue}
                 setRenameValue={setRenameValue}
                 onRename={renameInsert}
-                onDuplicate={() => { setRailGroup('inserts'); setDuplicateOpen(true); setCreateOpen(false); setCreateName(`${selectedName} copy`); setLifecycleError(''); if (isNarrow) setMobileNavOpen(true) }}
+                onDuplicate={() => { if (railGroup !== 'inserts') updateSidebarSearch(''); setRailGroup('inserts'); setDuplicateOpen(true); setCreateOpen(false); setCreateName(`${selectedName} copy`); setLifecycleError(''); if (isNarrow) setMobileNavOpen(true) }}
                 onDelete={() => setDeleteOpen(true)}
-                onBack={() => { setRailGroup('inserts'); setMobileNavOpen(true) }}
+                pinned={isPinned('inserts', selectedName)}
+                onTogglePin={() => togglePinnedAction('inserts', selectedName)}
+                onBack={() => setMobileNavOpen(true)}
                 lifecycleError={lifecycleError}
                 lifecycleStatus={lifecycleStatus}
                 editingBlocked={updateRequired}
@@ -2059,10 +2153,10 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
                 chooseDirectory={chooseDirectory}
               />
             ) : (
-              <EmptyState onCreate={openCreate} />
+              <EmptyState onCreate={() => openCreate()} />
             )
           ) : (
-            <UnsupportedActionGroup group={currentGroup!} selectedName={selectedName} snapshot={snapshot} fixtureBacked={Boolean(fixtureStore)} />
+            <UnsupportedActionGroup group={currentGroup!} selectedName={selectedName} snapshot={snapshot} fixtureBacked={Boolean(fixtureStore)} pinned={Boolean(selectedName && isPinned(currentGroup!.id, selectedName))} onTogglePin={() => { if (selectedName) togglePinnedAction(currentGroup!.id, selectedName) }} />
           )}
         </fieldset>
       </main>
@@ -2371,15 +2465,142 @@ function BuiltInPill({ id }: { id: string }) {
   return <span id={id} className="built-in-pill">Built-in</span>
 }
 
+interface SidebarActionResult {
+  group: ActionGroup
+  name: string
+  groupDefinition: GroupDefinition
+  action: InsertConfig
+  rank: number
+}
+
+interface SidebarActionSearchProps {
+  scope?: GroupDefinition
+  query: string
+  setQuery: (value: string) => void
+  results: SidebarActionResult[]
+  activeIndex: number
+  setActiveIndex: (index: number) => void
+  screen: Screen
+  selectedName: string
+  onSelect: (group: ActionGroup, name: string) => void
+  inputRef: React.RefObject<HTMLInputElement | null>
+}
+
+function sidebarActionSearchRank(name: string, group: GroupDefinition, action: InsertConfig, query: string, scoped: boolean): number {
+  const normalizedName = name.toLocaleLowerCase()
+  const template = action.action === '.autoPaste' ? 'auto-paste template' : action.action === '.none' ? 'do nothing template' : ''
+  const words = `${name} ${scoped ? '' : `${group.label} ${group.shortLabel}`} ${template}`.toLocaleLowerCase()
+  if (normalizedName === query) return 0
+  if (normalizedName.startsWith(query)) return 1
+  if (words.split(/\s+/).some((word) => word.startsWith(query))) return 2
+  if (words.includes(query)) return 3
+  return -1
+}
+
+function findSidebarActions(snapshot: ConfigSnapshot, query: string, scope: ActionGroup | null): SidebarActionResult[] {
+  const normalized = query.trim().toLocaleLowerCase()
+  if (!normalized) return []
+  return getAllActionNames(snapshot)
+    .filter((item) => !scope || item.group === scope)
+    .map((item) => {
+      const group = groupById.get(item.group)!
+      const action = snapshot[item.group][item.name]
+      return { ...item, groupDefinition: group, action, rank: sidebarActionSearchRank(item.name, group, action, normalized, Boolean(scope)) }
+    })
+    .filter((item) => item.rank >= 0)
+    .sort((left, right) => left.rank - right.rank || left.name.localeCompare(right.name) || left.group.localeCompare(right.group))
+}
+
+function SidebarActionSearch({ scope, query, setQuery, results, activeIndex, setActiveIndex, screen, selectedName, onSelect, inputRef }: SidebarActionSearchProps) {
+  const normalized = query.trim()
+  const listboxId = scope ? `action-search-results-${scope.id}` : 'global-action-search-results'
+  const activeOptionId = results[activeIndex] ? `${listboxId}-${activeIndex}` : undefined
+  const choose = (index: number) => {
+    const result = results[index]
+    if (!result) return
+    onSelect(result.group, result.name)
+  }
+  const onResultListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || results.length === 0) return
+    const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+    const current = options.indexOf(document.activeElement as HTMLButtonElement)
+    const next = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? results.length - 1
+        : current < 0
+          ? 0
+          : (current + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length
+    event.preventDefault()
+    setActiveIndex(next)
+    options[next]?.focus()
+  }
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape' && query) {
+      event.preventDefault()
+      setQuery('')
+      return
+    }
+    if (results.length === 0) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      setActiveIndex((activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length)
+      return
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      setActiveIndex(event.key === 'Home' ? 0 : results.length - 1)
+      return
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      choose(activeIndex)
+    }
+  }
+
+  return <>
+    <label className="global-action-search"><MagnifyingGlassIcon aria-hidden="true" /><span className="sr-only">{scope ? `Search ${scope.label}` : 'Search all actions'}</span><input ref={inputRef} role="combobox" aria-autocomplete="list" aria-expanded={Boolean(normalized)} aria-controls={normalized ? listboxId : undefined} aria-activedescendant={normalized ? activeOptionId : undefined} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={onKeyDown} placeholder={scope ? `Search ${scope.label}` : 'Search all actions'} /></label>
+    {normalized && !scope && <nav className="global-action-results action-list" aria-label="Action search results">
+      <div className="action-list-heading global-search-heading"><div><h1>Search results</h1></div><span className="section-count">{results.length}</span></div>
+      <div id={listboxId} className="action-items" role="listbox" aria-label="Matching actions" onKeyDown={onResultListKeyDown}>
+        {results.map((result, index) => <button id={`${listboxId}-${index}`} type="button" role="option" aria-selected={index === activeIndex} aria-current={screen === result.group && selectedName === result.name ? 'page' : undefined} className={`action-item${index === activeIndex ? ' is-keyboard-active' : ''}${screen === result.group && selectedName === result.name ? ' is-selected' : ''}`} key={`${result.group}:${result.name}`} onPointerMove={() => setActiveIndex(index)} onClick={() => choose(index)}><span className="action-item-icon">{result.action.icon || result.groupDefinition.icon}</span><span className="action-item-copy"><strong title={result.name}>{result.name}</strong><small>{result.groupDefinition.shortLabel}{result.action.action === '.autoPaste' ? ' · Auto-paste template' : result.action.action === '.none' ? ' · Do nothing template' : ''}</small></span></button>)}
+        {results.length === 0 && <div className="list-empty"><MagnifyingGlassIcon aria-hidden="true" /><span>No actions match “{query.trim()}”</span></div>}
+      </div>
+    </nav>}
+  </>
+}
+
+function PinnedActionList({ pins, snapshot, screen, selectedName, onSelect }: {
+  pins: PinnedActionRef[]
+  snapshot: ConfigSnapshot
+  screen: Screen
+  selectedName: string
+  onSelect: (group: ActionGroup, name: string) => void
+}) {
+  const available = pins.flatMap((pin) => {
+    const action = snapshot[pin.group][pin.name]
+    const group = groupById.get(pin.group)
+    return action && group ? [{ ...pin, action, groupDefinition: group }] : []
+  })
+  if (available.length === 0) return null
+  return <>
+    <div className="nav-label nav-label-spaced">Pinned</div>
+    {available.map((pin) => <button type="button" key={`${pin.group}:${pin.name}`} className={screen === pin.group && selectedName === pin.name ? 'nav-item pinned-nav-item is-active' : 'nav-item pinned-nav-item'} aria-current={screen === pin.group && selectedName === pin.name ? 'page' : undefined} onClick={() => onSelect(pin.group, pin.name)}>{pin.action.icon || pin.groupDefinition.icon}<span className="pinned-nav-copy"><strong>{pin.name}</strong><small>{pin.groupDefinition.shortLabel}{pin.action.action === '.autoPaste' ? ' · Auto-paste' : pin.action.action === '.none' ? ' · Do nothing' : ''}</small></span></button>)}
+  </>
+}
+
 interface ActionListProps {
   group: GroupDefinition
   snapshot: ConfigSnapshot
   selectedName: string
-  search: string
-  setSearch: (value: string) => void
+  query: string
+  matchedNames: string[]
+  activeSearchIndex: number
+  onSearchActiveIndexChange: (index: number) => void
   onBack: () => void
   onSelect: (name: string) => void
   onCreate: () => void
+  onCreateFromSearch: () => void
   createOpen: boolean
   duplicateOpen: boolean
   createName: string
@@ -2393,9 +2614,13 @@ interface ActionListProps {
   readOnly?: boolean
 }
 
-function ActionList({ group, snapshot, selectedName, search, setSearch, onBack, onSelect, onCreate, createOpen, duplicateOpen, createName, createPayload, setCreateName, setCreatePayload, onSubmitCreate, onCancelCreate, lifecycleError, lifecycleStatus, readOnly = false }: ActionListProps) {
+function ActionList({ group, snapshot, selectedName, query, matchedNames, activeSearchIndex, onSearchActiveIndexChange, onBack, onSelect, onCreate, onCreateFromSearch, createOpen, duplicateOpen, createName, createPayload, setCreateName, setCreatePayload, onSubmitCreate, onCancelCreate, lifecycleError, lifecycleStatus, readOnly = false }: ActionListProps) {
   const actions = snapshot[group.id]
-  const names = Object.keys(actions).filter((name) => name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
+  const filtering = Boolean(query.trim())
+  const names = filtering ? matchedNames : Object.keys(actions)
+  const conflictingAction = filtering && names.length === 0
+    ? getAllActionNames(snapshot).find((item) => item.name === query.trim())
+    : undefined
   const supportsLifecycle = group.id === 'inserts'
   const onListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
@@ -2411,20 +2636,21 @@ function ActionList({ group, snapshot, selectedName, search, setSearch, onBack, 
           ? 0
           : (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length
     options[nextIndex]?.focus()
+    if (filtering) onSearchActiveIndexChange(nextIndex)
   }
   return (
     <nav className="action-list" aria-label={`${group.shortLabel} actions`}>
       <button type="button" className="context-back-button" onClick={onBack}><ArrowLeftIcon aria-hidden="true" /> All sections</button>
-      <div className="action-list-heading"><div><h1>{group.label}</h1></div><span className="section-count">{Object.keys(actions).length}</span></div>
+      <div className="action-list-heading"><div><h1>{group.label}</h1></div><span className="section-count" aria-label={filtering ? `${names.length} of ${Object.keys(actions).length} actions match` : undefined}>{filtering ? `${names.length}/${Object.keys(actions).length}` : Object.keys(actions).length}</span></div>
       <p className="list-description">{group.description}</p>
-      <div className="action-list-tools"><label className="search-field"><MagnifyingGlassIcon aria-hidden="true" /><span className="sr-only">Search {group.label}</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search actions" /></label>{supportsLifecycle && <div className="list-action-buttons"><button type="button" className="primary-button compact" onClick={onCreate} disabled={readOnly}><PlusIcon aria-hidden="true" /> New Insert</button></div>}</div>
+      {filtering ? <div className="action-list-search-divider" aria-hidden="true" /> : supportsLifecycle && <div className="action-list-tools"><div className="list-action-buttons"><button type="button" className="primary-button compact" onClick={onCreate} disabled={readOnly}><PlusIcon aria-hidden="true" /> New Insert</button></div></div>}
       {supportsLifecycle && (createOpen || duplicateOpen) && <div className="create-panel"><strong className="create-panel-title">{duplicateOpen ? 'Duplicate Insert' : 'New Insert'}</strong><label>Name<input autoFocus value={createName} onChange={(event) => setCreateName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') onSubmitCreate() }} placeholder="e.g. meetingNotes" disabled={readOnly} /></label>{!duplicateOpen && <label>Payload<textarea value={createPayload} onChange={(event) => setCreatePayload(event.target.value)} rows={3} disabled={readOnly} /></label>}<div className="panel-actions"><button type="button" className="quiet-button" onClick={onCancelCreate}>Cancel</button><button type="button" className="primary-button compact" onClick={onSubmitCreate} disabled={readOnly || lifecycleStatus === 'saving'}>{lifecycleStatus === 'saving' ? 'Creating…' : duplicateOpen ? 'Duplicate' : 'Create Insert'}</button></div>{lifecycleError && <div className="panel-error" role="alert"><ExclamationTriangleIcon aria-hidden="true" />{lifecycleError}</div>}</div>}
-      <div className="action-items" role="listbox" aria-label={`Available ${group.label}`} onKeyDown={onListKeyDown}>
-        {names.map((name) => {
+      <div id={`action-search-results-${group.id}`} className="action-items" role="listbox" aria-label={`Available ${group.label}`} onKeyDown={onListKeyDown}>
+        {names.map((name, index) => {
           const action = actions[name]
-          return <button type="button" role="option" aria-selected={name === selectedName} className={name === selectedName ? 'action-item is-selected' : 'action-item'} key={name} onClick={() => onSelect(name)}><span className="action-item-icon">{action.icon || group.icon}</span><span className="action-item-copy"><strong title={name}>{actionDisplayName(name, action)}</strong><small>{actionDisplayDetail(name, action)}</small></span></button>
+          return <button id={filtering ? `action-search-results-${group.id}-${index}` : undefined} type="button" role="option" aria-selected={name === selectedName} className={`action-item${name === selectedName ? ' is-selected' : ''}${filtering && index === activeSearchIndex ? ' is-keyboard-active' : ''}`} key={name} onPointerMove={filtering ? () => onSearchActiveIndexChange(index) : undefined} onClick={() => onSelect(name)}><span className="action-item-icon">{action.icon || group.icon}</span><span className="action-item-copy"><strong title={name}>{actionDisplayName(name, action)}</strong><small>{actionDisplayDetail(name, action)}</small></span></button>
         })}
-        {names.length === 0 && <div className="list-empty"><MagnifyingGlassIcon aria-hidden="true" /><span>{search ? `No matching ${group.label}` : `No ${group.label} yet`}</span>{supportsLifecycle && !search && <button type="button" className="text-button" onClick={onCreate} disabled={readOnly}>Create one</button>}</div>}
+        {names.length === 0 && <div className="list-empty"><MagnifyingGlassIcon aria-hidden="true" /><span>{filtering ? `No ${group.label} match “${query.trim()}”` : `No ${group.label} yet`}</span>{conflictingAction && <span>That name is already used in {groupById.get(conflictingAction.group)?.label}.</span>}{supportsLifecycle && !filtering && <button type="button" className="text-button" onClick={onCreate} disabled={readOnly}>Create one</button>}{supportsLifecycle && filtering && !conflictingAction && !createOpen && !duplicateOpen && <button type="button" className="text-button create-from-search" onClick={onCreateFromSearch} disabled={readOnly}>Create Insert “{query.trim()}”</button>}</div>}
       </div>
     </nav>
   )
@@ -2446,6 +2672,8 @@ interface InsertEditorProps {
   onRename: () => Promise<boolean>
   onDuplicate: () => void
   onDelete: () => void
+  pinned: boolean
+  onTogglePin: () => void
   onBack: () => void
   lifecycleError: string
   lifecycleStatus: 'idle' | 'saving' | 'saved'
@@ -2457,7 +2685,7 @@ interface InsertEditorProps {
   chooseDirectory?: (purpose: FolderPickerPurpose) => Promise<string | null>
 }
 
-function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDraftValue, commitField, revertField, retryField, resyncField, renameValue, setRenameValue, onRename, onDuplicate, onDelete, onBack, lifecycleError, lifecycleStatus, editingBlocked = false, recoveredPayload, onRetainPayload, onClearRetainedPayload, folderPickerPreview, chooseDirectory }: InsertEditorProps) {
+function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDraftValue, commitField, revertField, retryField, resyncField, renameValue, setRenameValue, onRename, onDuplicate, onDelete, pinned, onTogglePin, onBack, lifecycleError, lifecycleStatus, editingBlocked = false, recoveredPayload, onRetainPayload, onClearRetainedPayload, folderPickerPreview, chooseDirectory }: InsertEditorProps) {
   const actionPath = (field: string) => ['inserts', selectedName, field]
   const payloadPath = actionPath('action')
   const payloadEntry = drafts[pathKey(payloadPath)]
@@ -2701,7 +2929,9 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
     ...configuredOverrides.filter((field) => !sessionOverrideOrder.includes(field)),
     ...sessionOverrideOrder.filter((field) => configuredOverrides.includes(field) || pendingOverrides.includes(field)),
   ]
-  const availableOverrides = overrideFields.filter((field) => field in actionMeta && !visibleOverrides.includes(field))
+  const templateOwnedOverrides = new Set(payloadMode === 'text' ? [] : ['simEsc', 'restoreClipboard'])
+  const noPayloadOverrides = new Set(payloadMode === 'none' ? ['simKeypress', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'restoreClipboardDelay'] : [])
+  const availableOverrides = overrideFields.filter((field) => field in actionMeta && !visibleOverrides.includes(field) && !templateOwnedOverrides.has(field) && !noPayloadOverrides.has(field))
   const sortedConditionFields = [...conditionFieldsByGroup.inserts].sort((left, right) => conditionLabel(left).localeCompare(conditionLabel(right)))
   const conditionTargetIsConfigured = (field: string) => {
     if (field === 'action') return payloadMode === 'text'
@@ -2822,7 +3052,7 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
               <p className="screen-description">{groupById.get('inserts')?.description}</p>
               <FieldLifecycle status={lifecycleStatus} />
             </div>
-            <div className="action-overview-actions"><button type="button" className="quiet-button" onClick={onDuplicate} disabled={editingBlocked}><CopyIcon aria-hidden="true" /> Duplicate</button><button type="button" className="quiet-button danger-button" onClick={onDelete} disabled={editingBlocked || payload === '.autoPaste'} aria-label={payload === '.autoPaste' ? 'Delete unavailable: built-in auto-paste cannot be deleted' : 'Delete'} title={payload === '.autoPaste' ? 'The built-in auto-paste action cannot be deleted' : undefined}><TrashIcon aria-hidden="true" /> Delete</button></div>
+            <div className="action-overview-actions"><ActionOverflowMenu actionName={selectedName} pinned={pinned} onTogglePin={onTogglePin} onDuplicate={onDuplicate} onDelete={onDelete} mutationsDisabled={editingBlocked} /></div>
           </div>
           {lifecycleError && <div className="inline-field-error" role="alert"><ExclamationTriangleIcon aria-hidden="true" />{lifecycleError}</div>}
           <div className="effective-summary" aria-label="Effective behavior"><strong>Effective behavior</strong><p>{effectiveBehavior}</p></div>
@@ -2860,15 +3090,23 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
               ? <PlaceholderInspector placeholder={inspectedPlaceholder} onChange={updatePlaceholder} />
               : <RawPlaceholderInspector occurrence={activeOccurrence} />)}
             <div className="payload-footer"><span>{payload.length} characters</span><FieldState entry={payloadEntry} onRevert={() => revertField(payloadPath)} onRetry={() => retryField(payloadPath)} onResync={() => resyncField(payloadPath)} errorId={fieldErrorId(payloadPath)} /></div>
-          </div> : <div className="payload-template-summary"><div><strong>{payloadMode === 'autoPaste' ? 'Auto-paste dictation' : 'Do nothing'}</strong><span>{payloadMode === 'autoPaste' ? 'Macrowhisper uses its protected built-in paste flow and insertion behavior. This action cannot be deleted.' : 'This Insert performs no payload operation. Its triggers and chain settings can still apply.'}</span></div></div>}
+          </div> : <div className="payload-template-summary"><div><strong>{payloadMode === 'autoPaste' ? 'Auto-paste dictation' : 'Do nothing'}</strong><span>{payloadMode === 'autoPaste' ? 'Macrowhisper uses its built-in paste flow and adapts to whether a text field is focused.' : 'This Insert performs no payload operation. Its triggers and chain settings can still apply.'}</span></div></div>}
         </section>
 
         <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Action overrides" subtitle="Change inherited Defaults for this action." meta={insertionDisclosureMeta} open={openDisclosure === 'insertion'} onToggle={(open) => setDisclosureOpen('insertion', open)} variant="defaults">
           {visibleOverrides.length === 0 && <div className="section-empty insertion-empty-state"><div className="insertion-empty-copy"><strong>Using Defaults</strong></div>{addOverrideControl}</div>}
           <div className="configured-list override-configured-list">{visibleOverrides.map((field) => {
             const configured = configuredOverrides.includes(field)
-            const disabled = payloadMode !== 'text' && (field === 'simEsc' || field === 'restoreClipboard')
-            const disabledNote = disabled ? `${payloadMode === 'autoPaste' ? 'Template: Off outside text fields; Defaults inside text fields.' : 'Template: Off.'} Stored override is retained.` : undefined
+            const disabled = templateOwnedOverrides.has(field) || noPayloadOverrides.has(field)
+            const disabledNote = templateOwnedOverrides.has(field)
+              ? `${payloadMode === 'autoPaste' ? 'Template-controlled: Off outside text fields; uses Defaults inside text fields.' : 'Template-controlled: Off.'} Stored override is retained for Custom text.`
+              : noPayloadOverrides.has(field)
+                ? 'Do nothing has no payload for this setting to affect. The stored override is retained for Custom text.'
+                : payloadMode === 'autoPaste' && field === 'simKeypress'
+                  ? 'Applies when Auto-paste uses the normal text-field insertion path.'
+                  : payloadMode === 'autoPaste' && field === 'restoreClipboardDelay'
+                    ? 'Applies only when clipboard restoration is active inside a text field.'
+                    : undefined
             const removeLabel = configured ? `Remove ${actionMeta[field].label} override` : `Cancel adding ${actionMeta[field].label} override`
             const finishPendingOverride = () => {
               setPendingOverrides((current) => current.filter((item) => item !== field))
@@ -3114,6 +3352,73 @@ function PlaceholderInspector({ placeholder, onChange }: { placeholder: Editable
       })}
     </div>
   </section>
+}
+
+function ActionOverflowMenu({ actionName, pinned, onTogglePin, onDuplicate, onDelete, mutationsDisabled = false }: {
+  actionName: string
+  pinned: boolean
+  onTogglePin: () => void
+  onDuplicate?: () => void
+  onDelete?: () => void
+  mutationsDisabled?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const menuId = `action-menu-${actionName.replace(/[^a-zA-Z0-9_-]/g, '-')}`
+
+  useEffect(() => {
+    if (!open) return
+    const frame = requestAnimationFrame(() => menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])')?.focus({ preventScroll: true }))
+    const closeOnPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnPointerDown)
+    return () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('pointerdown', closeOnPointerDown)
+    }
+  }, [open])
+
+  const closeAndRestoreFocus = () => {
+    setOpen(false)
+    requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }))
+  }
+  const run = (action: () => void, restoreFocus = true) => {
+    setOpen(false)
+    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true })
+    action()
+  }
+  const onMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closeAndRestoreFocus()
+      return
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])'))
+    if (items.length === 0) return
+    const current = items.indexOf(document.activeElement as HTMLButtonElement)
+    const next = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? items.length - 1
+        : (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+    event.preventDefault()
+    items[next]?.focus()
+  }
+
+  return <div className="action-menu-root" ref={rootRef} onBlur={(event) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false)
+  }}>
+    <button ref={triggerRef} type="button" className="quiet-button action-menu-trigger" aria-label={`More actions for ${actionName}`} title="More actions" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => setOpen((current) => !current)}><DotsHorizontalIcon aria-hidden="true" /></button>
+    {open && <div ref={menuRef} className="action-overflow-menu" id={menuId} role="menu" aria-label={`Actions for ${actionName}`} onKeyDown={onMenuKeyDown}>
+      <button type="button" role="menuitem" onClick={() => run(onTogglePin)}>{pinned ? 'Unpin action' : 'Pin action'}</button>
+      {onDuplicate && <button type="button" role="menuitem" disabled={mutationsDisabled} onClick={() => run(onDuplicate, false)}>Duplicate</button>}
+      {onDelete && <button type="button" role="menuitem" className="is-destructive" disabled={mutationsDisabled} onClick={() => run(onDelete)}>Delete</button>}
+    </div>}
+  </div>
 }
 
 function TriggerRowActions({ menuId, itemLabel, excluded, onExceptionChange, onRemove }: {
@@ -3431,13 +3736,13 @@ function Disclosure({ title, subtitle, meta, open, onToggle, children, variant =
   return <details className={`disclosure ${variant === 'defaults' ? 'defaults-disclosure' : ''}`} open={open} onToggle={(event) => onToggle((event.currentTarget as HTMLDetailsElement).open)}><summary><span className="disclosure-heading"><strong>{title}</strong>{subtitle && <small>{subtitle}</small>}</span><span className="disclosure-summary-meta">{meta}</span><ChevronDownIcon aria-hidden="true" /></summary><div className="disclosure-body">{children}</div></details>
 }
 
-function UnsupportedActionGroup({ group, selectedName, snapshot, fixtureBacked }: { group: GroupDefinition; selectedName: string; snapshot: ConfigSnapshot; fixtureBacked: boolean }) {
+function UnsupportedActionGroup({ group, selectedName, snapshot, fixtureBacked, pinned, onTogglePin }: { group: GroupDefinition; selectedName: string; snapshot: ConfigSnapshot; fixtureBacked: boolean; pinned: boolean; onTogglePin: () => void }) {
   const count = Object.keys(snapshot[group.id]).length
   const selectedAction = selectedName ? snapshot[group.id][selectedName] : undefined
   const groupName = group.label === 'URLs' ? 'URL' : group.label
   const noun = `${groupName} ${count === 1 ? 'action' : 'actions'}`
   const title = selectedAction ? actionDisplayName(selectedName, selectedAction) : group.label
-  return <div className="screen-content unsupported-screen"><div className="screen-intro"><div><h1>{title}</h1><p className="screen-description">{selectedAction ? `${group.shortLabel} action · ${group.description}` : group.description}</p></div><span className="coming-badge">{fixtureBacked ? 'Fixture scope' : 'Read-only for now'}</span></div><div className="unsupported-panel"><div className="unsupported-mark">{group.icon}</div><h2>{group.label} editing is next</h2><p>{fixtureBacked ? `The fixture includes ${count} ${noun} so cross-action links and names can be reviewed from Defaults and Insert controls.` : `This connected snapshot includes ${count} ${noun}. Cross-action links and names can be reviewed from Defaults and Insert controls while type-specific editing is prepared.`} Type-specific editors will reuse this transaction boundary.</p><div className="unsupported-grid"><div><strong>Selected action</strong><span>{selectedAction ? selectedName : 'Choose an action from the navigation rail.'}</span></div><div><strong>Preserved semantics</strong><span>{fixtureBacked ? 'Unsupported fields remain in the fixture payload and are not rewritten.' : 'Unsupported fields remain in the server snapshot and are not rewritten.'}</span></div></div></div></div>
+  return <div className="screen-content unsupported-screen"><div className="screen-intro"><div><h1>{title}</h1><p className="screen-description">{selectedAction ? `${group.shortLabel} action · ${group.description}` : group.description}</p></div><div className="unsupported-screen-actions"><span className="coming-badge">{fixtureBacked ? 'Fixture scope' : 'Read-only for now'}</span>{selectedAction && <ActionOverflowMenu actionName={selectedName} pinned={pinned} onTogglePin={onTogglePin} />}</div></div><div className="unsupported-panel"><div className="unsupported-mark">{group.icon}</div><h2>{group.label} editing is next</h2><p>{fixtureBacked ? `The fixture includes ${count} ${noun} so cross-action links and names can be reviewed from Defaults and Insert controls.` : `This connected snapshot includes ${count} ${noun}. Cross-action links and names can be reviewed from Defaults and Insert controls while type-specific editing is prepared.`} Type-specific editors will reuse this transaction boundary.</p><div className="unsupported-grid"><div><strong>Selected action</strong><span>{selectedAction ? selectedName : 'Choose an action from the navigation rail.'}</span></div><div><strong>Preserved semantics</strong><span>{fixtureBacked ? 'Unsupported fields remain in the fixture payload and are not rewritten.' : 'Unsupported fields remain in the server snapshot and are not rewritten.'}</span></div></div></div></div>
 }
 
 function useModalBehavior(dialogRef: React.RefObject<HTMLElement | null>, initialRef: React.RefObject<HTMLElement | null>, onClose: () => void) {

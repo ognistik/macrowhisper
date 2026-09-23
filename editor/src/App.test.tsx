@@ -174,6 +174,122 @@ describe('configuration editor interactions', () => {
     expect(screen.getByRole('heading', { name: 'Defaults' })).toBeInTheDocument()
   })
 
+  it('searches every action group and keeps root results available while jumping between actions', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+
+    const search = screen.getByRole('combobox', { name: 'Search all actions' })
+    await user.type(search, 'e')
+    const results = screen.getByRole('listbox', { name: 'Matching actions' })
+    expect(within(results).getByRole('option', { name: /dailyNotes.*Insert/ })).toBeInTheDocument()
+    expect(within(results).getByRole('option', { name: /search.*URL/ })).toBeInTheDocument()
+    expect(within(results).getByRole('option', { name: /Create task.*Shortcut/ })).toBeInTheDocument()
+    expect(within(results).getByRole('option', { name: /copyResult.*Shell/ })).toBeInTheDocument()
+    const notify = within(results).getByRole('option', { name: /notify.*AppleScript/ })
+    expect(notify).toHaveAttribute('aria-selected', 'false')
+    await user.click(notify)
+
+    expect(screen.getByRole('heading', { name: 'notify', level: 1 })).toBeInTheDocument()
+    expect(search).toHaveValue('e')
+    expect(screen.getByRole('listbox', { name: 'Matching actions' })).toBeInTheDocument()
+
+    await user.click(within(screen.getByRole('listbox', { name: 'Matching actions' })).getByRole('option', { name: /search.*URL/ }))
+    expect(screen.getByRole('heading', { name: 'search', level: 1 })).toBeInTheDocument()
+    expect(search).toHaveValue('e')
+    expect(screen.getByRole('listbox', { name: 'Matching actions' })).toBeInTheDocument()
+
+    await user.click(search)
+    await user.keyboard('{Escape}')
+    expect(search).toHaveValue('')
+    expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
+  })
+
+  it('filters only the open action group while keeping its navigation and creation controls', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+    await user.click(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /^Inserts/ }))
+
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    const search = screen.getByRole('combobox', { name: /Search.*Inserts/i })
+    await user.type(search, 'search')
+    expect(within(actionList).getByRole('heading', { name: 'Inserts' })).toBeInTheDocument()
+    expect(within(actionList).getByRole('button', { name: 'All sections' })).toBeInTheDocument()
+    expect(within(actionList).queryByRole('button', { name: 'New Insert' })).not.toBeInTheDocument()
+    expect(within(actionList).queryByRole('option', { name: /search.*URL/ })).not.toBeInTheDocument()
+
+    await user.clear(search)
+    expect(within(actionList).getByRole('button', { name: 'New Insert' })).toBeInTheDocument()
+    await user.type(search, 'daily')
+    await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
+    expect(screen.getByRole('heading', { name: 'dailyNotes', level: 1 })).toBeInTheDocument()
+    expect(search).toHaveValue('daily')
+    expect(within(actionList).getByRole('option', { name: /dailyNotes/ })).toBeInTheDocument()
+    expect(within(actionList).queryByRole('option', { name: /quickReply/ })).not.toBeInTheDocument()
+  })
+
+  it('offers a prefilled Insert form for a no-match Insert query without creating it', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    await user.click(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /^Inserts/ }))
+
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    const search = screen.getByRole('combobox', { name: /Search.*Inserts/i })
+    const query = 'weeklyReview'
+    await user.type(search, query)
+    const createSuggestion = within(actionList).getByRole('button', { name: new RegExp(`Create Insert.*${query}`) })
+    expect(createSuggestion).toBeEnabled()
+    expect(store.getSnapshot().inserts[query]).toBeUndefined()
+
+    await user.click(createSuggestion)
+    expect(within(actionList).getByRole('textbox', { name: 'Name' })).toHaveValue(query)
+    expect(within(actionList).getByRole('button', { name: 'Create Insert' })).toBeEnabled()
+    expect(search).toHaveValue(query)
+    expect(store.getSnapshot().inserts[query]).toBeUndefined()
+  })
+
+  it('does not suggest an Insert name already used by another action group', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+    await user.click(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /^Inserts/ }))
+
+    await user.type(screen.getByRole('combobox', { name: 'Search Inserts' }), 'search')
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    expect(within(actionList).getByText('That name is already used in URLs.')).toBeInTheDocument()
+    expect(within(actionList).queryByRole('button', { name: /Create Insert.*search/ })).not.toBeInTheDocument()
+  })
+
+  it('pins actions outside the configuration and exposes them from the root rail', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    await user.click(within(actionList).getByRole('option', { name: /quickReply/ }))
+    await user.click(screen.getByRole('button', { name: 'More actions for quickReply' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Pin action' }))
+
+    await waitFor(() => expect(store.getPinnedActions()).resolves.toEqual([{ group: 'inserts', name: 'quickReply' }]))
+    await user.click(within(actionList).getByRole('button', { name: 'All sections' }))
+    const root = screen.getByRole('navigation', { name: 'Configuration sections' })
+    expect(within(root).getByText('Pinned')).toBeInTheDocument()
+    expect(within(root).getByRole('button', { name: /quickReply.*Insert/ })).toBeInTheDocument()
+    await user.click(within(root).getByRole('button', { name: /quickReply.*Insert/ }))
+    expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /quickReply.*Insert/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'quickReply', level: 1 })).toBeInTheDocument()
+  })
+
+  it('keeps the overflow action label when the trigger shows only its ellipsis icon', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+    await user.click(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /^Inserts/ }))
+    await user.click(within(screen.getByRole('navigation', { name: 'Insert actions' })).getByRole('option', { name: /quickReply/ }))
+
+    const moreActions = screen.getByRole('button', { name: 'More actions for quickReply' })
+    expect(moreActions).toHaveAccessibleName('More actions for quickReply')
+    expect(moreActions).not.toHaveTextContent('More')
+  })
+
   it('treats an empty Inserts group as a healthy starting state', async () => {
     const user = userEvent.setup()
     renderWithStore('empty')
@@ -278,7 +394,9 @@ describe('configuration editor interactions', () => {
 
     await user.click(screen.getByText('Insertion', { selector: 'strong' }))
     first.unmount()
-    render(<App store={store} />)
+    await act(async () => {
+      render(<App store={store} />)
+    })
     expect(defaultFieldGroups.every((section) => !screen.getByText(section.label, { selector: 'strong' }).closest('details')?.hasAttribute('open'))).toBe(true)
   })
 
@@ -985,21 +1103,49 @@ describe('configuration editor interactions', () => {
     expect(store.getSnapshot().inserts.skipOutside.inputCondition).toBe('simReturn')
   })
 
-  it('protects the .autoPaste built-in and keeps Do nothing explicit', async () => {
+  it('locks only template-owned or payload-inapplicable overrides', async () => {
     const user = userEvent.setup()
     renderWithStore()
     const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
     await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    await user.click(within(actionList).getByRole('option', { name: /skipOutside/ }))
+    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
+
+    expect(screen.getByRole('combobox', { name: 'Simulate Escape' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Restore clipboard' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Smart casing' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Press Return after insert' })).toBeEnabled()
+    expect(screen.getAllByText(/Do nothing has no payload for this setting to affect/)).toHaveLength(5)
+
+    await user.click(within(actionList).getByRole('option', { name: /autoPaste/ }))
+    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
+    const addOverride = screen.getByRole('combobox', { name: 'Add override' })
+    expect(within(addOverride).queryByRole('option', { name: 'Simulate Escape' })).not.toBeInTheDocument()
+    expect(within(addOverride).queryByRole('option', { name: 'Restore clipboard' })).not.toBeInTheDocument()
+    expect(within(addOverride).getByRole('option', { name: 'Press Return after insert' })).toBeInTheDocument()
+  })
+
+  it('keeps Auto-paste as a template while allowing its action to be deleted', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /autoPaste/ }))
 
-    const deleteButton = screen.getByRole('button', { name: /Delete unavailable/ })
-    expect(deleteButton).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'More actions for autoPaste' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const dialog = screen.getByRole('dialog', { name: /Delete/ })
+    expect(within(dialog).getByText('Defaults › Fallback action')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Clear links and delete' }))
+    await waitFor(() => expect(store.getSnapshot().inserts.autoPaste).toBeUndefined())
+    expect(store.getSnapshot().defaults.activeAction).toBe('')
     expect(within(screen.getByRole('combobox', { name: 'Payload mode' })).getByRole('option', { name: 'Do nothing' })).toBeInTheDocument()
     expect(screen.queryByText('Prototype mode')).not.toBeInTheDocument()
   })
 
-  it('presents .none actions as Do nothing while retaining their stored name and value', async () => {
+  it('keeps a .none action name primary and presents Do nothing as template detail', async () => {
     const user = userEvent.setup()
     const store = renderWithStore()
     const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
@@ -1007,8 +1153,8 @@ describe('configuration editor interactions', () => {
 
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     const skipOutside = within(actionList).getByRole('option', { name: /Do nothing/ })
-    expect(skipOutside).toHaveTextContent('Do nothing')
-    expect(skipOutside).toHaveTextContent('skipOutside')
+    expect(skipOutside.querySelector('strong')).toHaveTextContent('skipOutside')
+    expect(skipOutside.querySelector('small')).toHaveTextContent('Do nothing · Template')
     await user.click(skipOutside)
 
     expect(screen.getByRole('heading', { name: 'skipOutside', level: 1 })).toBeInTheDocument()
@@ -2001,7 +2147,9 @@ describe('configuration editor interactions', () => {
     await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /quickReply/ }))
-    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    const moreActions = screen.getByRole('button', { name: 'More actions for quickReply' })
+    await user.click(moreActions)
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
 
     const dialog = screen.getByRole('dialog', { name: /Delete/ })
     expect(dialog.tagName).toBe('DIALOG')
@@ -2009,7 +2157,7 @@ describe('configuration editor interactions', () => {
     expect(cancel).toHaveFocus()
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog', { name: /Delete/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
+    expect(moreActions).toHaveFocus()
   })
 
   it('clears inbound links while deleting an Insert', async () => {
@@ -2025,7 +2173,8 @@ describe('configuration editor interactions', () => {
     await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /quickReply/ }))
-    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await user.click(screen.getByRole('button', { name: 'More actions for quickReply' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
 
     const dialog = screen.getByRole('dialog', { name: /Delete/ })
     expect(within(dialog).getByText('Used in 2 places. Deleting it will clear those links.')).toBeInTheDocument()

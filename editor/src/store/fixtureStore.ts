@@ -16,6 +16,7 @@ import type {
   InsertConfig,
   JsonValue,
   MutationResult,
+  PinnedActionRef,
   Revision,
   StoreListener,
   StoreScenario,
@@ -256,6 +257,14 @@ function isActionGroup(value: unknown): value is ActionGroup {
   return typeof value === 'string' && actionGroupSet.has(value)
 }
 
+function isPinnedActionRef(value: unknown): value is PinnedActionRef {
+  return isRecord(value)
+    && isActionGroup(value.group)
+    && typeof value.name === 'string'
+    && value.name.trim() !== ''
+    && !value.name.includes('\u0000')
+}
+
 function inputConditionError(condition: string, group: ActionGroup): string | undefined {
   if (condition.trim() !== condition || /\s/.test(condition)) return 'Conditions cannot contain spaces.'
   if (condition === '') return undefined
@@ -292,6 +301,7 @@ export class FixtureStore {
   private generationCounter = 1
   private externalChangeCounter = 0
   private conflictInjected: boolean
+  private pinnedActions: PinnedActionRef[] = []
 
   constructor(scenario?: StoreScenario, options?: FixtureStoreOptions)
   constructor(options?: FixtureStoreOptions)
@@ -479,6 +489,40 @@ export class FixtureStore {
     }
     edits.push({ path: ['inserts', name], operation: 'remove' })
     return this.mutate(this.request(edits))
+  }
+
+  /** Return fixture-local pins without involving the configuration snapshot. */
+  getPinnedActions(): Promise<PinnedActionRef[]> {
+    if (this.scenario === 'disconnected') {
+      return Promise.reject(new EditorStoreError('disconnected', 'The fixture API is disconnected. Keep the draft and retry when it reconnects.'))
+    }
+    return Promise.resolve(cloneValue(this.pinnedActions))
+  }
+
+  /** Replace the complete fixture-local pin list atomically. */
+  setPinnedActions(pins: PinnedActionRef[]): Promise<PinnedActionRef[]> {
+    let next: PinnedActionRef[]
+    try {
+      if (!Array.isArray(pins) || !pins.every(isPinnedActionRef)) throw new Error('invalid pins')
+      next = cloneValue(pins)
+    } catch {
+      return Promise.reject(new EditorStoreError('validation', 'Pinned actions must contain valid groups and names.'))
+    }
+
+    const operation = async (): Promise<PinnedActionRef[]> => {
+      await this.waitForWriteDelay()
+      if (this.scenario === 'disconnected') {
+        throw new EditorStoreError('disconnected', 'The fixture API is disconnected. Keep the draft and retry when it reconnects.')
+      }
+      if (this.persistenceFailure) {
+        throw new EditorStoreError('persistence', this.failureMessage)
+      }
+      this.pinnedActions = cloneValue(next)
+      return cloneValue(this.pinnedActions)
+    }
+    const queued = this.queue.then(operation, operation)
+    this.queue = queued.then(() => undefined, () => undefined)
+    return queued
   }
 
   /**

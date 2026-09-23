@@ -1,5 +1,23 @@
 import Foundation
 
+enum EditorPinnedActionGroup: String, Codable, CaseIterable {
+    case inserts
+    case urls
+    case shortcuts
+    case scriptsShell
+    case scriptsAS
+}
+
+struct EditorPinnedActionRef: Codable, Equatable {
+    let group: EditorPinnedActionGroup
+    let name: String
+
+    init(group: EditorPinnedActionGroup, name: String) {
+        self.group = group
+        self.name = name
+    }
+}
+
 enum ActionType {
     case insert
     case url
@@ -32,11 +50,20 @@ final class ConfigChangeWatcher {
 
 final class UserDefaultsManager {
     static let shared = UserDefaultsManager()
+    private var pinnedActions: [String: [EditorPinnedActionRef]] = [:]
     private init() {}
 
     func setConfigPath(_ path: String) { _ = path }
     func getConfigPath() -> String? { nil }
     func removeConfigPath() {}
+
+    func getEditorPinnedActions(for configPath: String) -> [EditorPinnedActionRef] {
+        pinnedActions[configPath] ?? []
+    }
+
+    func setEditorPinnedActions(_ pins: [EditorPinnedActionRef], for configPath: String) {
+        pinnedActions[configPath] = pins
+    }
 }
 
 enum SchemaManager {

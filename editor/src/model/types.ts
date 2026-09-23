@@ -3,6 +3,12 @@ export type JsonValue = Scalar | JsonValue[] | { [key: string]: JsonValue }
 
 export type ActionGroup = 'inserts' | 'urls' | 'shortcuts' | 'scriptsShell' | 'scriptsAS'
 
+/** A configuration-scoped editor preference, stored outside the JSON file. */
+export interface PinnedActionRef {
+  group: ActionGroup
+  name: string
+}
+
 export type ThemeChoice = 'system' | 'light' | 'dark'
 
 export type StoreScenario = 'populated' | 'invalid' | 'conflict' | 'empty' | 'disconnected'
@@ -152,6 +158,10 @@ export interface EditorStore {
   revealConfiguration?(): Promise<void>
   /** Explicitly migrate a legacy configuration, then return the fresh snapshot. */
   updateConfiguration?(): Promise<ConfigSnapshot>
+  /** Load the ordered action pins for the manager-selected configuration. */
+  getPinnedActions?(): Promise<PinnedActionRef[]>
+  /** Replace the complete ordered action pin list for the manager-selected configuration. */
+  setPinnedActions?(pins: PinnedActionRef[]): Promise<PinnedActionRef[]>
 
   getScenario?(): StoreScenario
   setScenario?(scenario: StoreScenario): void

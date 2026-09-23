@@ -1,5 +1,26 @@
 import Foundation
 
+/// The action collections exposed by the editor.  This is deliberately kept
+/// separate from the configuration model: editor pins are UI preferences and
+/// must not become part of macrowhisper.json.
+enum EditorPinnedActionGroup: String, Codable, CaseIterable {
+    case inserts
+    case urls
+    case shortcuts
+    case scriptsShell
+    case scriptsAS
+}
+
+struct EditorPinnedActionRef: Codable, Equatable {
+    let group: EditorPinnedActionGroup
+    let name: String
+
+    init(group: EditorPinnedActionGroup, name: String) {
+        self.group = group
+        self.name = name
+    }
+}
+
 /// Unified UserDefaults manager for macrowhisper
 /// Ensures all preferences are stored in a single, consistent domain
 /// regardless of how the app is launched (Xcode, Terminal, Homebrew, etc.)
@@ -18,6 +39,11 @@ class UserDefaultsManager {
     /// Configuration-related keys
     struct ConfigKeys {
         static let configPath = "MacrowhisperConfigPath"
+        /// A property-list dictionary whose keys are canonical configuration
+        /// paths and whose values are encoded ordered pin arrays.  Replacing
+        /// one value replaces the complete list atomically from the caller's
+        /// perspective; no individual pin keys are ever left behind.
+        static let editorPinnedActionsByConfigPath = "com.macrowhisper.editor.pinnedActionsByConfigPath"
     }
     
     /// Update system keys
@@ -61,6 +87,64 @@ class UserDefaultsManager {
     func removeConfigPath() {
         userDefaults.removeObject(forKey: ConfigKeys.configPath)
         synchronize()
+    }
+
+    // MARK: - Editor Preferences
+
+    /// Return the ordered pins for a configuration path.  The path is
+    /// canonicalized before lookup so a symlinked configuration and its real
+    /// path share one preference set.
+    func getEditorPinnedActions(for configPath: String) -> [EditorPinnedActionRef] {
+        let key = Self.canonicalConfigPath(configPath)
+        guard !key.isEmpty,
+              let values = userDefaults.dictionary(forKey: ConfigKeys.editorPinnedActionsByConfigPath),
+              let encoded = values[key] as? Data,
+              let pins = try? JSONDecoder().decode([EditorPinnedActionRef].self, from: encoded) else {
+            return []
+        }
+        return pins
+    }
+
+    /// Replace the complete ordered pin list for a configuration path.  The
+    /// encoded list is assigned as one UserDefaults value, so callers can
+    /// safely replace a list without an observable partially-written state.
+    func setEditorPinnedActions(_ pins: [EditorPinnedActionRef], for configPath: String) {
+        let key = Self.canonicalConfigPath(configPath)
+        guard !key.isEmpty, let encoded = try? JSONEncoder().encode(pins) else {
+            return
+        }
+
+        var values = userDefaults.dictionary(forKey: ConfigKeys.editorPinnedActionsByConfigPath) ?? [:]
+        values[key] = encoded
+        userDefaults.set(values, forKey: ConfigKeys.editorPinnedActionsByConfigPath)
+        synchronize()
+    }
+
+    /// Remove a configuration's pin list.  This is primarily useful for
+    /// maintenance and focused tests; setting an empty list is the normal
+    /// editor operation because it preserves the replacement semantics.
+    func removeEditorPinnedActions(for configPath: String) {
+        let key = Self.canonicalConfigPath(configPath)
+        guard !key.isEmpty,
+              var values = userDefaults.dictionary(forKey: ConfigKeys.editorPinnedActionsByConfigPath) else {
+            return
+        }
+        values.removeValue(forKey: key)
+        userDefaults.set(values, forKey: ConfigKeys.editorPinnedActionsByConfigPath)
+        synchronize()
+    }
+
+    /// Canonical identity used for configuration-scoped preferences.  Expand
+    /// tilde first, then normalize and resolve symlinks (including symlinked
+    /// parent directories).  This also works for paths that do not exist yet.
+    static func canonicalConfigPath(_ configPath: String) -> String {
+        let expanded = (configPath as NSString).expandingTildeInPath
+        guard !expanded.isEmpty else { return "" }
+        return URL(fileURLWithPath: expanded)
+            .standardizedFileURL
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
+            .path
     }
     
     // MARK: - Update System Methods
