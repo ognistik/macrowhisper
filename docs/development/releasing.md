@@ -29,6 +29,27 @@ The draft preflight contacts Apple's notary service before building. If Apple
 reports that a required agreement is missing or expired, accept the pending team
 agreement in the Apple developer account before retrying.
 
+## Editor release verification
+
+Before the first editor-enabled release, build a fresh signed manual-test binary
+from the release candidate and verify its designated requirement, Developer ID
+identity, schema, and bundled editor assets using the
+[development build procedure](README.md#signed-xcode-build-for-manual-testing).
+In an explicitly authorized isolated runtime session, verify `-e` and `-eu`
+with Safari and a Chromium browser; normal, occupied, and changed preferred
+ports; a save during listener handoff; disconnection and draft recovery; and
+the running editor's loopback-only, authenticated-read/write, Origin/Host, and
+same-user bootstrap boundaries. Then check keyboard-only and VoiceOver use,
+light and dark appearances, narrow layout, and 200% browser zoom. The
+[editor development notes](web-editor-plan.md#editor-access-boundary) give the
+scope and the documented localhost impersonation limitation.
+
+A different local process deliberately serving the old editor address while
+Macrowhisper is stopped, followed by a user visit to that process's page, is
+outside this release's threat model. Record it as a limitation; it does not
+block release verification or require a new browser approval, extension,
+Keychain trust, or launcher design. Keep the CLI-only `-e`/`-eu` opening flow.
+
 ## Release workflow
 
 Start on `main` with a clean Macrowhisper working tree and a clean Homebrew

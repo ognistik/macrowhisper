@@ -3,7 +3,8 @@
 [Documentation index](../README.md) · [Development guide](README.md)
 
 Status: connected Defaults/Insert implementation on `feat/web-config-editor`.
-Signed-build and release verification remain gates before publication.
+Fresh signed-build and connected runtime verification remain gates before
+publication.
 
 ## Current implementation status
 
@@ -65,25 +66,37 @@ invalidates sessions on restart or successful listener port change. Exact
 Host/Origin checks and no CORS protect against ordinary cross-origin websites;
 the editor does not use cookies or persistent browser credentials.
 
+The release security boundary is the running editor: it binds only to loopback;
+configuration reads and writes require an authenticated session; ordinary
+remote sites and cross-origin browser content cannot access its API; and
+another macOS user cannot obtain a bootstrap credential through Macrowhisper's
+same-user Unix socket. Verify these properties before release. The editor does
+not promise isolation from malicious software already running as the same
+macOS user.
+
 Loopback HTTP does not prove which process previously served an address. If
 Macrowhisper is stopped, another local process can take its port. If the owner
 visits that process's page at the editor origin, it could register a service
 worker that later intercepts a fresh CLI-authenticated opening at the same
-origin. The attack requires that local port takeover and browser visit; the
-Unix-socket UID check alone cannot remove a hostile browser registration.
-This is an existing limitation of the local HTTP editor. It follows from the
+origin. The attack requires deliberate local endpoint impersonation and a
+browser visit while Macrowhisper is stopped; the Unix-socket UID check alone
+cannot remove a hostile browser registration. This browser-origin integrity
+scenario is outside the first editor release's threat model and is a documented
+limitation, not a release blocker. It follows from the
 [Secure Contexts loopback rule](https://www.w3.org/TR/secure-contexts/#is-origin-trustworthy)
 and [Service Workers registration and lifetime rules](https://www.w3.org/TR/service-workers/).
 Do not describe loopback serving as a complete defense against hostile local
 software. No attack was run against the user's browsers or active service.
 
-Release verification still needs an explicitly authorized connected runtime
-session for Safari and Chromium, normal and alternate ports, the live port
-handoff, keyboard and VoiceOver operation, light and dark themes, narrow
-windows, and 200% zoom. Isolated frontend and Swift tests, signed builds, and
-fixture previews cannot establish those platform behaviors. The script archive
-and Homebrew fixture layouts can be checked offline; publishing a matching
-Homebrew archive and formula remains a coordinated release step.
+Release verification still needs a fresh signed build and an explicitly
+authorized connected runtime session for Safari and Chromium, normal and
+alternate ports, the live port handoff, keyboard and VoiceOver operation,
+light and dark themes, narrow windows, and 200% zoom. Isolated frontend and
+Swift tests, signed builds, and fixture previews cannot establish those
+platform behaviors. The script archive and Homebrew fixture layouts can be
+checked offline; publishing a matching Homebrew archive and formula remains a
+coordinated release step. No further browser-authentication architecture work
+is a gate for this CLI-only access model.
 
 ## Product goal and decisions
 
