@@ -76,11 +76,8 @@ Once the service is running, you can edit the live configuration in a local
 browser:
 
 ```bash
-macrowhisper --editor       # open a fresh authenticated link
-macrowhisper --get-editor-url # print the fresh link without opening a browser
-macrowhisper --set-editor-port 52000 # prefer another loopback port
-macrowhisper --get-editor-port       # show preference and actual address (-ep)
-macrowhisper --reset-editor-port     # prefer built-in port 49172 again
+macrowhisper -e             # open and authenticate the editor in the default browser
+macrowhisper -eu            # print a fresh link for another browser
 ```
 
 The editor is bound to `127.0.0.1` and currently writes only Defaults and
@@ -89,11 +86,9 @@ from the live snapshot but their type-specific panels remain read-only; use the
 canonical JSON file or the CLI for those action types. The separate Vite preview
 is fixture-backed throughout.
 See the [local configuration editor guide](docs/editor.md) for sessions,
-conflicts, invalid files, and the complete scope.
-Port preferences apply to a running editor listener immediately without
-restarting transcription automation. A new browser tab still needs a fresh
-`--editor` or `--get-editor-url` link to authenticate.
-`-e` aliases `--editor`; `-eu` aliases `--get-editor-url`.
+conflicts, invalid files, the complete scope, and advanced port commands.
+A new browser tab needs a fresh `-e` or `-eu` link. `-e` aliases
+`--editor`; `-eu` aliases `--get-editor-url`.
 
 ## Configuration
 

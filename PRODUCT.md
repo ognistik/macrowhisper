@@ -38,9 +38,9 @@ Users configure Defaults first, then actions grouped as Inserts, URLs, Shortcuts
 - Discrete choices save immediately. Text and numeric text controls save when their editing boundary is left. There is no global Save button and no timer-based text autosave.
 - The first complete connected slice covers Defaults and the full Insert lifecycle. The other four action types follow through the same model rather than lowering the quality of the foundational interactions.
 - The editor must not execute actions, expand placeholders against private live context, expose remote access, or provide arbitrary file-read or shell-evaluation APIs.
-- Configuration reads and writes are private local operations. The eventual server must authenticate same-user access, reject cross-origin access, keep credentials and configuration content out of logs and URLs, and allow automation to continue if the editor fails.
-- The existing React, TypeScript, and Vite frontend is an experimental fixture-backed prototype. It does not currently read or write the live configuration, and its present visual treatment is not a binding design direction.
-- Open engineering decisions include the final loopback port, browser-session lifetime and new-tab behavior, update transport, and compatible packaged-asset layout. Conditions that cannot round-trip through structured controls use an exceptional recovery state: the exact saved expression remains visible and recoverable, but raw syntax is not a permanent editing mode.
+- Configuration reads and writes are private local operations. The editor obtains a one-time bootstrap through the same-user Unix socket, rejects cross-origin requests, keeps configuration content and active sessions out of logs and request URLs, and allows automation to continue if the editor fails.
+- The React, TypeScript, and Vite frontend has a connected Defaults and Inserts slice. Its separate development preview uses fixtures and cannot write the live configuration.
+- `macrowhisper -e` opens a fresh authenticated editor link; `-eu` prints one for a chosen browser. Working sessions stay in the tab and a new tab needs a fresh link. The preferred loopback port is stored in user defaults, with an available-port fallback and immediate listener rebind while the daemon runs. Conditions that cannot round-trip through structured controls use an exceptional recovery state: the exact saved expression remains visible and recoverable, but raw syntax is not a permanent editing mode.
 
 ## Brand Commitments
 

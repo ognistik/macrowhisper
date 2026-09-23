@@ -119,8 +119,7 @@ address if the preferred port is occupied. `-ep` is an alias for
 `--get-editor-port`. A failed rebind leaves the old
 listener and saved preference in place. An old tab may disconnect after a port
 change. Keep it open until you copy or reapply any unsaved drafts at the new
-address; closing it can discard tab-only drafts. A bookmark must be updated
-when the actual address changes.
+address; closing it can discard tab-only drafts.
 
 The CLI obtains the bootstrap credential through Macrowhisper's same-user Unix
 socket. The socket is checked for ownership and type, and the daemon checks the
@@ -135,16 +134,18 @@ requests, and does not use cookies or local storage for the credential. A
 session expires after eight hours without authenticated activity; an active tab
 polls and extends that idle deadline. Sessions are invalidated when the editor
 listener changes port or the daemon restarts. Reloading the clean URL in the
-same tab normally keeps the session;
-opening a new tab, using a bookmark, or letting the session expire requires a
+same tab normally keeps the session. A new tab or expired session needs a
 fresh `macrowhisper --editor` or `macrowhisper --get-editor-url` link.
+Browser tab restoration may restore the session, so browser restart is not a
+guaranteed sign-out. Changing ports changes the browser origin; a previous
+tab's session cannot authenticate at the new address.
 
-A clean bookmarked address does not grant access by itself. Remembered browser
-approval remains unavailable because another local process can occupy the same
-plain-HTTP address while Macrowhisper is stopped and use that browser origin's
-persistent storage. Macrowhisper does not put a permanent editor credential in
-browser storage. Changing ports also changes the browser origin, so a previous
-tab's working session cannot authenticate at the new address.
+Use `-e` or `-eu` to open a new editor tab. The clean address printed by the
+commands is informational; visiting it directly does not authenticate you.
+If an unexpected page appeared at that address while Macrowhisper was stopped,
+copy any unsaved drafts, then clear that address's browser site data before
+opening the editor again. A different local process could have temporarily
+served the same loopback port.
 
 Reads and writes require the authenticated session. Writes additionally
 require the exact loopback `Host`, the editor `Origin`, and JSON content. The

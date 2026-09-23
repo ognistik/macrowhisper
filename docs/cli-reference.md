@@ -107,9 +107,9 @@ the URL fragment for a bearer session and removes the fragment from the address
 bar. Sessions are held in that tab's `sessionStorage` and expire after eight
 hours without authenticated activity; an active tab extends the idle deadline.
 They are invalidated when the editor listener changes port or the daemon
-restarts. A clean-URL reload in the same tab
-normally remains connected; a new tab, bookmark, or expired session needs a
-fresh editor command. Treat the URL as a secret while it is valid.
+restarts. A clean-URL reload in the same tab normally remains connected; a new
+tab or expired session needs a fresh editor command. Browser tab restoration
+may restore a session. Treat the URL as a secret while it is valid.
 
 An editor port preference lives in macOS user defaults, outside the JSON
 configuration:
@@ -130,9 +130,6 @@ fallback address. If a rebind fails, the old listener and preference remain.
 An old tab may disconnect, so keep it open until any unsaved drafts are copied
 or reapplied after opening the current address with `-e` or
 `--get-editor-url`.
-Update a bookmark when the actual address changes. A clean bookmark still
-needs a fresh editor link to authenticate a new tab; permanent browser approval
-has not passed the same-user security gate.
 
 The connected editor currently writes Defaults and Inserts only. URL, Shortcut,
 Shell, and AppleScript names come from its live snapshot, but their

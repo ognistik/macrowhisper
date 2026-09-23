@@ -2,7 +2,8 @@
 
 [Documentation index](../README.md) · [Development guide](README.md)
 
-Status: approved implementation plan (commit `a440e9a`), prepared September 5, 2026 against `main` at `c88ad1f` (2.2.0). The experimental branch is `feat/web-config-editor`, checked out separately in `../macrowhisper-editor` so the original checkout can remain on `main`. The branch now contains the connected Defaults/Insert slice and matching resource assembly; signed-build and release verification remain gates before publication.
+Status: connected Defaults/Insert implementation on `feat/web-config-editor`.
+Signed-build and release verification remain gates before publication.
 
 ## Current implementation status
 
@@ -17,7 +18,7 @@ The HTTP server binds to `127.0.0.1`, prefers the saved user-defaults port or
 exchanged for a bearer session, then removed from the address bar. The browser
 keeps that session in tab-scoped `sessionStorage` with an eight-hour idle deadline
 extended by authenticated activity; a new
-tab/bookmark or daemon restart requires a fresh editor link. API reads and writes
+tab or daemon restart requires a fresh editor link. API reads and writes
 require the bearer and exact loopback Origin/Host checks.
 
 The JSON configuration remains canonical. The connected writable scope is
@@ -44,153 +45,37 @@ new address is published, and failure retains the old listener and preference.
 The CLI reports the actual bound address, including fallback. Old tabs can
 disconnect when the origin changes and must retain unsaved drafts for recovery.
 
-## Remembered browser access security gate
+## Editor access boundary
 
-The clean-bookmark, browser-initiated first approval remains **blocked** under
-the current plain-HTTP loopback origin and same-user requirement. It has not
-been implemented. The present one-time CLI bootstrap remains the supported
-way to authorize a new tab after its previous session is gone.
+The first editor release uses the CLI bootstrap only. `--editor` (`-e`)
+opens a fresh authenticated URL in the default browser; `--get-editor-url`
+(`-eu`) prints a fresh single-use URL for a browser chosen by the user. A
+new, unauthenticated tab obtains another link through one of those commands.
+The editor has no browser-initiated approval endpoint or persistent browser
+credential. A browser that restores an existing tab may also restore its
+session; browser restart is not a guaranteed sign-out.
+`--get-editor-port` (`-ep`) is an informational command for advanced use.
 
-The product does **not** require remembered approval to survive daemon restart
-or a listener port change. A proposed narrower design keeps a high-entropy
-browser re-entry capability in persistent browser storage, but holds its
-authorization only in this daemon's memory. It exchanges that capability for a
-tab-scoped working session on a clean bookmark visit. A new daemon must never
-load or accept an old capability. A successful listener move invalidates it;
-a failed move keeps the old listener and generation. This proposal correctly
-answers the **stale-token replay** part of the port-takeover concern: after the
-daemon or listener generation ends, a different local process can read the old
-capability but cannot redeem it against a later Macrowhisper generation.
+The same-user Unix socket checks the peer UID before issuing a short-lived
+bootstrap token. The browser exchanges it for a bearer held in that tab's
+`sessionStorage`, removes the bootstrap fragment from the address bar, and
+sends the bearer explicitly on protected requests. The server keeps sessions
+only in memory, extends an active session's eight-hour idle deadline, and
+invalidates sessions on restart or successful listener port change. Exact
+Host/Origin checks and no CORS protect against ordinary cross-origin websites;
+the editor does not use cookies or persistent browser credentials.
 
-| Case | Result if generation checks and invalidation are implemented correctly |
-| --- | --- |
-| Close and reopen a tab, or restart the browser while the same editor listener runs | The stored capability can mint a fresh working session without another approval, in a normal browser profile that retains site storage. |
-| Restart the daemon | In-memory authorization disappears; the old capability must be rejected and cleared, then the browser offers fresh approval. |
-| Successfully move the listener to another port | Re-entry authorization and working sessions for the old listener must be revoked before the old address can be served by another process. The new origin needs approval. |
-| Fail or roll back a listener move | Keep the old listener and its authorization; do not invalidate or mint for the discarded replacement. |
-| Replay an old capability after either successful change | Reject it even if the old port is later reused. A random capability alone does not identify the generation; the server must hold the only matching authorization in memory. |
-| Another local user temporarily serves the old port | The old capability is useless after generation invalidation, but a browser visit to that user's page can install same-origin code that survives and captures future credentials. This case fails the current gate. |
-
-`EditorServer` already clears bootstrap and working sessions on start, stop,
-and successful rebind. A successful rebind pauses acceptance, drains accepted
-requests, then publishes the new port and clears auth under the state lock; a
-failed rebind leaves the old listener and auth intact. A future re-entry map
-would need exactly those boundaries, with an explicit listener-generation value
-and validation under the same lock as capability lookup. `stop()` clears auth
-before releasing the port, but unlike rebind it does not wait for accepted
-workers to finish. A strict shutdown guarantee for a new re-entry exchange
-needs drain or generation rechecks before token issuance and other side effects.
-Rapid stop/start can also briefly choose a fallback port while the old socket
-closes. These are code-review findings, not runtime race-test results.
-
-There is still a **future-origin compromise** after port takeover. While
-Macrowhisper is stopped, another account or process can bind the bookmarked
-`127.0.0.1:port`. If the owner opens that bookmark, the other process can serve
-a page that registers a service worker at the origin. Loopback HTTP is treated
-as a potentially trustworthy web context, and service worker registrations
-persist across browser restarts and can control later navigations at that
-origin. After the other process releases the port and Macrowhisper returns, the
-worker can serve altered editor JavaScript on a later visit. That JavaScript can
-read a **new** re-entry capability or intercept a newly issued working session.
-The old capability being invalid does not stop this later theft. This is an
-inference from the [Secure Contexts loopback rule](https://www.w3.org/TR/secure-contexts/#is-origin-trustworthy)
-and [Service Workers registration, lifetime, and navigation rules](https://www.w3.org/TR/service-workers/).
-No exploit was run against the user's browsers or service. Exact Host/Origin
-checks cannot distinguish the program that previously served the same origin;
-a header or script check from the page cannot be trusted after that page is
-controlled by the malicious worker. The same latent issue also affects a
-future `-e` bootstrap if a hostile worker is already installed for that origin.
-
-Therefore, limiting re-entry authorization to one daemon generation is a useful
-improvement but does **not** by itself pass the existing port-takeover and
-same-user security gate. Do not implement persistent origin storage on that
-basis alone. A further proof must prevent or recover from hostile origin code
-surviving a takeover, including Safari and Chromium behavior, before enabling
-remembered access. The owner does not want a browser extension or Keychain
-password/trust-enrollment experience.
-
-### Candidate: stable launcher, temporary editor origin
-
-A later proposal separates the bookmarked address from the authenticated
-editor: `http://127.0.0.1:49172/` (or the chosen preferred entry port) serves
-only an unauthenticated redirect to a different loopback port selected for the
-current editor generation. The redirect has no bearer, bootstrap fragment,
-approval code, configuration data, or credential-bearing cookie. `-e` and
-`-eu` must open/print the temporary editor origin directly when carrying a
-bootstrap fragment: a fragment on the launcher URL can be read by a hostile
-launcher page and can be inherited by a redirect whose `Location` has no
-fragment. Do not use cookies for editor authority because cookies are shared
-across ports on the same host. First approval
-occurs at the temporary editor origin. Its browser re-entry capability remains
-authorized only in the current daemon's memory. The bookmark stays the same
-after daemon restart; the new editor origin requires approval again. The
-previous per-daemon proposal did **not** inherently make the bookmark URL
-stale; this split addresses the origin-takeover problem instead.
-
-This is a promising answer to the **specific** hostile-service-worker-at-the-
-bookmark attack. Browser origin includes scheme, host, and port. A worker
-registered at the launcher port cannot register for or control a different
-editor-port origin. With no editor credential at the launcher, its compromise
-can block or misdirect discovery but should not authorize reads or writes.
-This conclusion assumes the browser reaches an editor origin that the attacker
-has never controlled, the editor rejects cross-origin API calls and browser
-messages, and all credentials are issued and consumed only at that editor
-origin. The current editor already uses explicit bearer authorization and
-`frame-ancestors 'none'`; the new launcher and approval flow still need review.
-The origin distinction follows the [HTML Standard](https://html.spec.whatwg.org/multipage/browsers.html#origin),
-and worker registration is constrained to its own origin by the
-[Service Workers specification](https://www.w3.org/TR/service-workers/#register).
-The fragment rule is in the [Fetch Standard](https://fetch.spec.whatwg.org/#concept-response-location-url),
-and cookie port sharing is described in [RFC 6265](https://www.rfc-editor.org/rfc/rfc6265#section-8.5).
-
-A fresh **port** is not a proof of a never-before-controlled origin. Port
-numbers are only 16 bits; the OS may reuse one after a restart, and an attacker
-who temporarily serves candidate ports could plant workers there if the owner
-visits them. Macrowhisper cannot inspect every browser profile for such prior
-registrations. The launcher can also be occupied at daemon startup, in which
-case its bookmark cannot redirect until that port is free; CLI discovery must
-remain a fallback. The preferred-port setting currently moves the sole editor
-listener, so implementing this design also requires deciding that the saved
-port selects the launcher, reporting both launcher and actual editor addresses,
-and handling immediate launcher moves without changing transcription automation.
-On this Mac, an isolated bind check found that `127.0.0.2` and
-`127.42.19.7` were unavailable without configuring additional loopback
-addresses; only `127.0.0.1` bound. Do not assume random loopback IP literals
-expand the origin space without a portable implementation and verification.
-
-The candidate has not passed the security gate or been implemented. Before
-approval, prove how editor-origin reuse and attacker pre-seeding are prevented
-or bounded acceptably, and test launcher compromise, first approval, restart,
-rebind, fallback, and old-listener shutdown in isolated Safari and Chromium
-profiles. Do not treat a redirect by itself as an authenticator.
-
-This follows from the browser's [scheme/host/port origin
-definition](https://developer.mozilla.org/en-US/docs/Glossary/Origin) and
-[origin-scoped persistent storage](https://developer.mozilla.org/en-US/docs/Web/API/Web_Storage_API).
-The [Web Cryptography specification](https://www.w3.org/TR/WebCryptoAPI/#key-storage)
-also makes persisted `CryptoKey` objects available through ordinary web
-storage and warns that applications sharing a scheme, host, and port share its
-storage partition. A nonextractable key prevents export; it does not prevent
-same-origin JavaScript from using an allowed signing operation.
-
-The current boundary relies on a same-user Unix-socket bootstrap, short-lived
-in-memory server tokens, and a tab-scoped working session. Exact Host/Origin
-checks, no CORS, and authenticated reads and writes still prevent ordinary
-cross-origin websites from accessing the editor. Do not put durable browser
-credentials in `localStorage`, cookies, IndexedDB, or origin-scoped browser keys
-until a service identity that survives port takeover is proved. Keep approval
-requests bounded and fail closed on cancel, timeout, lock, or user switching if
-an approval flow is later developed.
-
-The existing AppKit folder-picker bridge shows that a
-LaunchAgent can request UI in an active login session, but it does not prove
-prompt delivery while locked or during fast user switching. Any new design
-needs signed LaunchAgent and second-account port-takeover tests before release.
-The owner rejected a Keychain password/trust-enrollment prompt and browser
-extensions. Native approval on each new visit would avoid storing a remembered
-capability, but would not provide the requested silent re-entry and would not
-by itself remove a hostile service worker. The temporary editor-access plan
-remains open.
+Loopback HTTP does not prove which process previously served an address. If
+Macrowhisper is stopped, another local process can take its port. If the owner
+visits that process's page at the editor origin, it could register a service
+worker that later intercepts a fresh CLI-authenticated opening at the same
+origin. The attack requires that local port takeover and browser visit; the
+Unix-socket UID check alone cannot remove a hostile browser registration.
+This is an existing limitation of the local HTTP editor. It follows from the
+[Secure Contexts loopback rule](https://www.w3.org/TR/secure-contexts/#is-origin-trustworthy)
+and [Service Workers registration and lifetime rules](https://www.w3.org/TR/service-workers/).
+Do not describe loopback serving as a complete defense against hostile local
+software. No attack was run against the user's browsers or active service.
 
 Release verification still needs an explicitly authorized connected runtime
 session for Safari and Chromium, normal and alternate ports, the live port
@@ -339,7 +224,7 @@ The implementation uses an origin-scoped bearer session in tab
 server-side idle expiry extended on authenticated requests and invalidation on
 daemon restart or listener port change. The browser's initial expiry metadata
 is not used to reject a still-active tab session after reload. A clean-URL reload in
-the same tab normally remains connected; a new tab or bookmark requires `-e`
+the same tab normally remains connected; a new tab requires `-e`
 or `--get-editor-url` again. Cookies are intentionally not used for this local
 credential flow. The security rationale remains documented in [RFC 6265,
 weak confidentiality](https://www.rfc-editor.org/rfc/rfc6265#section-8.5) and
@@ -411,7 +296,7 @@ As implementation lands, update root setup/basic usage, CLI help and [CLI refere
 | --- | --- |
 | Design the working controls | Complete for the fixture-backed React shell, Defaults and Insert screens, both themes, inheritance controls, placeholder insertion, blur saving, and error/conflict states. Continue the browser accessibility audit before release. |
 | Establish safe transactions | Implemented the manager-owned revision/disk transaction and focused regression seams. Keep valid/invalid/stale edits, failed writes, symlinks, unknown fields, and interleaved CLI/watcher/editor updates covered. |
-| Prove local access | Implemented loopback lifecycle, bounded resources, same-user bootstrap, auth/session handling, and CLI opening commands. Signed runtime verification of bind addresses, port fallback, browser re-open behavior, and failure states remains a release gate. |
+| Prove local access | Implemented loopback lifecycle, bounded resources, same-user bootstrap, auth/session handling, and CLI opening commands. Signed runtime verification of bind addresses, port fallback, `-e`/`-eu` opening and tab recovery, and failure states remains a release gate. |
 | Connect the useful slice | Complete for the connected Defaults/Insert controls, Insert lifecycle, live synchronization, drafts, recovery, and actual canonical JSON changes. URL, Shortcut, Shell, and AppleScript actions are browsable through the same contextual rail and concrete selections open read-only panels; their type-specific editors remain future work. The Vite preview remains fixture-backed. |
 | Package and verify | Release and install scripts now build frontend assets first and package/validate the binary, schema, and editor tree. Build and verify a signed manual-test binary and exercise offline resource layouts and installer fixtures before publication. |
 | Expand action coverage | Reuse the proven architecture for URLs, Shortcuts, Shell, and AppleScript. Shell and AppleScript need code-oriented multiline editors that show decoded program text exactly: real source lines remain real lines, while language escapes such as `\n`, quotes, regexes, and backslashes remain code. Insert's hybrid newline presentation must not be applied to script source. Keep JSON serialization behind the backend boundary, preserve static source exactly, and apply action-type escaping only to resolved placeholder values. Add round-trip coverage before optional advanced builders or execution previews. |
