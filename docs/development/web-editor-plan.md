@@ -62,6 +62,15 @@ one-time native approval prompt would authorize the initial registration but
 would not fix this later origin takeover. A browser-generated identifier with
 only server-side records is cloneable and is not an authenticator.
 
+This follows from the browser's [scheme/host/port origin
+definition](https://developer.mozilla.org/en-US/docs/Glossary/Origin) and
+[origin-scoped persistent storage](https://developer.mozilla.org/en-US/docs/Web/API/Web_Storage_API).
+The [Web Cryptography specification](https://www.w3.org/TR/WebCryptoAPI/#key-storage)
+also makes persisted `CryptoKey` objects available through ordinary web
+storage and warns that applications sharing a scheme, host, and port share its
+storage partition. A nonextractable key prevents export; it does not prevent
+same-origin JavaScript from using an allowed signing operation.
+
 The current boundary relies on a same-user Unix-socket bootstrap, short-lived
 in-memory server tokens, and a tab-scoped working session. Exact Host/Origin
 checks, no CORS, and authenticated reads and writes still prevent ordinary
@@ -78,6 +87,12 @@ product decision. The existing AppKit folder-picker bridge shows that a
 LaunchAgent can request UI in an active login session, but it does not prove
 prompt delivery while locked or during fast user switching. Any new design
 needs signed LaunchAgent and second-account port-takeover tests before release.
+The HTTPS route would need a per-user private key in the owner's Keychain,
+explicit SSL trust for its loopback certificate, and a TLS-capable editor
+listener. Browser approval could then be bound to that verified origin. Its
+trust enrollment and Safari/Chromium behavior must be proven before the
+current HTTP origin is replaced; opening a certificate warning and clicking
+through it is not an acceptable enrollment flow.
 
 Release verification still needs an explicitly authorized connected runtime
 session for Safari and Chromium, normal and alternate ports, the live port
