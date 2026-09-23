@@ -311,8 +311,8 @@ h2 { margin-bottom: 4px; font-size: 15px; letter-spacing: -0.015em; }
 .defaults-screen .nullable-control, .defaults-screen .setting-input-stack { display: grid; justify-items: start; gap: 7px; }
 .defaults-screen .nullable-control, .defaults-screen .nullable-control select, .defaults-screen .nullable-control input, .defaults-screen .setting-input-stack > * { width: 100%; }
 .select-control-wrapper { position: relative; width: 100%; }
-.select-control-wrapper select { padding-right: 84px; }
-.select-control-wrapper .action-picker-trigger { padding-right: 86px; }
+.select-control-wrapper.has-built-in-pill select { padding-right: 84px; }
+.select-control-wrapper.has-built-in-pill .action-picker-trigger { padding-right: 86px; }
 .select-control-wrapper .built-in-pill { position: absolute; top: 50%; right: 29px; transform: translateY(-50%); pointer-events: none; }
 .built-in-pill { display: inline-flex; align-items: center; min-height: 19px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-muted); color: var(--text-soft); font-size: 12px; font-weight: 650; line-height: 1.25; }
 

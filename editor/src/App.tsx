@@ -2344,7 +2344,7 @@ function NullableTextControl({
   const builtInDescriptionId = `${kind}-built-in-description`
   return (
     <div className={`nullable-control nullable-control-${kind}`}>
-      <div className="select-control-wrapper nullable-select-control">
+      <div className={`select-control-wrapper nullable-select-control${builtInActive ? ' has-built-in-pill' : ''}`}>
         <select id={controlId} aria-label={`${ariaLabel} mode`} aria-describedby={builtInActive ? builtInDescriptionId : undefined} value={mode} onChange={(event) => {
           const next = event.target.value
           if (next === 'empty') {
@@ -2419,7 +2419,7 @@ function DefaultField({ field, snapshot, valueFor, drafts, textHandlers, setDraf
       ...(field === 'activeAction' ? [{ value: EMPTY_CHOICE, label: emptyChoiceLabel, detail: 'Do nothing when no trigger matches', previewDetail: '', group: 'Actions', keywords: 'none' }] : []),
       ...configuredChoices.map((option) => ({ ...option, group: 'Actions' })),
     ]
-    return <SettingRow label={meta.label} description={meta.description} state={<FieldState entry={entry} {...saveProps} />} controlId={field}><div className="select-control-wrapper select-metadata-stack"><ActionPicker id={field} label={meta.label} describedBy={descriptionIds} value={rootReferenceValue} options={pickerOptions} onChange={(selectedValue) => {
+    return <SettingRow label={meta.label} description={meta.description} state={<FieldState entry={entry} {...saveProps} />} controlId={field}><div className={`select-control-wrapper select-metadata-stack${builtInActive ? ' has-built-in-pill' : ''}`}><ActionPicker id={field} label={meta.label} describedBy={descriptionIds} value={rootReferenceValue} options={pickerOptions} onChange={(selectedValue) => {
       const next = selectedValue === EMPTY_CHOICE ? '' : selectedValue
       onChoice(next)
     }} />{builtInActive && <BuiltInPill id={builtInDescriptionId} />}</div></SettingRow>
@@ -2453,7 +2453,7 @@ function DefaultField({ field, snapshot, valueFor, drafts, textHandlers, setDraf
     const builtInActive = selected === builtInValue
     const builtInDescriptionId = `${field}-built-in-description`
     const descriptionIds = [entry?.error ? fieldErrorId(path) : '', builtInActive ? builtInDescriptionId : ''].filter(Boolean).join(' ') || undefined
-    return <SettingRow label={meta.label} description={meta.description} state={<FieldState entry={entry} {...saveProps} />} controlId={field}><div className="select-control-wrapper select-metadata-stack"><select id={field} aria-describedby={descriptionIds} aria-label={meta.label} value={selected} onChange={(event) => onChoice(event.target.value === 'on')}><optgroup label="Built-in value"><option value={builtInValue}>{booleanText(field, builtIn)}</option></optgroup><hr /><optgroup label="Explicit values"><option value={alternativeValue}>{booleanText(field, !builtIn)}</option></optgroup></select>{builtInActive && <BuiltInPill id={builtInDescriptionId} />}</div></SettingRow>
+    return <SettingRow label={meta.label} description={meta.description} state={<FieldState entry={entry} {...saveProps} />} controlId={field}><div className={`select-control-wrapper select-metadata-stack${builtInActive ? ' has-built-in-pill' : ''}`}><select id={field} aria-describedby={descriptionIds} aria-label={meta.label} value={selected} onChange={(event) => onChoice(event.target.value === 'on')}><optgroup label="Built-in value"><option value={builtInValue}>{booleanText(field, builtIn)}</option></optgroup><hr /><optgroup label="Explicit values"><option value={alternativeValue}>{booleanText(field, !builtIn)}</option></optgroup></select>{builtInActive && <BuiltInPill id={builtInDescriptionId} />}</div></SettingRow>
   }
 
   return null
