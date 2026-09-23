@@ -158,10 +158,10 @@ export interface EditorStore {
   revealConfiguration?(): Promise<void>
   /** Explicitly migrate a legacy configuration, then return the fresh snapshot. */
   updateConfiguration?(): Promise<ConfigSnapshot>
-  /** Load the ordered action pins for the manager-selected configuration. */
-  getPinnedActions?(): Promise<PinnedActionRef[]>
-  /** Replace the complete ordered action pin list for the manager-selected configuration. */
-  setPinnedActions?(pins: PinnedActionRef[]): Promise<PinnedActionRef[]>
+  /** Load pins only if this path is still selected by the manager. */
+  getPinnedActions?(configPath?: string): Promise<PinnedActionRef[]>
+  /** Replace pins only if this path is still selected by the manager. */
+  setPinnedActions?(pins: PinnedActionRef[], configPath?: string): Promise<PinnedActionRef[]>
 
   getScenario?(): StoreScenario
   setScenario?(scenario: StoreScenario): void

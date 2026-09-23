@@ -386,7 +386,7 @@ function serverErrorDetails(payload: unknown): ApiErrorPayload {
   }
 }
 
-const errorCodeMap: Record<string, 'validation' | 'stale' | 'persistence' | 'disconnected'> = {
+const errorCodeMap: Record<string, 'validation' | 'stale' | 'conflict' | 'persistence' | 'disconnected'> = {
   malformedEdit: 'validation',
   invalidPath: 'validation',
   typeMismatch: 'validation',
@@ -400,12 +400,13 @@ const errorCodeMap: Record<string, 'validation' | 'stale' | 'persistence' | 'dis
   legacyConfiguration: 'validation',
   malformedPins: 'validation',
   invalidPins: 'validation',
+  configChanged: 'conflict',
   updateFailed: 'persistence',
   persistenceFailed: 'persistence',
   encodingFailed: 'persistence',
 }
 
-function mappedErrorCode(code: string | undefined, status: number): 'validation' | 'stale' | 'persistence' | 'disconnected' {
+function mappedErrorCode(code: string | undefined, status: number): 'validation' | 'stale' | 'conflict' | 'persistence' | 'disconnected' {
   if (code && errorCodeMap[code]) return errorCodeMap[code]
   if (status === 401 || status === 403) return 'disconnected'
   if (status === 408 || status === 429 || status === 502 || status === 503 || status === 504) return 'disconnected'
@@ -729,12 +730,15 @@ export class ApiStore implements EditorStore {
   }
 
   /** Load editor-only pins for the daemon's currently selected configuration. */
-  async getPinnedActions(): Promise<PinnedActionRef[]> {
+  async getPinnedActions(configPath = this.snapshot.path): Promise<PinnedActionRef[]> {
     await this.start()
     if (!this.sessionToken) throw new EditorStoreError('disconnected', 'The editor is not connected.')
+    if (!configPath || this.snapshot.path !== configPath) {
+      throw new EditorStoreError('conflict', 'The selected configuration changed before pinned actions could be loaded.')
+    }
     let response: ResponseLike
     try {
-      response = await this.fetchImpl(this.endpoint('/api/config/pins'), {
+      response = await this.fetchImpl(this.endpoint(`/api/config/pins?configPath=${encodeURIComponent(configPath)}`), {
         method: 'GET',
         headers: {
           Accept: 'application/json',
@@ -746,6 +750,7 @@ export class ApiStore implements EditorStore {
       throw new EditorStoreError('disconnected', 'Macrowhisper could not be reached to load pinned actions.')
     }
     if (!response.ok) throw await this.responseError(response)
+    if (this.snapshot.path !== configPath) throw new EditorStoreError('conflict', 'The selected configuration changed while pinned actions were loading.')
     try {
       return parsePinnedActions(await responseBody(response))
     } catch (error) {
@@ -754,7 +759,7 @@ export class ApiStore implements EditorStore {
   }
 
   /** Replace the complete editor-only pin list atomically on the daemon. */
-  setPinnedActions(pins: PinnedActionRef[]): Promise<PinnedActionRef[]> {
+  setPinnedActions(pins: PinnedActionRef[], configPath = this.snapshot.path): Promise<PinnedActionRef[]> {
     let queuedPins: PinnedActionRef[]
     try {
       queuedPins = parsePinnedActions({ pins: cloneValue(pins) })
@@ -766,6 +771,9 @@ export class ApiStore implements EditorStore {
       await this.start()
       if (this.disposed) throw new EditorStoreError('disconnected', 'The editor store has been disposed.')
       if (!this.sessionToken) throw new EditorStoreError('disconnected', 'The editor is not connected.')
+      if (!configPath || this.snapshot.path !== configPath) {
+        throw new EditorStoreError('conflict', 'The selected configuration changed before pinned actions could be saved.')
+      }
 
       let response: ResponseLike
       try {
@@ -776,13 +784,14 @@ export class ApiStore implements EditorStore {
             Authorization: `Bearer ${this.sessionToken}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ pins: cloneValue(queuedPins) }),
+          body: JSON.stringify({ configPath, pins: cloneValue(queuedPins) }),
           cache: 'no-store',
         }) as ResponseLike
       } catch {
         throw new EditorStoreError('disconnected', 'Macrowhisper could not be reached to save pinned actions.')
       }
       if (!response.ok) throw await this.responseError(response)
+      if (this.snapshot.path !== configPath) throw new EditorStoreError('conflict', 'The selected configuration changed while pinned actions were saving.')
       try {
         return parsePinnedActions(await responseBody(response))
       } catch (error) {

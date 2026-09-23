@@ -37,8 +37,8 @@ import {
   triggerRegexPatternWarning,
 } from './triggerExpression'
 import type { TriggerField, TriggerToken, VoicePhrasePlacement } from './triggerExpression'
-import { API_SESSION_STORAGE_KEY, ApiStore } from './store/apiStore'
 import { FixtureStore } from './store/fixtureStore'
+import { createDefaultStore } from './store/defaultStore'
 import type {
   ActionGroup,
   ActionConfig,
@@ -699,7 +699,7 @@ function actionDisplayName(name: string, action?: InsertConfig): string {
 function actionDisplayDetail(_name: string, action: InsertConfig): string {
   if (action.action === '.autoPaste') return 'Auto-paste · Template'
   if (action.action === '.none') return 'Do nothing · Template'
-  return action.action.replace(/\s+/g, ' ').slice(0, 42) || 'Empty payload'
+  return action.action.replace(/\s+/g, ' ') || 'Empty payload'
 }
 
 function schemaDefault(key: string): Scalar {
@@ -1212,22 +1212,6 @@ interface NavigationPrompt {
   preserveRail?: boolean
 }
 
-function hasLiveEditorCredential(): boolean {
-  if (typeof window === 'undefined') return false
-  if (/(?:^#|[&#])(bootstrap|bootstrapToken|token|macrowhisperBootstrap)=/.test(window.location.hash)) return true
-  try {
-    return window.sessionStorage.getItem(API_SESSION_STORAGE_KEY) !== null
-  } catch {
-    return false
-  }
-}
-
-function createDefaultStore(): EditorStore {
-  const port = typeof window === 'undefined' ? '' : window.location.port
-  if (port !== '' && (port !== '5173' || hasLiveEditorCredential())) return new ApiStore()
-  return new FixtureStore('populated', { writeDelayMs: 120 })
-}
-
 function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const store = useMemo(() => suppliedStore ?? createDefaultStore(), [suppliedStore])
   const fixtureStore = store instanceof FixtureStore ? store : null
@@ -1246,9 +1230,10 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const [selectedName, setSelectedName] = useState('dailyNotes')
   const [globalSearch, setGlobalSearch] = useState('')
   const [searchActiveIndex, setSearchActiveIndex] = useState(0)
-  const [pinnedActions, setPinnedActions] = useState<PinnedActionRef[]>([])
-  const [pinsLoaded, setPinsLoaded] = useState(false)
-  const [pinError, setPinError] = useState('')
+  const [pinState, setPinState] = useState<{ path: string; pins: PinnedActionRef[]; loaded: boolean; error: string }>({ path: '', pins: [], loaded: false, error: '' })
+  const pinnedActions = pinState.path === snapshot.path ? pinState.pins : []
+  const pinsLoaded = pinState.path === snapshot.path && pinState.loaded
+  const pinError = pinState.path === snapshot.path ? pinState.error : ''
   const [theme, setTheme] = useState<ThemeChoice>(() => {
     try {
       const stored = localStorage.getItem('macrowhisper-editor-theme')
@@ -1299,38 +1284,42 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
 
   useEffect(() => {
     let active = true
-    const preferenceStore = store as EditorStore & { getPinnedActions?: () => Promise<PinnedActionRef[]> }
+    const configPath = snapshot.path
+    const preferenceStore = store
+    ++pinRequestRef.current
+    setPinState({ path: configPath, pins: [], loaded: false, error: '' })
+    if (!configPath) return () => { active = false }
     if (!preferenceStore.getPinnedActions) {
-      setPinsLoaded(true)
-      return
+      setPinState({ path: configPath, pins: [], loaded: true, error: '' })
+      return () => { active = false }
     }
-    void preferenceStore.getPinnedActions().then((pins) => {
-      if (!active) return
-      setPinnedActions(pins)
-      setPinsLoaded(true)
+    void preferenceStore.getPinnedActions(configPath).then((pins) => {
+      if (!active || snapshotRef.current.path !== configPath) return
+      setPinState({ path: configPath, pins, loaded: true, error: '' })
     }).catch((error) => {
-      if (!active) return
-      setPinError(error instanceof Error ? error.message : 'Pinned actions could not be loaded.')
-      setPinsLoaded(true)
+      if (!active || snapshotRef.current.path !== configPath) return
+      setPinState({ path: configPath, pins: [], loaded: false, error: error instanceof Error ? error.message : 'Pinned actions could not be loaded.' })
     })
     return () => { active = false }
-  }, [store])
+  }, [store, snapshot.path, snapshot.runtime.status])
 
   const persistPinnedActions = useCallback((next: PinnedActionRef[]) => {
-    const preferenceStore = store as EditorStore & { setPinnedActions?: (pins: PinnedActionRef[]) => Promise<PinnedActionRef[]> }
+    const preferenceStore = store
+    const configPath = snapshot.path
+    if (!configPath || !pinsLoaded || pinState.path !== configPath || snapshotRef.current.path !== configPath) return
     const previous = pinnedActions
     const requestId = ++pinRequestRef.current
-    setPinnedActions(next)
-    setPinError('')
+    setPinState({ path: configPath, pins: next, loaded: true, error: '' })
     if (!preferenceStore.setPinnedActions) return
-    void preferenceStore.setPinnedActions(next).then((saved) => {
-      if (pinRequestRef.current === requestId) setPinnedActions(saved)
+    void preferenceStore.setPinnedActions(next, configPath).then((saved) => {
+      if (pinRequestRef.current === requestId && snapshotRef.current.path === configPath) {
+        setPinState({ path: configPath, pins: saved, loaded: true, error: '' })
+      }
     }).catch((error) => {
-      if (pinRequestRef.current !== requestId) return
-      setPinnedActions(previous)
-      setPinError(error instanceof Error ? error.message : 'Pinned actions could not be saved.')
+      if (pinRequestRef.current !== requestId || snapshotRef.current.path !== configPath) return
+      setPinState({ path: configPath, pins: previous, loaded: true, error: error instanceof Error ? error.message : 'Pinned actions could not be saved.' })
     })
-  }, [pinnedActions, store])
+  }, [pinnedActions, pinsLoaded, pinState.path, snapshot.path, store])
 
   const isPinned = useCallback((group: ActionGroup, name: string) => pinnedActions.some((pin) => pin.group === group && pin.name === name), [pinnedActions])
   const togglePinnedAction = useCallback((group: ActionGroup, name: string) => {
@@ -1340,10 +1329,10 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   }, [isPinned, persistPinnedActions, pinnedActions])
 
   useEffect(() => {
-    if (!pinsLoaded) return
+    if (!pinsLoaded || pinError || snapshot.disk.status !== 'valid' || snapshot.runtime.status !== 'connected') return
     const available = pinnedActions.filter((pin) => Boolean(snapshot[pin.group]?.[pin.name]))
     if (available.length !== pinnedActions.length) persistPinnedActions(available)
-  }, [pinnedActions, pinsLoaded, persistPinnedActions, snapshot])
+  }, [pinnedActions, pinsLoaded, pinError, persistPinnedActions, snapshot])
 
   useEffect(() => {
     const media = window.matchMedia?.('(max-width: 780px)')
@@ -1928,6 +1917,11 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     setLifecycleError('')
     setLifecycleStatus('saving')
     const operation = (async () => {
+      if (!await flushDrafts()) {
+        setLifecycleStatus('idle')
+        setLifecycleError('Save or resolve the pending field changes before renaming this Insert.')
+        return false
+      }
       try {
         const result = await store.renameInsert(selectedName, clean)
         snapshotRef.current = result.snapshot
@@ -2650,7 +2644,25 @@ function ActionList({ group, snapshot, selectedName, query, matchedNames, active
       <div id={`action-search-results-${group.id}`} className="action-items" role="listbox" aria-label={`Available ${group.label}`} onKeyDown={onListKeyDown}>
         {names.map((name, index) => {
           const action = actions[name]
-          return <button id={filtering ? `action-search-results-${group.id}-${index}` : undefined} type="button" role="option" aria-selected={name === selectedName} className={`action-item${name === selectedName ? ' is-selected' : ''}${filtering && index === activeSearchIndex ? ' is-keyboard-active' : ''}`} key={name} onPointerMove={filtering ? () => onSearchActiveIndexChange(index) : undefined} onClick={() => onSelect(name)}><span className="action-item-icon">{action.icon || group.icon}</span><span className="action-item-copy"><strong title={name}>{actionDisplayName(name, action)}</strong><small>{actionDisplayDetail(name, action)}</small></span></button>
+          const detail = actionDisplayDetail(name, action)
+          return (
+            <button
+              id={filtering ? `action-search-results-${group.id}-${index}` : undefined}
+              type="button"
+              role="option"
+              aria-selected={name === selectedName}
+              className={`action-item${name === selectedName ? ' is-selected' : ''}${filtering && index === activeSearchIndex ? ' is-keyboard-active' : ''}`}
+              key={name}
+              onPointerMove={filtering ? () => onSearchActiveIndexChange(index) : undefined}
+              onClick={() => onSelect(name)}
+            >
+              <span className="action-item-icon">{action.icon || group.icon}</span>
+              <span className="action-item-copy">
+                <strong title={name}>{actionDisplayName(name, action)}</strong>
+                <small title={detail}>{detail}</small>
+              </span>
+            </button>
+          )
         })}
         {names.length === 0 && <div className="list-empty"><MagnifyingGlassIcon aria-hidden="true" /><span>{filtering ? `No ${group.label} match “${query.trim()}”` : `No ${group.label} yet`}</span>{conflictingAction && <span>That name is already used in {groupById.get(conflictingAction.group)?.label}.</span>}{supportsLifecycle && !filtering && <button type="button" className="text-button" onClick={onCreate} disabled={readOnly}>Create one</button>}{supportsLifecycle && filtering && !conflictingAction && !createOpen && !duplicateOpen && <button type="button" className="text-button create-from-search" onClick={onCreateFromSearch} disabled={readOnly}>Create Insert “{query.trim()}”</button>}</div>}
       </div>
@@ -3048,7 +3060,13 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
       : explicitNextAction
         ? `continues to ${nextActionLabel}`
         : 'stops after this action'
-  const effectiveBehavior = `Triggers: ${triggerSummary} · Payload: ${payloadSummary} · Insertion settings: ${insertionSummary} · Conditions: ${conditionsSummary} · Chain: ${chainEffectiveSummary}`
+  const effectiveBehaviorFacts = [
+    { label: 'Triggers', value: triggerSummary },
+    { label: 'Payload', value: payloadSummary },
+    { label: 'Insertion settings', value: insertionSummary },
+    { label: 'Conditions', value: conditionsSummary },
+    { label: 'Chain', value: chainEffectiveSummary },
+  ]
   const insertionDisclosureMeta = payloadMode === 'text'
     ? (overrideCount === 0 ? 'Uses Defaults' : `${overrideCount} override${overrideCount === 1 ? '' : 's'}`)
     : `Built-in active${overrideCount > 0 ? ` · ${overrideCount} stored override${overrideCount === 1 ? '' : 's'}` : ''}`
@@ -3076,7 +3094,17 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
             <div className="action-overview-actions"><ActionOverflowMenu actionName={selectedName} pinned={pinned} onTogglePin={onTogglePin} onDuplicate={onDuplicate} onDelete={onDelete} mutationsDisabled={editingBlocked} /></div>
           </div>
           {lifecycleError && <div className="inline-field-error" role="alert"><ExclamationTriangleIcon aria-hidden="true" />{lifecycleError}</div>}
-          <div className="effective-summary" aria-label="Effective behavior"><strong>Effective behavior</strong><p>{effectiveBehavior}</p></div>
+          <div className="effective-summary" role="group" aria-label="Effective behavior">
+            <strong>Effective behavior</strong>
+            <dl className="effective-summary-facts">
+              {effectiveBehaviorFacts.map(({ label, value }) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
         </section>
 
         {source === 'invalid' && <div className="field-alert" role="alert"><ExclamationTriangleIcon aria-hidden="true" /><div><strong>This action has invalid configuration.</strong><span>Fix the highlighted fields before saving another change. Existing text is preserved so you can repair it deliberately.</span></div></div>}

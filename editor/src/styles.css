@@ -420,6 +420,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .action-item-copy { display: grid; min-width: 0; flex: 1; gap: 2px; }
 .action-item-copy strong { overflow: hidden; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .action-item-copy small { overflow: hidden; color: var(--text-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.action-item:hover .action-item-copy small, .action-item:focus-visible .action-item-copy small { overflow: visible; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
 .source-badge, .coming-badge { display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 19px; padding: 0 6px; border-radius: 4px; font-size: 13px; font-weight: 700; letter-spacing: .01em; }
 .source-custom { color: var(--text-soft); background: var(--surface-muted); }
 .source-inherited { color: var(--text-soft); background: var(--surface-muted); }
@@ -460,9 +461,12 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .action-title-editor input { min-width: 160px; flex: 1 1 240px; font-size: 16px; font-weight: 650; }
 .action-overview-actions { display: flex; min-width: 0; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .action-overview-card > .inline-field-error { padding: 0 20px 15px; }
-.effective-summary { display: grid; min-width: 0; gap: 4px; padding: 12px 20px 13px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface-muted) 54%, var(--surface)); }
-.effective-summary strong { color: var(--text); font-size: 13px; font-weight: 700; }
-.effective-summary p { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--text-soft); font-size: 13px; line-height: 1.45; }
+.effective-summary { display: grid; min-width: 0; gap: 9px; padding: 12px 20px 13px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--surface-muted) 54%, var(--surface)); }
+.effective-summary > strong { color: var(--text); font-size: 13px; font-weight: 700; }
+.effective-summary-facts { display: grid; min-width: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); gap: 10px 16px; margin: 0; padding-top: 10px; border-top: 1px solid var(--border); }
+.effective-summary-facts > div { display: grid; min-width: 0; align-content: start; gap: 2px; }
+.effective-summary-facts dt { color: var(--text); font-size: 12px; font-weight: 700; line-height: 1.4; }
+.effective-summary-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--text-soft); font-size: 13px; line-height: 1.45; }
 .field-alert, .template-callout { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 20px; padding: 12px 13px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; }
 .field-alert { border-color: color-mix(in srgb, var(--danger) 36%, var(--border)); background: var(--danger-soft); color: var(--danger); }
 .template-callout { background: var(--surface-muted); color: var(--text-soft); }
@@ -814,6 +818,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
   .action-overview-heading { flex-wrap: wrap; }
   .action-overview-identity, .action-overview-actions { flex-basis: 100%; }
   .action-overview-actions { justify-content: flex-start; }
+  .effective-summary-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .payload-mode-row { grid-template-columns: 1fr; gap: 10px; }
   .override-field { grid-template-columns: minmax(0, 320px) 32px; grid-template-areas: "copy copy" "control utility" "status status"; justify-content: start; gap: 10px; }
   .override-setting { width: 100%; }
@@ -850,7 +855,8 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
   .editor-scroll { width: calc(100% - 30px); padding-top: 28px; }
   .action-overview-heading { flex-direction: column; gap: 16px; padding: 17px 15px; }
   .action-overview-identity, .action-title-line, .action-title-editor { width: 100%; }
-  .action-overview-actions { justify-content: flex-start; }
+  .action-overview-actions { width: 100%; justify-content: flex-end; }
+  .effective-summary-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .payload-mode-row { grid-template-columns: 1fr; gap: 10px; padding-inline: 15px; }
   .effective-summary { padding-inline: 15px; }
   .insert-card-heading { align-items: flex-start; flex-direction: column; padding-inline: 15px; }
@@ -926,7 +932,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, .48); }
   .payload-toolbar { flex-wrap: wrap; gap: 5px; }
   .placeholder-inspector-heading, .replacement-editor-heading { align-items: flex-start; flex-direction: column; }
   .placeholder-inspector-heading code { max-width: 100%; text-align: left; }
-  .action-overview-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 5px; }
+  .action-overview-actions { display: flex; width: 100%; justify-content: flex-end; gap: 5px; }
   .action-overview-actions .quiet-button, .action-overview-actions .danger-button { padding-inline: 8px; }
   .action-title-editor { align-items: stretch; }
   .action-title-editor input { flex-basis: 100%; }

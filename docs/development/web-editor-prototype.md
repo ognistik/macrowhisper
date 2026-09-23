@@ -10,8 +10,9 @@ Defaults and Inserts. URL, Shortcut, Shell, and AppleScript names and counts
 come from the live snapshot for cross-action context, but their type-specific
 panels remain read-only. In the Vite preview, all configuration data is fixture-backed.
 
-The Vite development preview remains fixture-backed when it is opened on its
-default port without a live credential. A persistent **Preview mode** notice,
+Vite development mode remains fixture-backed on any available port, even if an
+old live-editor credential exists in browser storage. Packaged builds use the
+authenticated live API. A persistent **Preview mode** notice,
 the neutral status control, and preview-qualified **Updating preview…** /
 **Updated in preview** field acknowledgements identify these as in-memory
 transactions; they never borrow **Connected** or **Saved** from the live editor.
@@ -22,6 +23,16 @@ overview whenever the user enters that editor; a section that needs repair may
 open itself to expose the problem. See the [user editor guide](../editor.md) for
 the supported connected behavior and the
 [implementation plan](web-editor-plan.md) for the remaining expansion gates.
+
+Pins are keyed to the manager-selected configuration path and stored outside
+the JSON file. The preference history contains at most 10 recently used paths
+with nonempty pin lists; an empty path switch creates no entry, and removing
+the final pin removes its entry. Existing path-keyed preferences migrate with
+the active configuration first. The frontend reloads pins on a path change and
+keeps the previous list out of the sidebar during loading. Both pin GET and
+PUT carry the expected path, and the daemon rejects requests after a selection
+change. Cleanup of missing action pins waits for pins and a valid, connected
+action snapshot for that same path; invalid or unavailable files preserve pins.
 
 The preview also shows the **Choose…** control beside folder paths. Opening it
 explains the integration boundary without inventing a filesystem selection or

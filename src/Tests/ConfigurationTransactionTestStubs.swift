@@ -58,11 +58,31 @@ final class UserDefaultsManager {
     func removeConfigPath() {}
 
     func getEditorPinnedActions(for configPath: String) -> [EditorPinnedActionRef] {
-        pinnedActions[configPath] ?? []
+        pinnedActions[Self.canonicalConfigPath(configPath)] ?? []
     }
 
     func setEditorPinnedActions(_ pins: [EditorPinnedActionRef], for configPath: String) {
-        pinnedActions[configPath] = pins
+        let key = Self.canonicalConfigPath(configPath)
+        guard !key.isEmpty else { return }
+        if pins.isEmpty {
+            pinnedActions.removeValue(forKey: key)
+        } else {
+            pinnedActions[key] = pins
+        }
+    }
+
+    func removeEditorPinnedActions(for configPath: String) {
+        pinnedActions.removeValue(forKey: Self.canonicalConfigPath(configPath))
+    }
+
+    static func canonicalConfigPath(_ configPath: String) -> String {
+        let expanded = (configPath as NSString).expandingTildeInPath
+        guard !expanded.isEmpty else { return "" }
+        return URL(fileURLWithPath: expanded)
+            .standardizedFileURL
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
+            .path
     }
 }
 

@@ -404,6 +404,11 @@ final class EditorServer {
     }
 
     private struct PinnedActionsPayload: Codable {
+        let configPath: String
+        let pins: [EditorPinnedActionRef]
+    }
+
+    private struct PinnedActionsResponsePayload: Codable {
         let pins: [EditorPinnedActionRef]
     }
 
@@ -449,6 +454,7 @@ final class EditorServer {
     private struct HTTPRequest {
         let method: String
         let path: String
+        let query: String?
         let headers: [String: String]
         let body: Data
     }
@@ -665,7 +671,9 @@ final class EditorServer {
         guard target.hasPrefix("/"), !target.contains("#") else {
             throw HTTPFailure(status: 400, reason: "Bad Request", code: "invalidTarget", message: "Only origin-form request targets are supported")
         }
-        let rawPath = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? "/"
+        let targetParts = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let rawPath = targetParts.first.map(String.init) ?? "/"
+        let query = targetParts.count > 1 ? String(targetParts[1]) : nil
         guard let path = rawPath.removingPercentEncoding, !path.contains("\0"), !path.isEmpty else {
             throw HTTPFailure(status: 400, reason: "Bad Request", code: "invalidTarget", message: "Request path is not valid UTF-8")
         }
@@ -728,6 +736,7 @@ final class EditorServer {
         return HTTPRequest(
             method: String(requestTokens[0]),
             path: path,
+            query: query,
             headers: headers,
             body: body
         )
@@ -859,9 +868,16 @@ final class EditorServer {
         guard hasValidSession(request) else {
             return makeAPIErrorResponse(status: 401, reason: "Unauthorized", code: "unauthorized", message: "A valid editor session is required")
         }
-        let configPath = configManager.getCurrentConfigPath()
 
         if request.method == "GET" {
+            guard let configPath = requestedPinnedConfigPath(for: request),
+                  !configPath.isEmpty,
+                  !configPath.contains("\0") else {
+                return makeAPIErrorResponse(status: 400, reason: "Bad Request", code: "configPathRequired", message: "Pinned action reads require the selected configPath")
+            }
+            guard isCurrentPinnedConfigPath(configPath) else {
+                return makeAPIErrorResponse(status: 409, reason: "Conflict", code: "configChanged", message: "The selected configuration changed before pinned actions were read")
+            }
             let pins = UserDefaultsManager.shared.getEditorPinnedActions(for: configPath)
             return makePinnedActionsResponse(pins)
         }
@@ -877,7 +893,13 @@ final class EditorServer {
         do {
             decoded = try JSONDecoder().decode(PinnedActionsPayload.self, from: request.body)
         } catch {
-            return makeAPIErrorResponse(status: 400, reason: "Bad Request", code: "malformedPins", message: "Pinned actions must contain a pins array with group and name")
+            return makeAPIErrorResponse(status: 400, reason: "Bad Request", code: "malformedPins", message: "Pinned actions must contain configPath and a pins array with group and name")
+        }
+        guard !decoded.configPath.isEmpty, !decoded.configPath.contains("\0") else {
+            return makeAPIErrorResponse(status: 400, reason: "Bad Request", code: "configPathRequired", message: "Pinned action writes require the selected configPath")
+        }
+        guard isCurrentPinnedConfigPath(decoded.configPath) else {
+            return makeAPIErrorResponse(status: 409, reason: "Conflict", code: "configChanged", message: "The selected configuration changed before pinned actions were saved")
         }
         guard decoded.pins.allSatisfy(Self.isValidPinnedActionRef) else {
             return makeAPIErrorResponse(status: 422, reason: "Unprocessable Entity", code: "invalidPins", message: "Pinned action groups and names are invalid")
@@ -885,17 +907,34 @@ final class EditorServer {
 
         UserDefaultsManager.shared.setEditorPinnedActions(
             decoded.pins,
-            for: configPath
+            for: decoded.configPath
         )
         return makePinnedActionsResponse(decoded.pins)
     }
 
     private func makePinnedActionsResponse(_ pins: [EditorPinnedActionRef]) -> HTTPResponse {
-        let payload = PinnedActionsPayload(pins: pins)
+        let payload = PinnedActionsResponsePayload(pins: pins)
         guard let data = try? Self.encodeJSON(payload) else {
             return makeAPIErrorResponse(status: 500, reason: "Internal Server Error", code: "encoding", message: "Pinned actions could not be encoded")
         }
         return HTTPResponse(status: 200, reason: "OK", body: data, contentType: "application/json; charset=utf-8")
+    }
+
+    private func requestedPinnedConfigPath(for request: HTTPRequest) -> String? {
+        guard let query = request.query,
+              let components = URLComponents(string: "http://127.0.0.1/?\(query)"),
+              let queryItems = components.queryItems else {
+            return nil
+        }
+        let matchingItems = queryItems.filter { $0.name == "configPath" }
+        guard matchingItems.count == 1 else { return nil }
+        return matchingItems[0].value
+    }
+
+    private func isCurrentPinnedConfigPath(_ requestedPath: String) -> Bool {
+        let currentPath = configManager.getCurrentConfigPath()
+        return UserDefaultsManager.canonicalConfigPath(requestedPath)
+            == UserDefaultsManager.canonicalConfigPath(currentPath)
     }
 
     private static func isValidPinnedActionRef(_ pin: EditorPinnedActionRef) -> Bool {

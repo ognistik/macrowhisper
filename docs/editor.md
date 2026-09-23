@@ -36,7 +36,9 @@ trigger displays only an ellipsis and retains an accessible label. For Insert
 actions,
 **Auto-paste** or **Do nothing** appears as secondary template detail when the
 stored payload uses `.autoPaste` or `.none`; the detail never replaces the
-stored name. This lets an Insert link to an existing action without pretending
+stored name. Long secondary descriptions expand when the row is hovered or
+reached by keyboard focus, and the full text is available as a tooltip. This
+lets an Insert link to an existing action without pretending
 that the type-specific editor is finished. The runtime action behavior itself
 is unchanged. Manual JSON editing and the existing CLI remain available for
 URL, Shortcut, Shell, and AppleScript actions.
@@ -212,11 +214,22 @@ values retain their JSON meaning:
   recovery value.
 
 Insert names are unique across all five action groups. Rename updates inbound
-`activeAction` and `nextAction` references in the same transaction. Rename
+`activeAction` and `nextAction` references in the same transaction. **Save name**
+and navigation away from a renamed Insert wait for its pending field saves and
+resolve dirty drafts before sending the rename. A failed or conflicted field
+save leaves the draft available for Retry, Revert, or conflict review and holds
+the rename until that draft is resolved. Rename
 stays visible on the action surface, while its overflow menu contains **Pin**
 or **Unpin**, **Duplicate**, and **Delete**. Pins are editor preferences stored
 outside `macrowhisper.json` and scoped to the selected configuration, so they
-do not change runtime behavior or carry over to another config. Any Insert,
+do not change runtime behavior or carry over to another config. Returning to a
+configuration restores its pins. The editor retains pins for up to the 10 most
+recently used configurations that still have pins; removing the last pin
+removes that configuration from this history. A temporarily unavailable file
+does not erase its pins. If an action was removed from a configuration while
+the editor was elsewhere, its pin is removed after that configuration and its
+valid action list load again. Renaming an Insert in the editor keeps its pin.
+Any Insert,
 including an `.autoPaste` action, can be deleted. When a deleted Insert is
 still referenced, the confirmation lists the affected settings and clears
 those fallback and chain links in the same transaction as the deletion.

@@ -34,15 +34,26 @@ class UserDefaultsManager {
     
     // MARK: - UserDefaults Suite
     private let userDefaults: UserDefaults
+    private let editorPinnedActionsLock = NSLock()
+
+    private static let maxEditorPinnedConfigCount = 10
+
+    /// The stored value is versioned by shape rather than by changing the
+    /// preference key. Older builds stored a bare `[EditorPinnedActionRef]`
+    /// under the same canonical-path dictionary key.
+    private struct StoredEditorPinnedActions: Codable {
+        var pins: [EditorPinnedActionRef]
+        var lastUsed: UInt64
+    }
     
     // MARK: - Key Definitions
     /// Configuration-related keys
     struct ConfigKeys {
         static let configPath = "MacrowhisperConfigPath"
         /// A property-list dictionary whose keys are canonical configuration
-        /// paths and whose values are encoded ordered pin arrays.  Replacing
-        /// one value replaces the complete list atomically from the caller's
-        /// perspective; no individual pin keys are ever left behind.
+        /// paths and whose values encode an ordered pin list plus its last-use
+        /// ordinal. Empty lists have no entry, and no individual pin keys are
+        /// ever left behind.
         static let editorPinnedActionsByConfigPath = "com.macrowhisper.editor.pinnedActionsByConfigPath"
     }
     
@@ -68,6 +79,11 @@ class UserDefaultsManager {
         
         // Perform one-time migration from scattered domains
         migrateFromScatteredDomains()
+    }
+
+    /// Isolated preference store for focused regression coverage.
+    init(userDefaults: UserDefaults) {
+        self.userDefaults = userDefaults
     }
     
     // MARK: - Configuration Methods
@@ -96,13 +112,23 @@ class UserDefaultsManager {
     /// path share one preference set.
     func getEditorPinnedActions(for configPath: String) -> [EditorPinnedActionRef] {
         let key = Self.canonicalConfigPath(configPath)
-        guard !key.isEmpty,
-              let values = userDefaults.dictionary(forKey: ConfigKeys.editorPinnedActionsByConfigPath),
-              let encoded = values[key] as? Data,
-              let pins = try? JSONDecoder().decode([EditorPinnedActionRef].self, from: encoded) else {
+        guard !key.isEmpty else { return [] }
+
+        editorPinnedActionsLock.lock()
+        defer { editorPinnedActionsLock.unlock() }
+
+        var loaded = loadEditorPinnedActions()
+        guard var entry = loaded.stores[key], !entry.pins.isEmpty else {
+            if loaded.needsRewrite {
+                persistEditorPinnedActions(loaded.stores)
+            }
             return []
         }
-        return pins
+
+        entry.lastUsed = nextEditorPinnedUseOrdinal(in: &loaded.stores)
+        loaded.stores[key] = entry
+        persistEditorPinnedActions(loaded.stores)
+        return entry.pins
     }
 
     /// Replace the complete ordered pin list for a configuration path.  The
@@ -110,14 +136,27 @@ class UserDefaultsManager {
     /// safely replace a list without an observable partially-written state.
     func setEditorPinnedActions(_ pins: [EditorPinnedActionRef], for configPath: String) {
         let key = Self.canonicalConfigPath(configPath)
-        guard !key.isEmpty, let encoded = try? JSONEncoder().encode(pins) else {
+        guard !key.isEmpty else { return }
+
+        editorPinnedActionsLock.lock()
+        defer { editorPinnedActionsLock.unlock() }
+
+        var loaded = loadEditorPinnedActions()
+        guard !pins.isEmpty else {
+            let removed = loaded.stores.removeValue(forKey: key) != nil
+            if removed || loaded.needsRewrite {
+                persistEditorPinnedActions(loaded.stores)
+            }
             return
         }
 
-        var values = userDefaults.dictionary(forKey: ConfigKeys.editorPinnedActionsByConfigPath) ?? [:]
-        values[key] = encoded
-        userDefaults.set(values, forKey: ConfigKeys.editorPinnedActionsByConfigPath)
-        synchronize()
+        let lastUsed = nextEditorPinnedUseOrdinal(in: &loaded.stores)
+        loaded.stores[key] = StoredEditorPinnedActions(
+            pins: pins,
+            lastUsed: lastUsed
+        )
+        trimEditorPinnedActions(&loaded.stores)
+        persistEditorPinnedActions(loaded.stores)
     }
 
     /// Remove a configuration's pin list.  This is primarily useful for
@@ -125,13 +164,16 @@ class UserDefaultsManager {
     /// editor operation because it preserves the replacement semantics.
     func removeEditorPinnedActions(for configPath: String) {
         let key = Self.canonicalConfigPath(configPath)
-        guard !key.isEmpty,
-              var values = userDefaults.dictionary(forKey: ConfigKeys.editorPinnedActionsByConfigPath) else {
-            return
+        guard !key.isEmpty else { return }
+
+        editorPinnedActionsLock.lock()
+        defer { editorPinnedActionsLock.unlock() }
+
+        var loaded = loadEditorPinnedActions()
+        let removed = loaded.stores.removeValue(forKey: key) != nil
+        if removed || loaded.needsRewrite {
+            persistEditorPinnedActions(loaded.stores)
         }
-        values.removeValue(forKey: key)
-        userDefaults.set(values, forKey: ConfigKeys.editorPinnedActionsByConfigPath)
-        synchronize()
     }
 
     /// Canonical identity used for configuration-scoped preferences.  Expand
@@ -145,6 +187,134 @@ class UserDefaultsManager {
             .resolvingSymlinksInPath()
             .standardizedFileURL
             .path
+    }
+
+    private func loadEditorPinnedActions() -> (stores: [String: StoredEditorPinnedActions], needsRewrite: Bool) {
+        guard let values = userDefaults.dictionary(forKey: ConfigKeys.editorPinnedActionsByConfigPath) else {
+            return ([:], false)
+        }
+
+        let savedConfigPath = userDefaults.string(forKey: ConfigKeys.configPath)
+        let defaultConfigPath = ("~/.config/macrowhisper/macrowhisper.json" as NSString).expandingTildeInPath
+        let activeConfigPathRaw = savedConfigPath.flatMap { $0.isEmpty ? nil : $0 } ?? defaultConfigPath
+        let activeConfigPath = Self.canonicalConfigPath(activeConfigPathRaw)
+
+        // Prefer an exact key for the selected path when a legacy store has
+        // both it and a symlink alias. The merged result then starts with the
+        // pins the active editor was already showing.
+        let orderedKeys = values.keys.sorted { lhs, rhs in
+            let leftIsActive = lhs == activeConfigPathRaw
+            let rightIsActive = rhs == activeConfigPathRaw
+            if leftIsActive != rightIsActive { return leftIsActive }
+            return lhs < rhs
+        }
+
+        var stores: [String: StoredEditorPinnedActions] = [:]
+        var needsRewrite = false
+        var foundLegacyArrays = false
+
+        for rawKey in orderedKeys {
+            let key = Self.canonicalConfigPath(rawKey)
+            guard !key.isEmpty,
+                  let encoded = values[rawKey] as? Data else {
+                needsRewrite = true
+                continue
+            }
+
+            let entry: StoredEditorPinnedActions
+            if let decoded = try? JSONDecoder().decode(StoredEditorPinnedActions.self, from: encoded) {
+                entry = decoded
+            } else if let pins = try? JSONDecoder().decode([EditorPinnedActionRef].self, from: encoded) {
+                // Existing path-keyed preference format. Its original access
+                // order was not saved, so the active path is promoted below
+                // and remaining ties are resolved deterministically.
+                entry = StoredEditorPinnedActions(pins: pins, lastUsed: 0)
+                foundLegacyArrays = true
+                needsRewrite = true
+            } else {
+                needsRewrite = true
+                continue
+            }
+
+            guard !entry.pins.isEmpty else {
+                needsRewrite = true
+                continue
+            }
+            if key != rawKey { needsRewrite = true }
+
+            if var existing = stores[key] {
+                // Aliases have one canonical identity. Keep the preferred
+                // source's order, then append pins present only in the other
+                // value so canonicalization never silently loses a pin.
+                for pin in entry.pins where !existing.pins.contains(pin) {
+                    existing.pins.append(pin)
+                }
+                existing.lastUsed = max(existing.lastUsed, entry.lastUsed)
+                stores[key] = existing
+                needsRewrite = true
+            } else {
+                stores[key] = entry
+            }
+        }
+
+        if foundLegacyArrays, var active = stores[activeConfigPath] {
+            active.lastUsed = nextEditorPinnedUseOrdinal(in: &stores)
+            stores[activeConfigPath] = active
+        }
+
+        if stores.count > Self.maxEditorPinnedConfigCount {
+            needsRewrite = true
+            trimEditorPinnedActions(&stores)
+        }
+        return (stores, needsRewrite)
+    }
+
+    private func nextEditorPinnedUseOrdinal(in stores: inout [String: StoredEditorPinnedActions]) -> UInt64 {
+        let highest = stores.values.map(\.lastUsed).max() ?? 0
+        guard highest == UInt64.max else { return highest + 1 }
+
+        // A preference value should never make a later access look older
+        // after integer wraparound. Rebase the bounded history if necessary.
+        let orderedKeys = stores.keys.sorted { lhs, rhs in
+            let leftUse = stores[lhs]?.lastUsed ?? 0
+            let rightUse = stores[rhs]?.lastUsed ?? 0
+            if leftUse != rightUse { return leftUse < rightUse }
+            return lhs < rhs
+        }
+        for (offset, key) in orderedKeys.enumerated() {
+            stores[key]?.lastUsed = UInt64(offset + 1)
+        }
+        return UInt64(orderedKeys.count + 1)
+    }
+
+    private func trimEditorPinnedActions(_ stores: inout [String: StoredEditorPinnedActions]) {
+        while stores.count > Self.maxEditorPinnedConfigCount {
+            guard let leastRecentlyUsed = stores.min(by: { lhs, rhs in
+                if lhs.value.lastUsed != rhs.value.lastUsed {
+                    return lhs.value.lastUsed < rhs.value.lastUsed
+                }
+                return lhs.key < rhs.key
+            })?.key else {
+                break
+            }
+            stores.removeValue(forKey: leastRecentlyUsed)
+        }
+    }
+
+    private func persistEditorPinnedActions(_ stores: [String: StoredEditorPinnedActions]) {
+        guard !stores.isEmpty else {
+            userDefaults.removeObject(forKey: ConfigKeys.editorPinnedActionsByConfigPath)
+            synchronize()
+            return
+        }
+
+        var values: [String: Data] = [:]
+        for (path, entry) in stores {
+            guard let encoded = try? JSONEncoder().encode(entry) else { return }
+            values[path] = encoded
+        }
+        userDefaults.set(values, forKey: ConfigKeys.editorPinnedActionsByConfigPath)
+        synchronize()
     }
     
     // MARK: - Update System Methods

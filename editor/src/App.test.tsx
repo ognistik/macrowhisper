@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App, { defaultFieldGroups, overrideFields } from './App'
 import { defaultsSchema, insertSchema } from './generated/schema'
 import { FixtureStore } from './store/fixtureStore'
-import type { StoreScenario } from './model/types'
+import { ApiStore } from './store/apiStore'
+import { createDefaultStore } from './store/defaultStore'
+import type { ConfigSnapshot, PinnedActionRef, StoreScenario } from './model/types'
 import type { EditorStore } from './model/types'
 
 function installMediaQuery(matches: boolean) {
@@ -49,6 +51,35 @@ function liveLikeStore(): EditorStore {
   }
 }
 
+function switchablePinStore(initialPins: Record<string, PinnedActionRef[]> = {}) {
+  const fixture = new FixtureStore('populated')
+  let snapshot = { ...fixture.getSnapshot(), path: '/tmp/config-a.json' }
+  const listeners = new Set<(next: ConfigSnapshot) => void>()
+  const pins = new Map(Object.entries(initialPins))
+  const getPinnedActions = vi.fn(async (path = snapshot.path) => structuredClone(pins.get(path) ?? []))
+  const setPinnedActions = vi.fn(async (next: PinnedActionRef[], path = snapshot.path) => {
+    pins.set(path, structuredClone(next))
+    return structuredClone(next)
+  })
+  const store: EditorStore = {
+    getSnapshot: () => structuredClone(snapshot),
+    subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    request: (edits) => fixture.request(edits),
+    mutate: (request) => fixture.mutate(request),
+    createInsert: (name, action) => fixture.createInsert(name, action),
+    duplicateInsert: (sourceName, targetName) => fixture.duplicateInsert(sourceName, targetName),
+    renameInsert: (sourceName, targetName) => fixture.renameInsert(sourceName, targetName),
+    deleteInsert: (name) => fixture.deleteInsert(name),
+    getPinnedActions,
+    setPinnedActions,
+  }
+  const select = (path: string, changes: Partial<ConfigSnapshot> = {}) => {
+    snapshot = { ...fixture.getSnapshot(), ...changes, path }
+    for (const listener of listeners) listener(structuredClone(snapshot))
+  }
+  return { store, select, pins, getPinnedActions, setPinnedActions }
+}
+
 describe('configuration editor interactions', () => {
   beforeEach(() => {
     try {
@@ -61,6 +92,20 @@ describe('configuration editor interactions', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('uses fixture data on an alternate Vite port and the API in a packaged build', () => {
+    const originalWindow = window
+    vi.stubGlobal('window', { ...window, location: { ...window.location, port: '5174' } })
+    try {
+      expect(createDefaultStore()).toBeInstanceOf(FixtureStore)
+      const packaged = createDefaultStore(false)
+      expect(packaged).toBeInstanceOf(ApiStore)
+      ;(packaged as ApiStore).dispose()
+    } finally {
+      vi.stubGlobal('window', originalWindow)
+      vi.unstubAllGlobals()
+    }
   })
 
   it('keeps rendered field metadata aligned with the generated schema', () => {
@@ -277,6 +322,95 @@ describe('configuration editor interactions', () => {
     expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
     expect(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /quickReply.*Insert/ })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'quickReply', level: 1 })).toBeInTheDocument()
+  })
+
+  it('reloads configuration pins on A → B → A and clears the old sidebar while B loads', async () => {
+    const aPin = { group: 'inserts', name: 'quickReply' } as const
+    const bPin = { group: 'inserts', name: 'dailyNotes' } as const
+    const testStore = switchablePinStore({ '/tmp/config-a.json': [aPin], '/tmp/config-b.json': [bPin] })
+    let resolveB: ((pins: PinnedActionRef[]) => void) | undefined
+    testStore.getPinnedActions.mockImplementation((path = '/tmp/config-a.json') => path === '/tmp/config-b.json'
+      ? new Promise<PinnedActionRef[]>((resolve) => { resolveB = resolve })
+      : Promise.resolve(structuredClone(testStore.pins.get(path) ?? [])))
+    render(<App store={testStore.store} />)
+    await screen.findByRole('button', { name: /quickReply.*Insert/ })
+
+    act(() => testStore.select('/tmp/config-b.json'))
+    expect(screen.queryByRole('button', { name: /quickReply.*Insert/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /dailyNotes.*Insert/ })).not.toBeInTheDocument()
+    await waitFor(() => expect(resolveB).toBeDefined())
+    await act(async () => { resolveB?.([bPin]) })
+    await screen.findByRole('button', { name: /dailyNotes.*Insert/ })
+
+    act(() => testStore.select('/tmp/config-a.json'))
+    expect(screen.queryByRole('button', { name: /dailyNotes.*Insert/ })).not.toBeInTheDocument()
+    await screen.findByRole('button', { name: /quickReply.*Insert/ })
+    expect(testStore.getPinnedActions).toHaveBeenCalledWith('/tmp/config-a.json')
+  })
+
+  it('ignores a pin GET that completes after another configuration is selected', async () => {
+    const aPin = { group: 'inserts', name: 'quickReply' } as const
+    const bPin = { group: 'inserts', name: 'dailyNotes' } as const
+    const testStore = switchablePinStore({ '/tmp/config-a.json': [aPin], '/tmp/config-b.json': [bPin] })
+    let resolveB: ((pins: PinnedActionRef[]) => void) | undefined
+    testStore.getPinnedActions.mockImplementation((path = '/tmp/config-a.json') => path === '/tmp/config-b.json'
+      ? new Promise<PinnedActionRef[]>((resolve) => { resolveB = resolve })
+      : Promise.resolve([aPin]))
+    render(<App store={testStore.store} />)
+    await screen.findByRole('button', { name: /quickReply.*Insert/ })
+    act(() => testStore.select('/tmp/config-b.json'))
+    await waitFor(() => expect(resolveB).toBeDefined())
+    act(() => testStore.select('/tmp/config-a.json'))
+    await screen.findByRole('button', { name: /quickReply.*Insert/ })
+    await act(async () => { resolveB?.([bPin]) })
+    expect(screen.queryByRole('button', { name: /dailyNotes.*Insert/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /quickReply.*Insert/ })).toBeInTheDocument()
+  })
+
+  it('prunes a removed action only after matching valid pins and actions load', async () => {
+    const aPin = { group: 'inserts', name: 'quickReply' } as const
+    const testStore = switchablePinStore({ '/tmp/config-a.json': [aPin] })
+    render(<App store={testStore.store} />)
+    await screen.findByRole('button', { name: /quickReply.*Insert/ })
+    act(() => testStore.select('/tmp/config-b.json'))
+    await waitFor(() => expect(testStore.getPinnedActions).toHaveBeenCalledWith('/tmp/config-b.json'))
+
+    const missingAction = { ...testStore.store.getSnapshot().inserts }
+    delete missingAction.quickReply
+    act(() => testStore.select('/tmp/config-a.json', { inserts: missingAction, disk: { status: 'invalid' }, runtime: { status: 'fallback', message: 'Invalid configuration' } }))
+    await waitFor(() => expect(testStore.getPinnedActions).toHaveBeenCalledTimes(3))
+    expect(testStore.pins.get('/tmp/config-a.json')).toEqual([aPin])
+    expect(testStore.setPinnedActions).not.toHaveBeenCalled()
+
+    act(() => testStore.select('/tmp/config-a.json', { inserts: missingAction, disk: { status: 'unavailable' }, runtime: { status: 'disconnected', message: 'Unavailable' } }))
+    expect(testStore.pins.get('/tmp/config-a.json')).toEqual([aPin])
+    expect(testStore.setPinnedActions).not.toHaveBeenCalled()
+
+    act(() => testStore.select('/tmp/config-a.json', { inserts: missingAction }))
+    await waitFor(() => expect(testStore.setPinnedActions).toHaveBeenCalledWith([], '/tmp/config-a.json'))
+    expect(testStore.pins.get('/tmp/config-a.json')).toEqual([])
+  })
+
+  it('ignores a stale pin PUT after switching paths', async () => {
+    const aPin = { group: 'inserts', name: 'quickReply' } as const
+    const bPin = { group: 'inserts', name: 'dailyNotes' } as const
+    const testStore = switchablePinStore({ '/tmp/config-a.json': [aPin], '/tmp/config-b.json': [bPin] })
+    let resolveA: ((pins: PinnedActionRef[]) => void) | undefined
+    testStore.setPinnedActions.mockImplementation((next, path = '/tmp/config-a.json') => path === '/tmp/config-a.json'
+      ? new Promise<PinnedActionRef[]>((resolve) => { resolveA = resolve })
+      : Promise.resolve(next))
+    const user = userEvent.setup()
+    render(<App store={testStore.store} />)
+    await screen.findByRole('button', { name: /quickReply.*Insert/ })
+    await user.click(screen.getByRole('button', { name: /quickReply.*Insert/ }))
+    await user.click(screen.getByRole('button', { name: 'More actions for quickReply' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Unpin action' }))
+    await waitFor(() => expect(resolveA).toBeDefined())
+
+    act(() => testStore.select('/tmp/config-b.json'))
+    await screen.findByRole('button', { name: /dailyNotes.*Insert/ })
+    await act(async () => { resolveA?.([]) })
+    expect(screen.getByRole('button', { name: /dailyNotes.*Insert/ })).toBeInTheDocument()
   })
 
   it('keeps the overflow action label when the trigger shows only its ellipsis icon', async () => {
@@ -547,7 +681,7 @@ describe('configuration editor interactions', () => {
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
     expect(screen.getByText('Uses Defaults · Stops')).toBeInTheDocument()
-    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Chain: stops (from Defaults)')
+    expect(within(screen.getByRole('group', { name: 'Effective behavior' })).getByText('stops (from Defaults)', { selector: 'dd' })).toBeInTheDocument()
     await user.click(screen.getByText('Chaining', { selector: 'strong' }))
 
     const nextAction = screen.getByRole('combobox', { name: 'Next action' })
@@ -559,7 +693,7 @@ describe('configuration editor interactions', () => {
     await user.click(within(choices).getByRole('option', { name: /Stop chain/ }))
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.nextAction).toBe(''))
     expect(screen.getByText('Stops after this action', { selector: 'strong' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Chain: stops after this action')
+    expect(within(screen.getByRole('group', { name: 'Effective behavior' })).getByText('stops after this action', { selector: 'dd' })).toBeInTheDocument()
 
     await user.click(nextAction)
     choices = screen.getByRole('listbox', { name: 'Next action choices' })
@@ -581,7 +715,7 @@ describe('configuration editor interactions', () => {
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
     expect(screen.getByText('Uses Defaults · quickReply when first')).toBeInTheDocument()
-    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Chain: quickReply when first (from Defaults); stops when chained')
+    expect(within(screen.getByRole('group', { name: 'Effective behavior' })).getByText('quickReply when first (from Defaults); stops when chained', { selector: 'dd' })).toBeInTheDocument()
     await user.click(screen.getByText('Chaining', { selector: 'strong' }))
 
     const nextAction = screen.getByRole('combobox', { name: 'Next action' })
@@ -1009,17 +1143,17 @@ describe('configuration editor interactions', () => {
     await user.selectOptions(within(conditions).getByRole('combobox', { name: 'Condition for action' }), 'inside')
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.inputCondition).toBe('action'))
     expect(within(conditions).getByText('Runs only in text fields; other settings still apply.')).toBeInTheDocument()
-    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Conditions: Payload only in text fields')
+    expect(within(screen.getByRole('group', { name: 'Effective behavior' })).getByText('Payload only in text fields', { selector: 'dd' })).toBeInTheDocument()
 
     await user.selectOptions(within(conditions).getByRole('combobox', { name: 'Condition for action' }), 'outside')
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.inputCondition).toBe('!action'))
     expect(within(conditions).getByText('Runs only outside text fields; other settings still apply.')).toBeInTheDocument()
-    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Conditions: Payload only outside text fields')
+    expect(within(screen.getByRole('group', { name: 'Effective behavior' })).getByText('Payload only outside text fields', { selector: 'dd' })).toBeInTheDocument()
 
     await user.click(within(conditions).getByRole('button', { name: 'Remove Payload condition' }))
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.inputCondition).toBe(''))
     expect(within(conditions).queryByRole('combobox', { name: 'Condition for action' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Conditions: none')
+    expect(within(screen.getByRole('group', { name: 'Effective behavior' })).getByText('none', { selector: 'dd' })).toBeInTheDocument()
   })
 
   it('offers conditions only for Payload and explicitly configured eligible settings', async () => {
@@ -1200,6 +1334,28 @@ describe('configuration editor interactions', () => {
     expect(screen.queryByText('.none')).not.toBeInTheDocument()
   })
 
+  it('keeps full Insert details discoverable from a sidebar row', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    const quickReply = within(actionList).getByRole('option', { name: /quickReply/ })
+    const detail = quickReply.querySelector('small')
+    const fullDescription = store.getSnapshot().inserts.quickReply.action.replace(/\s+/g, ' ')
+    expect(detail).not.toBeNull()
+    expect(detail?.textContent).toBe(fullDescription)
+    expect(detail).toHaveAttribute('title', fullDescription)
+
+    await user.hover(quickReply)
+    expect(detail).toHaveAttribute('title', fullDescription)
+    await user.unhover(quickReply)
+    quickReply.focus()
+    expect(quickReply).toHaveFocus()
+    expect(detail?.textContent).toBe(fullDescription)
+  })
+
   it('renames an Insert inline and keeps the canonical action identity in sync', async () => {
     const user = userEvent.setup()
     const store = renderWithStore()
@@ -1218,6 +1374,146 @@ describe('configuration editor interactions', () => {
     expect(store.getSnapshot().inserts.conciseReply).toBeDefined()
     expect(store.getSnapshot().inserts.quickReply).toBeUndefined()
     expect(within(actionList).getByRole('option', { name: /conciseReply/ })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('waits for an in-flight field save before Save name renames an Insert', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    const originalMutate = store.mutate.bind(store)
+    let releaseFieldSave!: () => void
+    const fieldSaveGate = new Promise<void>((resolve) => { releaseFieldSave = resolve })
+    const mutateSpy = vi.spyOn(store, 'mutate').mockImplementation(async (request) => {
+      if (request.edits.some((edit) => edit.path[0] === 'inserts' && edit.path[1] === 'quickReply' && edit.path[2] === 'action')) {
+        await fieldSaveGate
+      }
+      return originalMutate(request)
+    })
+    const originalRename = store.renameInsert.bind(store)
+    const renameSpy = vi.spyOn(store, 'renameInsert').mockImplementation((source, target) => {
+      expect(store.getSnapshot().inserts[source].action).toBe('Updated before rename.')
+      return originalRename(source, target)
+    })
+
+    try {
+      const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+      await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+      await user.click(within(screen.getByRole('navigation', { name: 'Insert actions' })).getByRole('option', { name: /quickReply/ }))
+
+      const payload = screen.getByRole('textbox', { name: 'Insert payload' })
+      await user.clear(payload)
+      await user.type(payload, 'Updated before rename.')
+      await user.click(screen.getByRole('button', { name: 'Rename' }))
+      await waitFor(() => expect(mutateSpy).toHaveBeenCalledTimes(1))
+
+      const name = screen.getByRole('textbox', { name: 'Action name' })
+      await user.clear(name)
+      await user.type(name, 'orderedReply')
+      await user.click(screen.getByRole('button', { name: 'Save name' }))
+
+      expect(renameSpy).not.toHaveBeenCalled()
+      expect(store.getSnapshot().inserts.quickReply).toBeDefined()
+      expect(store.getSnapshot().inserts.orderedReply).toBeUndefined()
+
+      await act(async () => { releaseFieldSave() })
+      await waitFor(() => expect(renameSpy).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(store.getSnapshot().inserts.orderedReply?.action).toBe('Updated before rename.'))
+    } finally {
+      releaseFieldSave()
+    }
+  })
+
+  it('keeps a failed field draft recoverable and blocks Save name until it is saved', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    const renameSpy = vi.spyOn(store, 'renameInsert')
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+    await user.click(within(screen.getByRole('navigation', { name: 'Insert actions' })).getByRole('option', { name: /quickReply/ }))
+
+    const payload = screen.getByRole('textbox', { name: 'Insert payload' })
+    await user.clear(payload)
+    await user.type(payload, 'Recover this failed draft.')
+    store.setFailWrites(true, 'The payload write failed.')
+    await user.click(screen.getByRole('button', { name: 'Rename' }))
+    await screen.findByText('The payload write failed.')
+
+    const name = screen.getByRole('textbox', { name: 'Action name' })
+    await user.clear(name)
+    await user.type(name, 'recoveredReply')
+    await user.click(screen.getByRole('button', { name: 'Save name' }))
+
+    expect(renameSpy).not.toHaveBeenCalled()
+    expect(payload).toHaveValue('Recover this failed draft.')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Revert' })).toBeInTheDocument()
+    expect(screen.getByText('Save or resolve the pending field changes before renaming this Insert.')).toBeInTheDocument()
+    expect(store.getSnapshot().inserts.quickReply).toBeDefined()
+
+    store.setFailWrites(false)
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(store.getSnapshot().inserts.quickReply.action).toBe('Recover this failed draft.'))
+    await user.click(screen.getByRole('button', { name: 'Save name' }))
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'recoveredReply', level: 1 })).toBeInTheDocument())
+    expect(store.getSnapshot().inserts.recoveredReply.action).toBe('Recover this failed draft.')
+    expect(store.getSnapshot().inserts.quickReply).toBeUndefined()
+  })
+
+  it('waits for a navigation-triggered rename draft save and preserves conflict recovery', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore('conflict')
+    const originalPayload = store.getSnapshot().inserts.quickReply.action
+    const originalMutate = store.mutate.bind(store)
+    let releaseFieldSave!: () => void
+    const fieldSaveGate = new Promise<void>((resolve) => { releaseFieldSave = resolve })
+    const mutateSpy = vi.spyOn(store, 'mutate').mockImplementation(async (request) => {
+      if (request.edits.some((edit) => edit.path[0] === 'inserts' && edit.path[1] === 'quickReply' && edit.path[2] === 'action')) {
+        await fieldSaveGate
+      }
+      return originalMutate(request)
+    })
+    const renameSpy = vi.spyOn(store, 'renameInsert')
+
+    try {
+      const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+      await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+      const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+      await user.click(within(actionList).getByRole('option', { name: /quickReply/ }))
+
+      const payload = screen.getByRole('textbox', { name: 'Insert payload' })
+      await user.clear(payload)
+      await user.type(payload, 'Reapply before leaving.')
+      await user.click(screen.getByRole('button', { name: 'Rename' }))
+      await waitFor(() => expect(mutateSpy).toHaveBeenCalledTimes(1))
+
+      const name = screen.getByRole('textbox', { name: 'Action name' })
+      await user.clear(name)
+      await user.type(name, 'renamedAfterReview')
+      await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
+
+      expect(renameSpy).not.toHaveBeenCalled()
+      expect(screen.queryByRole('dialog', { name: 'Leave unsaved changes?' })).not.toBeInTheDocument()
+
+      await act(async () => { releaseFieldSave() })
+      await screen.findByRole('dialog', { name: 'Leave unsaved changes?' })
+      expect(renameSpy).not.toHaveBeenCalled()
+      expect(store.getSnapshot().inserts.quickReply.action).toBe(`${originalPayload} [remote edit]`)
+      expect(payload).toHaveValue('Reapply before leaving.')
+      expect(screen.getByRole('textbox', { name: 'Action name' })).toHaveValue('renamedAfterReview')
+
+      await user.click(screen.getByRole('button', { name: 'Keep editing' }))
+      await user.click(screen.getByRole('button', { name: 'Review current value' }))
+      await user.click(screen.getByRole('button', { name: 'Reapply draft' }))
+      await waitFor(() => expect(store.getSnapshot().inserts.quickReply.action).toBe('Reapply before leaving.'))
+      await user.click(screen.getByRole('button', { name: 'Save name' }))
+
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'renamedAfterReview', level: 1 })).toBeInTheDocument())
+      expect(store.getSnapshot().inserts.renamedAfterReview.action).toBe('Reapply before leaving.')
+      expect(store.getSnapshot().inserts.quickReply).toBeUndefined()
+      expect(renameSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      releaseFieldSave()
+    }
   })
 
   it('keeps appearance choices keyboard-operable and presents one payload mode control', async () => {
@@ -1298,24 +1594,34 @@ describe('configuration editor interactions', () => {
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /quickReply/ }))
 
-    const summary = screen.getByLabelText('Effective behavior')
-    expect(summary).toHaveTextContent('Triggers: 2 voice phrases, 3 front apps and 1 browser URL (all types must match)')
-    expect(summary).toHaveTextContent('Payload: custom text')
-    expect(summary).toHaveTextContent('Insertion settings: 13 overrides')
-    expect(summary).toHaveTextContent('Conditions: 2 rules')
-    expect(summary).toHaveTextContent('Chain: stops after this action')
+    const readFacts = (summary: HTMLElement) => Array.from(summary.querySelectorAll<HTMLElement>('dt')).map((term) => ({
+      label: term.textContent ?? '',
+      value: term.nextElementSibling?.textContent ?? '',
+    }))
+    const summary = screen.getByRole('group', { name: 'Effective behavior' })
+    expect(readFacts(summary)).toEqual([
+      { label: 'Triggers', value: '2 voice phrases, 3 front apps and 1 browser URL (all types must match)' },
+      { label: 'Payload', value: 'custom text' },
+      { label: 'Insertion settings', value: '13 overrides' },
+      { label: 'Conditions', value: '2 rules' },
+      { label: 'Chain', value: 'stops after this action' },
+    ])
 
     await user.click(within(actionList).getByRole('option', { name: /Do nothing/ }))
-    const builtInSummary = screen.getByLabelText('Effective behavior')
-    expect(builtInSummary).toHaveTextContent('Triggers: 2 voice phrases')
-    expect(builtInSummary).toHaveTextContent('Payload: none')
-    expect(builtInSummary).toHaveTextContent('Insertion settings: built-in behavior')
-    expect(builtInSummary).toHaveTextContent('Conditions: built-in input behavior')
+    const builtInSummary = readFacts(screen.getByRole('group', { name: 'Effective behavior' }))
+    expect(builtInSummary.map(({ label }) => label)).toEqual(['Triggers', 'Payload', 'Insertion settings', 'Conditions', 'Chain'])
+    expect(builtInSummary).toContainEqual({ label: 'Triggers', value: '2 voice phrases' })
+    expect(builtInSummary).toContainEqual({ label: 'Payload', value: 'none' })
+    expect(builtInSummary).toContainEqual({ label: 'Insertion settings', value: 'built-in behavior' })
+    expect(builtInSummary).toContainEqual({ label: 'Conditions', value: 'built-in input behavior' })
     expect(screen.queryByRole('link', { name: 'Syntax guide' })).not.toBeInTheDocument()
 
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
     expect(screen.getByText('Insertion settings: Defaults', { selector: '.source-pill' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Insertion settings: Defaults · Conditions: none · Chain: stops (from Defaults)')
+    const inheritedSummary = readFacts(screen.getByRole('group', { name: 'Effective behavior' }))
+    expect(inheritedSummary).toContainEqual({ label: 'Insertion settings', value: 'Defaults' })
+    expect(inheritedSummary).toContainEqual({ label: 'Conditions', value: 'none' })
+    expect(inheritedSummary).toContainEqual({ label: 'Chain', value: 'stops (from Defaults)' })
     expect(screen.getByRole('link', { name: 'Syntax guide' })).toBeInTheDocument()
   })
 

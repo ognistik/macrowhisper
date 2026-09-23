@@ -32,6 +32,7 @@ private struct EditorPinnedActionsResponse: Decodable {
 }
 
 private struct EditorPinnedActionsRequest: Encodable {
+    let configPath: String
     let pins: [EditorPinnedActionRef]
 }
 
@@ -107,6 +108,12 @@ private func makeTemporaryRoot() throws -> URL {
         .appendingPathComponent("macrowhisper-editor-server-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     return root
+}
+
+private func pinnedActionsPath(configPath: String) -> String {
+    let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    let encoded = configPath.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+    return "/api/config/pins?configPath=\(encoded)"
 }
 
 private func write(_ contents: String, to url: URL) throws {
@@ -308,10 +315,17 @@ private func runEditorServerRegression() throws {
     ]
     let unauthenticatedPins = try request(port: port, method: "GET", path: "/api/config/pins")
     assertTrue(unauthenticatedPins.status == 401, "pinned action reads require bearer authentication")
-    let initialPins = try request(
+    let missingConfigPathPins = try request(
         port: port,
         method: "GET",
         path: "/api/config/pins",
+        headers: ["Authorization": authorization]
+    )
+    assertTrue(missingConfigPathPins.status == 400, "pinned action reads require an expected config path")
+    let initialPins = try request(
+        port: port,
+        method: "GET",
+        path: pinnedActionsPath(configPath: configPath.path),
         headers: ["Authorization": authorization]
     )
     assertTrue(initialPins.status == 200, "authenticated pinned action read succeeds")
@@ -324,7 +338,7 @@ private func runEditorServerRegression() throws {
         EditorPinnedActionRef(group: .shortcuts, name: "openNotes"),
         EditorPinnedActionRef(group: .scriptsShell, name: "notify")
     ]
-    let pinBody = try encoded(EditorPinnedActionsRequest(pins: pins))
+    let pinBody = try encoded(EditorPinnedActionsRequest(configPath: configPath.path, pins: pins))
     let missingPinOrigin = try request(
         port: port,
         method: "PUT",
@@ -338,7 +352,7 @@ private func runEditorServerRegression() throws {
         method: "PUT",
         path: "/api/config/pins",
         headers: pinHeaders,
-        body: Data("{\"pins\":[{\"group\":\"unknown\",\"name\":\"bad\"}]}".utf8)
+        body: Data("{\"configPath\":\"\(configPath.path)\",\"pins\":[{\"group\":\"unknown\",\"name\":\"bad\"}]}".utf8)
     )
     assertTrue(malformedPins.status == 400, "pinned action writes reject unknown groups")
     let invalidPins = try request(
@@ -346,7 +360,7 @@ private func runEditorServerRegression() throws {
         method: "PUT",
         path: "/api/config/pins",
         headers: pinHeaders,
-        body: Data("{\"pins\":[{\"group\":\"inserts\",\"name\":\"   \"}]}".utf8)
+        body: Data("{\"configPath\":\"\(configPath.path)\",\"pins\":[{\"group\":\"inserts\",\"name\":\"   \"}]}".utf8)
     )
     assertTrue(invalidPins.status == 422, "pinned action writes reject blank names")
     let savedPins = try request(
@@ -361,7 +375,7 @@ private func runEditorServerRegression() throws {
     let loadedPins = try request(
         port: port,
         method: "GET",
-        path: "/api/config/pins",
+        path: pinnedActionsPath(configPath: configPath.path),
         headers: ["Authorization": authorization]
     )
     assertTrue(try decode(EditorPinnedActionsResponse.self, loadedPins).pins == pins, "pinned action read returns the saved order")
@@ -724,6 +738,44 @@ private func runEditorServerRegression() throws {
     )
     let missingAssetResponse = try request(port: port, method: "GET", path: "/assets/missing.js")
     assertTrue(missingAssetResponse.status == 404, "missing static resources fail clearly")
+
+    let switchedConfigPath = root.appendingPathComponent("switched config.json")
+    assertTrue(manager.switchConfigPath(to: switchedConfigPath.path), "test manager switches to a second configuration")
+    let stalePinsRead = try request(
+        port: port,
+        method: "GET",
+        path: pinnedActionsPath(configPath: configPath.path),
+        headers: ["Authorization": authorization]
+    )
+    assertTrue(stalePinsRead.status == 409, "pinned action reads reject the previously selected config path")
+    let stalePinsReadError = try decode(EditorAPIErrorResponse.self, stalePinsRead)
+    assertTrue(stalePinsReadError.code == "configChanged", "stale pinned action reads return a stable configChanged code")
+
+    let stalePinBody = try encoded(EditorPinnedActionsRequest(
+        configPath: configPath.path,
+        pins: [EditorPinnedActionRef(group: .inserts, name: "stale")]
+    ))
+    let stalePinsWrite = try request(
+        port: port,
+        method: "PUT",
+        path: "/api/config/pins",
+        headers: pinHeaders,
+        body: stalePinBody
+    )
+    assertTrue(stalePinsWrite.status == 409, "pinned action writes reject a previous config path after selection changes")
+    let stalePinsWriteError = try decode(EditorAPIErrorResponse.self, stalePinsWrite)
+    assertTrue(stalePinsWriteError.code == "configChanged", "stale pinned action writes return a stable configChanged code")
+    assertTrue(
+        UserDefaultsManager.shared.getEditorPinnedActions(for: configPath.path) == pins,
+        "stale pinned action writes leave the previous config's pins unchanged"
+    )
+    let switchedPins = try request(
+        port: port,
+        method: "GET",
+        path: pinnedActionsPath(configPath: switchedConfigPath.path),
+        headers: ["Authorization": authorization]
+    )
+    assertTrue(try decode(EditorPinnedActionsResponse.self, switchedPins).pins.isEmpty, "the newly selected config starts with no pins")
 
     server.stop()
     Thread.sleep(forTimeInterval: 0.05)

@@ -128,7 +128,7 @@ describe('ApiStore', () => {
 
     await expect(store.getPinnedActions()).resolves.toEqual([])
     await expect(store.setPinnedActions(pins)).resolves.toEqual(pins)
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/config/pins', expect.objectContaining({
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/config/pins?configPath=%2Ftmp%2Fmacrowhisper.json', expect.objectContaining({
       method: 'GET',
       headers: expect.objectContaining({ Authorization: 'Bearer stored-bearer' }),
     }))
@@ -138,7 +138,7 @@ describe('ApiStore', () => {
         Authorization: 'Bearer stored-bearer',
         'Content-Type': 'application/json',
       }),
-      body: JSON.stringify({ pins }),
+      body: JSON.stringify({ configPath: '/tmp/macrowhisper.json', pins }),
     }))
     store.dispose()
   })
@@ -152,6 +152,49 @@ describe('ApiStore', () => {
 
     await expect(store.getPinnedActions()).rejects.toMatchObject({ code: 'persistence' })
     await expect(store.setPinnedActions([{ group: 'inserts', name: '' }])).rejects.toMatchObject({ code: 'validation' })
+    store.dispose()
+  })
+
+  it('rejects in-flight pin GET and PUT responses after the selected path changes', async () => {
+    let resolveGet: ((response: Response) => void) | undefined
+    let resolvePut: ((response: Response) => void) | undefined
+    let configReads = 0
+    const fetchMock = vi.fn((input: RequestInfo | URL, options?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/config') {
+        configReads += 1
+        const path = configReads === 2 ? '/tmp/config-b.json' : '/tmp/config-a.json'
+        return Promise.resolve(jsonResponse(snapshotPayload({ configPath: path })))
+      }
+      if (url.startsWith('/api/config/pins') && options?.method === 'GET') {
+        return new Promise<Response>((resolve) => { resolveGet = resolve })
+      }
+      if (url.startsWith('/api/config/pins') && options?.method === 'PUT') {
+        return new Promise<Response>((resolve) => { resolvePut = resolve })
+      }
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
+    await store.start()
+    const loading = store.getPinnedActions('/tmp/config-a.json')
+    await Promise.resolve()
+    expect(resolveGet).toBeDefined()
+    await store.refresh()
+    resolveGet?.(jsonResponse({ pins: [{ group: 'inserts', name: 'oldName' }] }))
+    await expect(loading).rejects.toMatchObject({ code: 'conflict' })
+
+    const saving = store.setPinnedActions([{ group: 'inserts', name: 'other' }], '/tmp/config-b.json')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(resolvePut).toBeDefined()
+    await store.refresh()
+    resolvePut?.(jsonResponse({ pins: [{ group: 'inserts', name: 'other' }] }))
+    await expect(saving).rejects.toMatchObject({ code: 'conflict' })
+    expect(fetchMock).toHaveBeenCalledWith('/api/config/pins?configPath=%2Ftmp%2Fconfig-a.json', expect.objectContaining({ method: 'GET' }))
+    expect(fetchMock).toHaveBeenCalledWith('/api/config/pins', expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ configPath: '/tmp/config-b.json', pins: [{ group: 'inserts', name: 'other' }] }),
+    }))
     store.dispose()
   })
 

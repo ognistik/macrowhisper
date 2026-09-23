@@ -492,7 +492,10 @@ export class FixtureStore {
   }
 
   /** Return fixture-local pins without involving the configuration snapshot. */
-  getPinnedActions(): Promise<PinnedActionRef[]> {
+  getPinnedActions(configPath = this.snapshot.path): Promise<PinnedActionRef[]> {
+    if (configPath !== this.snapshot.path) {
+      return Promise.reject(new EditorStoreError('conflict', 'The selected configuration changed before pinned actions could be loaded.'))
+    }
     if (this.scenario === 'disconnected') {
       return Promise.reject(new EditorStoreError('disconnected', 'The fixture API is disconnected. Keep the draft and retry when it reconnects.'))
     }
@@ -500,7 +503,7 @@ export class FixtureStore {
   }
 
   /** Replace the complete fixture-local pin list atomically. */
-  setPinnedActions(pins: PinnedActionRef[]): Promise<PinnedActionRef[]> {
+  setPinnedActions(pins: PinnedActionRef[], configPath = this.snapshot.path): Promise<PinnedActionRef[]> {
     let next: PinnedActionRef[]
     try {
       if (!Array.isArray(pins) || !pins.every(isPinnedActionRef)) throw new Error('invalid pins')
@@ -511,6 +514,9 @@ export class FixtureStore {
 
     const operation = async (): Promise<PinnedActionRef[]> => {
       await this.waitForWriteDelay()
+      if (configPath !== this.snapshot.path) {
+        throw new EditorStoreError('conflict', 'The selected configuration changed before pinned actions could be saved.')
+      }
       if (this.scenario === 'disconnected') {
         throw new EditorStoreError('disconnected', 'The fixture API is disconnected. Keep the draft and retry when it reconnects.')
       }
