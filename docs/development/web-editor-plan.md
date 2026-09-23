@@ -109,6 +109,61 @@ surviving a takeover, including Safari and Chromium behavior, before enabling
 remembered access. The owner does not want a browser extension or Keychain
 password/trust-enrollment experience.
 
+### Candidate: stable launcher, temporary editor origin
+
+A later proposal separates the bookmarked address from the authenticated
+editor: `http://127.0.0.1:49172/` (or the chosen preferred entry port) serves
+only an unauthenticated redirect to a different loopback port selected for the
+current editor generation. The redirect has no bearer, bootstrap fragment,
+approval code, configuration data, or credential-bearing cookie. `-e` and
+`-eu` must open/print the temporary editor origin directly when carrying a
+bootstrap fragment: a fragment on the launcher URL can be read by a hostile
+launcher page and can be inherited by a redirect whose `Location` has no
+fragment. Do not use cookies for editor authority because cookies are shared
+across ports on the same host. First approval
+occurs at the temporary editor origin. Its browser re-entry capability remains
+authorized only in the current daemon's memory. The bookmark stays the same
+after daemon restart; the new editor origin requires approval again. The
+previous per-daemon proposal did **not** inherently make the bookmark URL
+stale; this split addresses the origin-takeover problem instead.
+
+This is a promising answer to the **specific** hostile-service-worker-at-the-
+bookmark attack. Browser origin includes scheme, host, and port. A worker
+registered at the launcher port cannot register for or control a different
+editor-port origin. With no editor credential at the launcher, its compromise
+can block or misdirect discovery but should not authorize reads or writes.
+This conclusion assumes the browser reaches an editor origin that the attacker
+has never controlled, the editor rejects cross-origin API calls and browser
+messages, and all credentials are issued and consumed only at that editor
+origin. The current editor already uses explicit bearer authorization and
+`frame-ancestors 'none'`; the new launcher and approval flow still need review.
+The origin distinction follows the [HTML Standard](https://html.spec.whatwg.org/multipage/browsers.html#origin),
+and worker registration is constrained to its own origin by the
+[Service Workers specification](https://www.w3.org/TR/service-workers/#register).
+The fragment rule is in the [Fetch Standard](https://fetch.spec.whatwg.org/#concept-response-location-url),
+and cookie port sharing is described in [RFC 6265](https://www.rfc-editor.org/rfc/rfc6265#section-8.5).
+
+A fresh **port** is not a proof of a never-before-controlled origin. Port
+numbers are only 16 bits; the OS may reuse one after a restart, and an attacker
+who temporarily serves candidate ports could plant workers there if the owner
+visits them. Macrowhisper cannot inspect every browser profile for such prior
+registrations. The launcher can also be occupied at daemon startup, in which
+case its bookmark cannot redirect until that port is free; CLI discovery must
+remain a fallback. The preferred-port setting currently moves the sole editor
+listener, so implementing this design also requires deciding that the saved
+port selects the launcher, reporting both launcher and actual editor addresses,
+and handling immediate launcher moves without changing transcription automation.
+On this Mac, an isolated bind check found that `127.0.0.2` and
+`127.42.19.7` were unavailable without configuring additional loopback
+addresses; only `127.0.0.1` bound. Do not assume random loopback IP literals
+expand the origin space without a portable implementation and verification.
+
+The candidate has not passed the security gate or been implemented. Before
+approval, prove how editor-origin reuse and attacker pre-seeding are prevented
+or bounded acceptably, and test launcher compromise, first approval, restart,
+rebind, fallback, and old-listener shutdown in isolated Safari and Chromium
+profiles. Do not treat a redirect by itself as an authenticator.
+
 This follows from the browser's [scheme/host/port origin
 definition](https://developer.mozilla.org/en-US/docs/Glossary/Origin) and
 [origin-scoped persistent storage](https://developer.mozilla.org/en-US/docs/Web/API/Web_Storage_API).
