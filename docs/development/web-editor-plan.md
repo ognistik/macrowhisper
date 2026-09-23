@@ -46,21 +46,68 @@ disconnect when the origin changes and must retain unsaved drafts for recovery.
 
 ## Remembered browser access security gate
 
-The proposed clean-bookmark, browser-initiated first approval is **blocked**
-under the current plain-HTTP loopback origin and same-user requirement. It has
-not been implemented. The present one-time CLI bootstrap remains the supported
+The clean-bookmark, browser-initiated first approval remains **blocked** under
+the current plain-HTTP loopback origin and same-user requirement. It has not
+been implemented. The present one-time CLI bootstrap remains the supported
 way to authorize a new tab after its previous session is gone.
 
-A browser that reconnects silently after tab closure and daemon restart must
-keep a durable capability. While Macrowhisper is stopped, another local account
-or process can bind `127.0.0.1:49172` (or another saved port). If the owner
-opens the bookmark then, that process serves JavaScript under the same browser
-origin. It can read a persistent web credential, or invoke a nonextractable
-WebCrypto key held for that origin. A matching Host or Origin header proves
-which browser origin sent a request, not which process served its page. A
-one-time native approval prompt would authorize the initial registration but
-would not fix this later origin takeover. A browser-generated identifier with
-only server-side records is cloneable and is not an authenticator.
+The product does **not** require remembered approval to survive daemon restart
+or a listener port change. A proposed narrower design keeps a high-entropy
+browser re-entry capability in persistent browser storage, but holds its
+authorization only in this daemon's memory. It exchanges that capability for a
+tab-scoped working session on a clean bookmark visit. A new daemon must never
+load or accept an old capability. A successful listener move invalidates it;
+a failed move keeps the old listener and generation. This proposal correctly
+answers the **stale-token replay** part of the port-takeover concern: after the
+daemon or listener generation ends, a different local process can read the old
+capability but cannot redeem it against a later Macrowhisper generation.
+
+| Case | Result if generation checks and invalidation are implemented correctly |
+| --- | --- |
+| Close and reopen a tab, or restart the browser while the same editor listener runs | The stored capability can mint a fresh working session without another approval, in a normal browser profile that retains site storage. |
+| Restart the daemon | In-memory authorization disappears; the old capability must be rejected and cleared, then the browser offers fresh approval. |
+| Successfully move the listener to another port | Re-entry authorization and working sessions for the old listener must be revoked before the old address can be served by another process. The new origin needs approval. |
+| Fail or roll back a listener move | Keep the old listener and its authorization; do not invalidate or mint for the discarded replacement. |
+| Replay an old capability after either successful change | Reject it even if the old port is later reused. A random capability alone does not identify the generation; the server must hold the only matching authorization in memory. |
+| Another local user temporarily serves the old port | The old capability is useless after generation invalidation, but a browser visit to that user's page can install same-origin code that survives and captures future credentials. This case fails the current gate. |
+
+`EditorServer` already clears bootstrap and working sessions on start, stop,
+and successful rebind. A successful rebind pauses acceptance, drains accepted
+requests, then publishes the new port and clears auth under the state lock; a
+failed rebind leaves the old listener and auth intact. A future re-entry map
+would need exactly those boundaries, with an explicit listener-generation value
+and validation under the same lock as capability lookup. `stop()` clears auth
+before releasing the port, but unlike rebind it does not wait for accepted
+workers to finish. A strict shutdown guarantee for a new re-entry exchange
+needs drain or generation rechecks before token issuance and other side effects.
+Rapid stop/start can also briefly choose a fallback port while the old socket
+closes. These are code-review findings, not runtime race-test results.
+
+There is still a **future-origin compromise** after port takeover. While
+Macrowhisper is stopped, another account or process can bind the bookmarked
+`127.0.0.1:port`. If the owner opens that bookmark, the other process can serve
+a page that registers a service worker at the origin. Loopback HTTP is treated
+as a potentially trustworthy web context, and service worker registrations
+persist across browser restarts and can control later navigations at that
+origin. After the other process releases the port and Macrowhisper returns, the
+worker can serve altered editor JavaScript on a later visit. That JavaScript can
+read a **new** re-entry capability or intercept a newly issued working session.
+The old capability being invalid does not stop this later theft. This is an
+inference from the [Secure Contexts loopback rule](https://www.w3.org/TR/secure-contexts/#is-origin-trustworthy)
+and [Service Workers registration, lifetime, and navigation rules](https://www.w3.org/TR/service-workers/).
+No exploit was run against the user's browsers or service. Exact Host/Origin
+checks cannot distinguish the program that previously served the same origin;
+a header or script check from the page cannot be trusted after that page is
+controlled by the malicious worker. The same latent issue also affects a
+future `-e` bootstrap if a hostile worker is already installed for that origin.
+
+Therefore, limiting re-entry authorization to one daemon generation is a useful
+improvement but does **not** by itself pass the existing port-takeover and
+same-user security gate. Do not implement persistent origin storage on that
+basis alone. A further proof must prevent or recover from hostile origin code
+surviving a takeover, including Safari and Chromium behavior, before enabling
+remembered access. The owner does not want a browser extension or Keychain
+password/trust-enrollment experience.
 
 This follows from the browser's [scheme/host/port origin
 definition](https://developer.mozilla.org/en-US/docs/Glossary/Origin) and
@@ -80,31 +127,15 @@ until a service identity that survives port takeover is proved. Keep approval
 requests bounded and fail closed on cancel, timeout, lock, or user switching if
 an approval flow is later developed.
 
-Options for a future design are a signed native browser channel, a locally
-trusted HTTPS identity, or a platform authenticator with user presence on
-renewal. Each adds installation or interaction requirements and requires a new
-product decision. The existing AppKit folder-picker bridge shows that a
+The existing AppKit folder-picker bridge shows that a
 LaunchAgent can request UI in an active login session, but it does not prove
 prompt delivery while locked or during fast user switching. Any new design
 needs signed LaunchAgent and second-account port-takeover tests before release.
-The HTTPS route would need a per-user private key in the owner's Keychain,
-explicit SSL trust for its loopback certificate, and a TLS-capable editor
-listener. Browser approval could then be bound to that verified origin. Its
-trust enrollment and Safari/Chromium behavior must be proven before the
-current HTTP origin is replaced; opening a certificate warning and clicking
-through it is not an acceptable enrollment flow.
-
-The owner rejected the HTTPS trust-enrollment route after it produced a
-Keychain password prompt during investigation. Do not make a Keychain password
-or certificate trust prompt part of browser approval. The remaining no-Keychain
-choices have different user experiences: a native approval on each new browser
-visit can avoid Terminal and keep an active session uninterrupted, but does not
-provide silent bookmarked access after tab closure or restart; a browser
-extension with native messaging could keep that access by mediating editor
-operations over the same-user Unix socket, but requires one-time extension
-installation and permission setup in each browser. An extension must not pass
-a durable capability back to the plain-HTTP page. Neither choice has been
-approved or implemented yet; the temporary editor-access plan remains open.
+The owner rejected a Keychain password/trust-enrollment prompt and browser
+extensions. Native approval on each new visit would avoid storing a remembered
+capability, but would not provide the requested silent re-entry and would not
+by itself remove a hostile service worker. The temporary editor-access plan
+remains open.
 
 Release verification still needs an explicitly authorized connected runtime
 session for Safari and Chromium, normal and alternate ports, the live port
