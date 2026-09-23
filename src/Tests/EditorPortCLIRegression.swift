@@ -125,6 +125,19 @@ private func runEditorPortCLIRegression() throws {
     )
     assertEqual(stoppedDaemon.calls, ["probe"], "stopped get does not send a daemon command")
 
+    let shortGetDaemon = MockEditorPortDaemon(probeResult: .stopped)
+    expectOutcome(
+        try makeHandler(preferences: MockEditorPortPreferences(), daemon: shortGetDaemon)
+            .execute(arguments: ["-ep"]),
+        .success(
+            "Preferred editor port: 49172 (default)\n" +
+            "Actual bound port: unavailable (daemon is not running)\n" +
+            "Editor address: unavailable"
+        ),
+        "-ep is an alias for --get-editor-port"
+    )
+    assertEqual(shortGetDaemon.calls, ["probe"], "short get does not send a daemon command")
+
     let savedPreferences = MockEditorPortPreferences(savedPort: 52010)
     let savedGetDaemon = MockEditorPortDaemon(probeResult: .stopped)
     expectOutcome(

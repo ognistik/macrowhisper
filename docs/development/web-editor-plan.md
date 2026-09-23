@@ -7,10 +7,10 @@ Status: approved implementation plan (commit `a440e9a`), prepared September 5, 2
 ## Current implementation status
 
 The connected editor is served by the running daemon and opened with
-`macrowhisper --editor` (or `-e`). `macrowhisper --editor-url` prints the fresh
-authenticated URL without opening a browser. Both commands contact the existing
-daemon through the same-user Unix socket; they do not start another daemon,
-install a service, or change the selected configuration path.
+`macrowhisper --editor` (or `-e`). `macrowhisper --get-editor-url` (or `-eu`)
+prints the fresh authenticated URL without opening a browser. Both commands
+contact the existing daemon through the same-user Unix socket; they do not
+start another daemon, install a service, or change the selected configuration path.
 
 The HTTP server binds to `127.0.0.1`, prefers the saved user-defaults port or
 `49172`, and falls back to an OS-selected loopback port. A single-use bootstrap token in the URL fragment is
@@ -109,7 +109,7 @@ Give people a comfortable way to configure Macrowhisper without learning JSON. T
 The brief establishes these decisions:
 
 - Serve a local editor from the existing daemon. Use a predictable loopback port with an available-port fallback and Unix-socket discovery. No editor-port setting in the configuration for the first milestone.
-- Add `--editor` and `-e` to open it, and `--editor-url` to print an authenticated opening URL without opening the browser.
+- Add `--editor` and `-e` to open it, and `--get-editor-url` and `-eu` to print an authenticated opening URL without opening the browser.
 - Save discrete choices immediately. Save text inputs and textareas when the user leaves the editing control, including numeric text inputs. No timer-based text autosave and no global Save button.
 - Show Defaults first as a direct main-panel destination. Organize Inserts, URLs, Shortcuts, Shell, and AppleScript as contextual rail collections whose concrete actions open in the main panel. Keep one search field in the rail: search every group at the root, then only the open group while browsing it.
 - Show inheritance explicitly and provide action pickers, plain-language condition controls, and placeholder insertion. Do not expose condition syntax in the normal path; preserve unusual expressions exactly and offer an exceptional recovery action when richer controls cannot represent them faithfully.
@@ -228,7 +228,7 @@ The implementation binds explicitly to `127.0.0.1`, tries documented port
 macOS user sessions can coexist. Editor failure does not take down transcription
 automation; it is reported through logs and the editor CLI commands.
 
-`--editor` / `-e` requests a fresh opening URL, opens it with the normal macOS browser mechanism, and prints the clean address. `--editor-url` prints only the fresh authenticated opening URL to stdout, with errors on stderr and a nonzero failure status. If opening the browser fails, explain that `--editor-url` can supply a fresh link. Do not start a second daemon or change service installation automatically when these commands fail.
+`--editor` / `-e` requests a fresh opening URL, opens it with the normal macOS browser mechanism, and prints the clean address. `--get-editor-url` / `-eu` prints only the fresh authenticated opening URL to stdout, with errors on stderr and a nonzero failure status. If opening the browser fails, explain that `--get-editor-url` can supply a fresh link. Do not start a second daemon or change service installation automatically when these commands fail.
 
 ### Authentication and HTTP boundaries
 
@@ -242,7 +242,7 @@ server-side idle expiry extended on authenticated requests and invalidation on
 daemon restart or listener port change. The browser's initial expiry metadata
 is not used to reject a still-active tab session after reload. A clean-URL reload in
 the same tab normally remains connected; a new tab or bookmark requires `-e`
-or `--editor-url` again. Cookies are intentionally not used for this local
+or `--get-editor-url` again. Cookies are intentionally not used for this local
 credential flow. The security rationale remains documented in [RFC 6265,
 weak confidentiality](https://www.rfc-editor.org/rfc/rfc6265#section-8.5) and
 [cookie attributes and localhost behavior](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie).

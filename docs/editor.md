@@ -86,13 +86,14 @@ that was opened, for example `http://127.0.0.1:49172/`. If the browser cannot
 be opened, copy a fresh link instead:
 
 ```bash
-macrowhisper --editor-url
+macrowhisper --get-editor-url
 ```
 
-`--editor-url` prints only the credential-bearing URL to standard output; it
-does not open a browser. Errors go to standard error and return a nonzero
-status. A URL from either command is short-lived and single-use for the initial
-browser exchange, so do not paste it into tickets, shell history, or messages.
+`--get-editor-url` (or its short alias `-eu`) prints only the credential-bearing
+URL to standard output; it does not open a browser. Errors go to standard error
+and return a nonzero status. A URL from either command is short-lived and
+single-use for the initial browser exchange, so do not paste it into tickets,
+shell history, or messages.
 If the command reports that no daemon can provide a URL, start the service and
 try again. A failed editor listener does not stop the transcription daemon.
 
@@ -106,15 +107,16 @@ interfaces. The port preference is stored in macOS user defaults, outside
 
 ```bash
 macrowhisper --set-editor-port 52000 # choose a port from 1024 through 65535
-macrowhisper --get-editor-port       # preference, actual bound port, address
+macrowhisper --get-editor-port       # preference, actual bound port, address (-ep)
 macrowhisper --reset-editor-port     # return to built-in preference 49172
 ```
 
 Set and reset move a running daemon's editor listener immediately without
 restarting transcription automation. If the daemon is stopped, the preference
 applies on its next start. The commands report the actual address separately
-from the preference; use `-e` or `--editor-url` to reach the actual fallback
-address if the preferred port is occupied. A failed rebind leaves the old
+from the preference; use `-e` or `--get-editor-url` to reach the actual fallback
+address if the preferred port is occupied. `-ep` is an alias for
+`--get-editor-port`. A failed rebind leaves the old
 listener and saved preference in place. An old tab may disconnect after a port
 change. Keep it open until you copy or reapply any unsaved drafts at the new
 address; closing it can discard tab-only drafts. A bookmark must be updated
@@ -135,7 +137,7 @@ polls and extends that idle deadline. Sessions are invalidated when the editor
 listener changes port or the daemon restarts. Reloading the clean URL in the
 same tab normally keeps the session;
 opening a new tab, using a bookmark, or letting the session expire requires a
-fresh `macrowhisper --editor` or `macrowhisper --editor-url` link.
+fresh `macrowhisper --editor` or `macrowhisper --get-editor-url` link.
 
 A clean bookmarked address does not grant access by itself. Remembered browser
 approval remains unavailable because another local process can occupy the same

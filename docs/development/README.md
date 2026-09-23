@@ -46,7 +46,7 @@ with `swiftc` as listed below.
 ### Local configuration editor
 
 The editor has two deliberately separate modes. A browser opened by
-`macrowhisper --editor` or `--editor-url` connects to the daemon and writes the
+`macrowhisper --editor` or `--get-editor-url` connects to the daemon and writes the
 canonical JSON file through authenticated, revision-checked transactions. The
 connected scope is Defaults and Inserts. URL, Shortcut, Shell, and AppleScript
 names come from the live snapshot, but their type-specific panels remain
@@ -57,7 +57,7 @@ synthetic preview.
 The preferred listener port is a user-defaults setting, not a configuration
 field. `--set-editor-port` and `--reset-editor-port` use same-user socket
 commands to rebind a running listener after accepted HTTP requests drain;
-`--get-editor-port` reports both preference and actual address. Do not run
+`--get-editor-port` (`-ep`) reports both preference and actual address. Do not run
 those commands against the user's active service during isolated verification.
 The `editor-port-cli`, `editor-server`, and `userdefaults-editor-pins`
 standalone runners below cover CLI routing and output with mocks, listener
@@ -257,6 +257,7 @@ The compile inputs and runner names are:
 | `unix-socket-connection-probe` | `src/macrowhisper/Networking/UnixSocketConnectionProbe.swift` + `src/Tests/UnixSocketConnectionProbeRegression.swift` |
 | `userdefaults-editor-pins` | `src/macrowhisper/Utils/UserDefaultsManager.swift` + `src/Tests/UserDefaultsEditorPinsRegression.swift`; also covers editor-port preference and quick-command parsing |
 | `editor-port-cli` | `src/macrowhisper/Utils/UserDefaultsManager.swift` + `src/macrowhisper/Utils/EditorPortCLI.swift` + `src/Tests/EditorPortCLIRegression.swift`; uses in-memory preference and daemon mocks |
+| `editor-command-cli` | `src/macrowhisper/Utils/EditorCommandCLI.swift` + `src/Tests/EditorCommandCLIRegression.swift`; covers editor opening and authenticated URL flags |
 | `action-chain-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/ActionChainValidationRegression.swift` |
 | `input-condition-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/InputConditionValidationRegression.swift` |
 | `recording-reference-selection` | `src/macrowhisper/Utils/RecordingReferenceResolver.swift` + `src/Tests/RecordingReferenceSelectionRegression.swift` (the runner supplies its manager/watcher stubs) |
@@ -302,6 +303,12 @@ swiftc -parse-as-library \
   src/Tests/EditorPortCLIRegression.swift \
   -o .build/regressions/editor-port-cli
 .build/regressions/editor-port-cli
+
+swiftc -parse-as-library \
+  src/macrowhisper/Utils/EditorCommandCLI.swift \
+  src/Tests/EditorCommandCLIRegression.swift \
+  -o .build/regressions/editor-command-cli
+.build/regressions/editor-command-cli
 ```
 
 ### Testing Insert `inputCondition`

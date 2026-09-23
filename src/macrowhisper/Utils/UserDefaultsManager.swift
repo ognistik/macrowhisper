@@ -16,7 +16,7 @@ enum EditorPortCLICommand: Equatable {
         var errorDescription: String? {
             switch self {
             case .multipleCommands:
-                return "Use only one of --set-editor-port, --get-editor-port, or --reset-editor-port."
+                return "Use only one of --set-editor-port, --get-editor-port, -ep, or --reset-editor-port."
             case .missingPort:
                 return "--set-editor-port requires a decimal port from 1024 through 65535."
             case .unexpectedArguments:
@@ -31,7 +31,7 @@ enum EditorPortCLICommand: Equatable {
     /// The caller may pass --verbose, which is harmless for quick commands.
     static func parse(arguments: [String]) throws -> EditorPortCLICommand? {
         let filtered = arguments.filter { $0 != "--verbose" }
-        let commandFlags = ["--set-editor-port", "--get-editor-port", "--reset-editor-port"]
+        let commandFlags = ["--set-editor-port", "--get-editor-port", "-ep", "--reset-editor-port"]
         let selected = filtered.enumerated().filter { commandFlags.contains($0.element) }
         guard !selected.isEmpty else { return nil }
         guard selected.count == 1 else { throw ParseError.multipleCommands }
@@ -43,7 +43,7 @@ enum EditorPortCLICommand: Equatable {
             guard index + 2 == filtered.count else { throw ParseError.unexpectedArguments }
             guard let port = parsePort(filtered[index + 1]) else { throw ParseError.invalidPort }
             return .set(port)
-        case "--get-editor-port":
+        case "--get-editor-port", "-ep":
             guard filtered.count == 1 else { throw ParseError.unexpectedArguments }
             return .get
         case "--reset-editor-port":

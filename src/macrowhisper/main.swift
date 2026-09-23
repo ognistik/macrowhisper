@@ -812,33 +812,33 @@ do {
 // Editor opening commands are deliberately handled before lock acquisition or
 // daemon startup. They must talk to the existing same-user daemon rather than
 // creating a second process with a competing configuration/socket.
-let editorCommandFlags = ["--editor", "-e", "--editor-url"].filter { args.contains($0) }
-if !editorCommandFlags.isEmpty {
-    guard editorCommandFlags.count == 1 else {
-        editorCommandFailure("Use only one of --editor, -e, or --editor-url.")
-    }
-    let editorCommunication = SocketCommunication(socketPath: socketPath)
-    guard let bootstrapResponse = editorCommunication.sendCommand(.editorBootstrap),
-          let responseData = bootstrapResponse.data(using: .utf8),
-          let payload = try? JSONDecoder().decode(EditorBootstrapCLIResponse.self, from: responseData),
-          !payload.bootstrapURL.isEmpty,
-          URL(string: payload.bootstrapURL) != nil else {
-        editorCommandFailure("The running macrowhisper daemon could not provide an editor URL. Start the daemon and try again.")
-    }
-
-    if args.contains("--editor-url") {
-        // This is intentionally the only command that prints the credential
-        // URL. It is supplied for scripts; normal --editor output remains a
-        // clean address and opens the browser directly.
-        print(payload.bootstrapURL)
-    } else {
-        guard let editorURL = URL(string: payload.bootstrapURL),
-              NSWorkspace.shared.open(editorURL) else {
-            editorCommandFailure("Could not open the editor URL. Copy the URL from --editor-url into a browser.")
+do {
+    if let editorCommand = try EditorCommandCLI.parse(arguments: args) {
+        let editorCommunication = SocketCommunication(socketPath: socketPath)
+        guard let bootstrapResponse = editorCommunication.sendCommand(.editorBootstrap),
+              let responseData = bootstrapResponse.data(using: .utf8),
+              let payload = try? JSONDecoder().decode(EditorBootstrapCLIResponse.self, from: responseData),
+              !payload.bootstrapURL.isEmpty,
+              URL(string: payload.bootstrapURL) != nil else {
+            editorCommandFailure("The running macrowhisper daemon could not provide an editor URL. Start the daemon and try again.")
         }
-        print("Opened the Macrowhisper editor at \(payload.address)")
+
+        if editorCommand == .printURL {
+            // This is intentionally the only command that prints the credential
+            // URL. It is supplied for scripts; --editor output remains a clean
+            // address and opens the browser directly.
+            print(payload.bootstrapURL)
+        } else {
+            guard let editorURL = URL(string: payload.bootstrapURL),
+                  NSWorkspace.shared.open(editorURL) else {
+                editorCommandFailure("Could not open the editor URL. Copy the URL from --get-editor-url into a browser.")
+            }
+            print("Opened the Macrowhisper editor at \(payload.address)")
+        }
+        exit(0)
     }
-    exit(0)
+} catch {
+    editorCommandFailure(error.localizedDescription)
 }
 
 // Config management commands (work without daemon)
@@ -1695,8 +1695,7 @@ if args.count > 1 {
         "--install-service", "--start-service", "--stop-service", "--restart-service", 
         "--uninstall-service", "--service-status", "--test-update-dialog", "--test-version", 
         "--test-description", "--version-state", "--version-clear", "--debug-ax-tree",
-        "--editor", "-e", "--editor-url", "--set-editor-port", "--get-editor-port", "--reset-editor-port"
-    ]
+    ] + EditorCommandCLI.recognizedFlags + ["--set-editor-port", "--get-editor-port", "-ep", "--reset-editor-port"]
     let allValidCommands = validDaemonArgs + validQuickCommands + requireDaemonCommands
     
     // Check for unrecognized arguments (skip the program name at index 0)
@@ -1786,11 +1785,11 @@ func printHelp() {
       -v, --version                 Show version information
       --debug-ax-tree               Dump front app AX tree to logs for diagnostics
       -e, --editor                  Open the authenticated local configuration editor
-      --editor-url                  Print a fresh authenticated editor URL only
+      -eu, --get-editor-url         Print a fresh authenticated editor URL only
 
     EDITOR LISTENER (work without running instance; apply immediately when it is running):
       --set-editor-port <port>      Save and apply a preferred loopback port (1024–65535)
-      --get-editor-port             Show the preferred port and actual bound address
+      -ep, --get-editor-port        Show the preferred port and actual bound address
       --reset-editor-port           Return to the built-in preferred port (49172)
       
     CONFIG MANAGEMENT (work without running instance):

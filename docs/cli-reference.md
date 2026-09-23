@@ -16,7 +16,7 @@ macrowhisper --validate-config
 macrowhisper --service-status
 macrowhisper --get-config
 macrowhisper --editor
-macrowhisper --editor-url
+macrowhisper --get-editor-url
 macrowhisper --get-editor-port
 ```
 
@@ -88,15 +88,16 @@ macrowhisper --start-service
 macrowhisper --editor
 
 # Print only the fresh credential-bearing URL
-macrowhisper --editor-url
+macrowhisper --get-editor-url
 ```
 
-`-e` is an alias for `--editor`. `--editor` opens the URL with the default
-browser and prints the clean loopback address that was opened. If opening the
-browser fails, use `--editor-url` and paste that fresh URL into a browser.
-`--editor-url` writes only the URL to standard output; failures go to standard
-error and return a nonzero status. Both commands require a reachable daemon;
-they do not start one automatically.
+`-e` is an alias for `--editor`, and `-eu` is an alias for
+`--get-editor-url`. `--editor` opens the URL with the default browser and
+prints the clean loopback address that was opened. If opening the browser
+fails, use `--get-editor-url` and paste that fresh URL into a browser.
+`--get-editor-url` writes only the URL to standard output; failures go to
+standard error and return a nonzero status. Both commands require a reachable
+daemon; they do not start one automatically.
 
 The daemon binds the editor to `127.0.0.1`. It tries port `49172` and uses an
 OS-selected available loopback port when that port is occupied. The URL always
@@ -115,9 +116,11 @@ configuration:
 
 ```bash
 macrowhisper --set-editor-port 52000 # decimal port 1024...65535
-macrowhisper --get-editor-port       # saved/default preference and actual address
+macrowhisper --get-editor-port       # saved/default preference and actual address (-ep)
 macrowhisper --reset-editor-port     # prefer built-in port 49172 again
 ```
+
+`-ep` is an alias for `--get-editor-port`.
 
 Set and reset apply immediately to a running editor listener, without
 restarting the daemon's recording automation. With no daemon, they save the
@@ -125,7 +128,8 @@ preference for the next start. The commands report the preferred port and the
 actual bound address separately; an occupied preferred port yields a usable
 fallback address. If a rebind fails, the old listener and preference remain.
 An old tab may disconnect, so keep it open until any unsaved drafts are copied
-or reapplied after opening the current address with `-e` or `--editor-url`.
+or reapplied after opening the current address with `-e` or
+`--get-editor-url`.
 Update a bookmark when the actual address changes. A clean bookmark still
 needs a fresh editor link to authenticate a new tab; permanent browser approval
 has not passed the same-user security gate.
