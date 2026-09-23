@@ -221,7 +221,7 @@ including an `.autoPaste` action, can be deleted. When a deleted Insert is
 still referenced, the confirmation lists the affected settings and clears
 those fallback and chain links in the same transaction as the deletion.
 Affected chains stop at the referring action, the Default next action becomes
-**No next action**, and the Default fallback becomes **No fallback action**.
+**No next action**, and the Default fallback becomes **No fallback**.
 
 The action overview presents the configured behavior in an **Effective
 behavior** summary with five labeled segments: **Triggers**, **Payload**,

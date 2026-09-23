@@ -6,6 +6,7 @@ export interface ActionPickerOption {
   value: string
   label: string
   detail?: string
+  previewDetail?: string
   group: string
   keywords?: string
   disabled?: boolean
@@ -47,6 +48,7 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
   const [placement, setPlacement] = useState({ above: false, maxHeight: 440 })
 
   const selected = options.find((option) => option.value === value)
+  const selectedPreviewDetail = selected?.previewDetail ?? selected?.detail
   const filtered = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase()
     return options
@@ -183,7 +185,7 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
           }
         }}
       >
-        <span className="action-picker-value"><strong>{selected?.label ?? (value || 'Choose an action')}</strong>{selected?.detail && <small>{selected.detail}</small>}</span>
+        <span className="action-picker-value"><strong>{selected?.label ?? (value || 'Choose an action')}</strong>{selectedPreviewDetail && <small>{selectedPreviewDetail}</small>}</span>
         <ChevronDownIcon aria-hidden="true" />
       </button>
 

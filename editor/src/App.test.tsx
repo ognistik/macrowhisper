@@ -88,7 +88,7 @@ describe('configuration editor interactions', () => {
     const fallback = screen.getByRole('combobox', { name: 'Fallback action' })
     await user.click(fallback)
     const fallbackChoices = screen.getByRole('listbox', { name: 'Fallback action choices' })
-    expect(within(fallbackChoices).getByRole('option', { name: /No fallback action/ })).toBeInTheDocument()
+    expect(within(fallbackChoices).getByRole('option', { name: /No fallback/ })).toBeInTheDocument()
     expect(within(fallbackChoices).queryByRole('option', { name: /explicit/ })).not.toBeInTheDocument()
     expect(within(fallbackChoices).queryByRole('option', { name: 'Use built-in (autoPaste)' })).not.toBeInTheDocument()
 
@@ -119,7 +119,7 @@ describe('configuration editor interactions', () => {
     await user.click(fallback)
     const fallbackChoices = screen.getByRole('listbox', { name: 'Fallback action choices' })
     expect(within(fallbackChoices).getByRole('group', { name: 'Built-in value' })).toHaveTextContent('Auto-paste')
-    expect(within(fallbackChoices).getByRole('group', { name: 'Actions' })).toHaveTextContent('No fallback action')
+    expect(within(fallbackChoices).getByRole('group', { name: 'Actions' })).toHaveTextContent('No fallback')
     expect(updates.querySelector('optgroup[label="Built-in value"] + hr + optgroup[label="Explicit values"]')).toBeInTheDocument()
     expect(moveRecording.querySelector('optgroup[label="Built-in value"] + hr + optgroup[label="Explicit values"]')).toBeInTheDocument()
   })
@@ -482,6 +482,36 @@ describe('configuration editor interactions', () => {
     expect(next.closest('.select-control-wrapper')).toHaveTextContent('Built-in')
     expect(active).toHaveAccessibleDescription('Built-in')
     expect(next).toHaveAccessibleDescription('Built-in')
+  })
+
+  it('keeps fallback picker previews concise while preserving option descriptions', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    const fallback = screen.getByRole('combobox', { name: 'Fallback action' })
+
+    const expectPreview = (title: string, subtitle?: string) => {
+      const value = fallback.querySelector('.action-picker-value') as HTMLElement
+      expect(value.querySelector('strong')?.textContent).toBe(title)
+      if (subtitle) expect(value.querySelector('small')?.textContent).toBe(subtitle)
+      else expect(value.querySelector('small')).not.toBeInTheDocument()
+    }
+
+    expectPreview('autoPaste', 'Insert')
+    await user.click(fallback)
+    let choices = screen.getByRole('listbox', { name: 'Fallback action choices' })
+    expect(within(choices).getByRole('option', { name: /^autoPaste Insert · Auto-paste template$/ })).toBeInTheDocument()
+    expect(within(choices).getByRole('option', { name: /^skipOutside Insert · Do nothing template$/ })).toBeInTheDocument()
+    await user.click(within(choices).getByRole('option', { name: /skipOutside/ }))
+    await waitFor(() => expect(store.getSnapshot().defaults.activeAction).toBe('skipOutside'))
+    expectPreview('skipOutside', 'Insert')
+
+    await user.click(fallback)
+    choices = screen.getByRole('listbox', { name: 'Fallback action choices' })
+    const noFallback = within(choices).getByRole('option', { name: /^No fallback Do nothing when no trigger matches$/ })
+    expect(noFallback).toBeInTheDocument()
+    await user.click(noFallback)
+    await waitFor(() => expect(store.getSnapshot().defaults.activeAction).toBe(''))
+    expectPreview('No fallback')
   })
 
   it('filters action choices and selects the active result from the keyboard', async () => {

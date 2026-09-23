@@ -837,6 +837,7 @@ function actionOptions(snapshot: ConfigSnapshot, currentPath?: string[]): Select
       value: item.name,
       label: item.name,
       detail: [groupLabel, templateDetail].filter(Boolean).join(' · '),
+      previewDetail: templateDetail ? groupLabel : undefined,
       group: 'Actions',
       keywords: `${item.name} ${groupLabel} ${templateDetail}`,
     })
@@ -2402,7 +2403,7 @@ function DefaultField({ field, snapshot, valueFor, drafts, textHandlers, setDraf
   if (field === 'activeAction' || field === 'nextAction') {
     const options = actionOptions(snapshot)
     const rootReferenceValue = value === null || value === undefined || value === '' ? EMPTY_CHOICE : displayValue(value)
-    const emptyChoiceLabel = field === 'activeAction' ? 'No fallback action' : 'No next action'
+    const emptyChoiceLabel = field === 'activeAction' ? 'No fallback' : 'No next action'
     const actionChoices = options
     const builtInChoiceValue = field === 'activeAction' ? displayValue(schemaDefault('activeAction')) : EMPTY_CHOICE
     const builtInChoices = actionChoices.filter((option) => option.value === builtInChoiceValue)
@@ -2415,7 +2416,7 @@ function DefaultField({ field, snapshot, valueFor, drafts, textHandlers, setDraf
       ...(field === 'nextAction'
         ? [{ value: EMPTY_CHOICE, label: emptyChoiceLabel, detail: 'Built-in', group: 'Built-in value', keywords: 'none stop chain' }]
         : builtInChoices.map((option) => ({ ...option, group: 'Built-in value' }))),
-      ...(field === 'activeAction' ? [{ value: EMPTY_CHOICE, label: emptyChoiceLabel, detail: 'Do nothing when no trigger matches', group: 'Actions', keywords: 'none' }] : []),
+      ...(field === 'activeAction' ? [{ value: EMPTY_CHOICE, label: emptyChoiceLabel, detail: 'Do nothing when no trigger matches', previewDetail: '', group: 'Actions', keywords: 'none' }] : []),
       ...configuredChoices.map((option) => ({ ...option, group: 'Actions' })),
     ]
     return <SettingRow label={meta.label} description={meta.description} state={<FieldState entry={entry} {...saveProps} />} controlId={field}><div className="select-control-wrapper select-metadata-stack"><ActionPicker id={field} label={meta.label} describedBy={descriptionIds} value={rootReferenceValue} options={pickerOptions} onChange={(selectedValue) => {
