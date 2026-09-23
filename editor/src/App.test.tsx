@@ -517,6 +517,7 @@ describe('configuration editor interactions', () => {
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
     expect(screen.getByText('Uses Defaults · Stops')).toBeInTheDocument()
+    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Chain: stops (from Defaults)')
     await user.click(screen.getByText('Chaining', { selector: 'strong' }))
 
     const nextAction = screen.getByRole('combobox', { name: 'Next action' })
@@ -528,6 +529,7 @@ describe('configuration editor interactions', () => {
     await user.click(within(choices).getByRole('option', { name: /Stop chain/ }))
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.nextAction).toBe(''))
     expect(screen.getByText('Stops after this action', { selector: 'strong' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Chain: stops after this action')
 
     await user.click(nextAction)
     choices = screen.getByRole('listbox', { name: 'Next action choices' })
@@ -549,6 +551,7 @@ describe('configuration editor interactions', () => {
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
     expect(screen.getByText('Uses Defaults · quickReply when first')).toBeInTheDocument()
+    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Chain: quickReply when first (from Defaults); stops when chained')
     await user.click(screen.getByText('Chaining', { selector: 'strong' }))
 
     const nextAction = screen.getByRole('combobox', { name: 'Next action' })
@@ -976,14 +979,17 @@ describe('configuration editor interactions', () => {
     await user.selectOptions(within(conditions).getByRole('combobox', { name: 'Condition for action' }), 'inside')
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.inputCondition).toBe('action'))
     expect(within(conditions).getByText('Runs only in text fields; other settings still apply.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Conditions: Payload only in text fields')
 
     await user.selectOptions(within(conditions).getByRole('combobox', { name: 'Condition for action' }), 'outside')
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.inputCondition).toBe('!action'))
     expect(within(conditions).getByText('Runs only outside text fields; other settings still apply.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Conditions: Payload only outside text fields')
 
     await user.click(within(conditions).getByRole('button', { name: 'Remove Payload condition' }))
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.inputCondition).toBe(''))
     expect(within(conditions).queryByRole('combobox', { name: 'Condition for action' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Conditions: none')
   })
 
   it('offers conditions only for Payload and explicitly configured eligible settings', async () => {
@@ -1263,16 +1269,24 @@ describe('configuration editor interactions', () => {
     await user.click(within(actionList).getByRole('option', { name: /quickReply/ }))
 
     const summary = screen.getByLabelText('Effective behavior')
-    expect(summary).toHaveTextContent('Triggered by 2 voice phrases, 3 front apps and 1 browser URL (all types must match)')
-    expect(summary).toHaveTextContent('Inserts custom text')
-    expect(summary).toHaveTextContent('2 conditions')
-    expect(summary).toHaveTextContent('Stops after this action')
+    expect(summary).toHaveTextContent('Triggers: 2 voice phrases, 3 front apps and 1 browser URL (all types must match)')
+    expect(summary).toHaveTextContent('Payload: custom text')
+    expect(summary).toHaveTextContent('Insertion settings: 13 overrides')
+    expect(summary).toHaveTextContent('Conditions: 2 rules')
+    expect(summary).toHaveTextContent('Chain: stops after this action')
 
     await user.click(within(actionList).getByRole('option', { name: /Do nothing/ }))
     const builtInSummary = screen.getByLabelText('Effective behavior')
-    expect(builtInSummary).toHaveTextContent('Triggered by 2 voice phrases')
-    expect(builtInSummary).toHaveTextContent('Performs no payload')
-    expect(builtInSummary).toHaveTextContent('Uses built-in input behavior')
+    expect(builtInSummary).toHaveTextContent('Triggers: 2 voice phrases')
+    expect(builtInSummary).toHaveTextContent('Payload: none')
+    expect(builtInSummary).toHaveTextContent('Insertion settings: built-in behavior')
+    expect(builtInSummary).toHaveTextContent('Conditions: built-in input behavior')
+    expect(screen.queryByRole('link', { name: 'Syntax guide' })).not.toBeInTheDocument()
+
+    await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
+    expect(screen.getByText('Insertion settings: Defaults', { selector: '.source-pill' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Effective behavior')).toHaveTextContent('Insertion settings: Defaults · Conditions: none · Chain: stops (from Defaults)')
+    expect(screen.getByRole('link', { name: 'Syntax guide' })).toBeInTheDocument()
   })
 
   it('edits voice phrase placement without exposing runtime marker syntax', async () => {
@@ -1566,7 +1580,9 @@ describe('configuration editor interactions', () => {
     expect(screen.getByRole('combobox', { name: 'Placeholder transform' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Title case · French' })).toBeInTheDocument()
     expect(screen.queryByText('Raw syntax', { selector: 'summary' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Placeholder syntax reference' })).toBeInTheDocument()
+    const syntaxGuide = screen.getByRole('link', { name: 'Syntax guide' })
+    expect(syntaxGuide).toHaveAttribute('href', 'https://github.com/ognistik/macrowhisper/blob/main/docs/placeholders-and-context.md')
+    expect(syntaxGuide.closest('.payload-toolbar')).toBeInTheDocument()
     await user.click(occurrence)
     expect(screen.queryByRole('region', { name: 'Edit placeholder' })).not.toBeInTheDocument()
     expect(screen.getByRole('listbox', { name: 'Placeholder occurrences' })).toBeInTheDocument()

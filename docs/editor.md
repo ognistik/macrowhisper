@@ -223,26 +223,29 @@ those fallback and chain links in the same transaction as the deletion.
 Affected chains stop at the referring action, the Default next action becomes
 **No next action**, and the Default fallback becomes **No fallback action**.
 
-Collapsed action sections summarize the behavior that is actually configured.
-Placeholder review, Action overrides, Conditions, Triggers, and Chaining form
-one coordinated disclosure set: opening one closes the previously open section,
-and choosing another action resets the set. Opening a settings section shows
-configured entries first and offers an explicit Add control for another
-exception. Conditions offer **Payload** plus eligible settings that this action
-explicitly configures; inherited-only settings do not appear in that menu. A
-newly added override or condition asks for an explicit value before it changes
-the configuration. Its choices identify the value that currently comes from
-**Defaults**, but choosing that value still saves an explicit override. When an
-inherited icon or recording destination is custom, choosing **Custom** starts
-from that inherited value so it can be pinned unchanged or edited. Numeric
-overrides similarly open an editable **Custom** field prefilled from Defaults,
-whether the user chooses the displayed current value or **Custom** directly.
-Chaining uses the same compact state-and-control row. An inherited link shows
-**Uses Defaults** and the action used when this Insert starts the chain; later
-steps do not inherit it. An explicitly selected action that currently matches
-Defaults is marked **(current Default)** but remains explicit if Defaults
-changes. **Stop chain** stores an intentional empty value. Choices that would
-create a loop stay visible but unavailable.
+The action overview presents the configured behavior in an **Effective
+behavior** summary with five labeled segments: **Triggers**, **Payload**,
+**Insertion settings**, **Conditions**, and **Chain**. When insertion settings
+are inherited from Defaults, the title's source pill reads **Insertion settings:
+Defaults**. Placeholder review, Action overrides, Conditions, Triggers, and
+Chaining form one coordinated disclosure set: opening one closes the
+previously open section, and choosing another action resets the set. Opening a
+settings section shows configured entries first and offers an explicit Add
+control for another exception. Conditions offer **Payload** plus eligible
+settings that this action explicitly configures; inherited-only settings do not
+appear in that menu. A newly added override or condition asks for an explicit
+value before it changes the configuration. Its choices identify the value that
+currently comes from **Defaults**, but choosing that value still saves an
+explicit override. When an inherited icon or recording destination is custom,
+choosing **Custom** starts from that inherited value so it can be pinned
+unchanged or edited. Numeric overrides similarly open an editable **Custom**
+field prefilled from Defaults, whether the user chooses the displayed current
+value or **Custom** directly. Chaining uses the same compact state-and-control
+row. An inherited link shows **Uses Defaults** and the action used when this
+Insert starts the chain; later steps do not inherit it. An explicitly selected
+action that currently matches Defaults is marked **(current Default)** but
+remains explicit if Defaults changes. **Stop chain** stores an intentional
+empty value. Choices that would create a loop stay visible but unavailable.
 The Add override menu and established override rows use the same alphabetical
 label order. Newly added rows keep their insertion order while Action overrides
 stays open, including when a later row receives its value before an earlier
@@ -282,8 +285,10 @@ genuinely cannot be represented safely, the editor keeps it unchanged
 and shows a compact recovery panel with removal and documentation actions rather
 than exposing a raw-syntax editor.
 
-The placeholder menu presents categorized result, captured-context, workflow,
-recording-folder, and Date sources as compact full-width rows. Each row keeps
+The custom text toolbar includes a quiet **Syntax guide** link to the
+[placeholder reference](placeholders-and-context.md). The placeholder menu
+presents categorized result, captured-context, workflow, recording-folder, and
+Date sources as compact full-width rows. Each row keeps
 the value name and its purpose together in a clear hierarchy without repeating
 raw placeholder syntax; common Date formats remain direct choices. The menu
 opens without preselecting a value. Pointer movement stays visually neutral;

@@ -17,6 +17,7 @@ import {
   InfoCircledIcon,
   LightningBoltIcon,
   MagnifyingGlassIcon,
+  OpenInNewWindowIcon,
   Pencil1Icon,
   PlusIcon,
   ResetIcon,
@@ -2969,19 +2970,29 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
   const joinSummaryParts = (parts: string[]) => parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
   const effectiveTriggerLogic = displayValue(valueFor(actionPath('triggerLogic'))) === 'and' ? 'and' : 'or'
   const triggerSummary = triggerParts.length === 0
-    ? 'No triggers; available as a fallback or chain step'
-    : `Triggered by ${joinSummaryParts(triggerParts)}${triggerParts.length > 1 ? ` (${effectiveTriggerLogic === 'and' ? 'all types must match' : 'any type can match'})` : ''}`
-  const payloadSummary = payloadMode === 'autoPaste' ? 'Uses built-in Auto-paste' : payloadMode === 'none' ? 'Performs no payload' : 'Inserts custom text'
+    ? 'none; available as a fallback or chain step'
+    : `${joinSummaryParts(triggerParts)}${triggerParts.length > 1 ? ` (${effectiveTriggerLogic === 'and' ? 'all types must match' : 'any type can match'})` : ''}`
+  const payloadSummary = payloadMode === 'autoPaste' ? 'built-in Auto-paste' : payloadMode === 'none' ? 'none' : 'custom text'
   const insertionSummary = payloadMode === 'text'
-    ? (overrideCount === 0 ? 'Uses Defaults' : `${overrideCount} action override${overrideCount === 1 ? '' : 's'}`)
-    : 'Uses built-in insertion behavior'
+    ? (overrideCount === 0 ? 'Defaults' : `${overrideCount} override${overrideCount === 1 ? '' : 's'}`)
+    : 'built-in behavior'
+  const conditionEntries = Object.entries(conditionValues)
   const conditionsSummary = payloadMode === 'text'
     ? conditionHasIssue
-      ? 'Conditions need review'
-      : conditionRaw
-        ? `${Object.keys(conditionValues).length} condition${Object.keys(conditionValues).length === 1 ? '' : 's'}`
-        : 'No conditions'
-    : 'Uses built-in input behavior'
+      ? 'need review'
+      : conditionEntries.length === 1
+        ? (() => {
+          const [field, location] = conditionEntries[0]
+          if (!conditionTargetIsConfigured(field)) return '1 rule (currently has no effect)'
+          const where = location === 'inside' ? 'in text fields' : 'outside text fields'
+          return field === 'action'
+            ? `Payload only ${where}`
+            : `${conditionLabel(field)} only ${where}; Defaults elsewhere`
+        })()
+        : conditionEntries.length > 1
+          ? `${conditionEntries.length} rules`
+        : 'none'
+    : 'built-in input behavior'
   const nextActionValue = valueFor(actionPath('nextAction'))
   const inheritsNextAction = nextActionValue === null || nextActionValue === undefined
   const inheritedNextAction = displayValue(effectiveDefault(snapshot, 'nextAction')).trim()
@@ -3027,7 +3038,16 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
       }
     }),
   ]
-  const effectiveBehavior = `${triggerSummary} · ${payloadSummary} · ${insertionSummary} · ${conditionsSummary} · ${nextSummary}`
+  const chainEffectiveSummary = nextActionUnavailable
+    ? 'needs repair; action unavailable'
+    : inheritsNextAction
+      ? inheritedNextAction
+        ? `${nextActionLabel} when first (from Defaults); stops when chained`
+        : 'stops (from Defaults)'
+      : explicitNextAction
+        ? `continues to ${nextActionLabel}`
+        : 'stops after this action'
+  const effectiveBehavior = `Triggers: ${triggerSummary} · Payload: ${payloadSummary} · Insertion settings: ${insertionSummary} · Conditions: ${conditionsSummary} · Chain: ${chainEffectiveSummary}`
   const insertionDisclosureMeta = payloadMode === 'text'
     ? (overrideCount === 0 ? 'Uses Defaults' : `${overrideCount} override${overrideCount === 1 ? '' : 's'}`)
     : `Built-in active${overrideCount > 0 ? ` · ${overrideCount} stored override${overrideCount === 1 ? '' : 's'}` : ''}`
@@ -3061,9 +3081,8 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
         {source === 'invalid' && <div className="field-alert" role="alert"><ExclamationTriangleIcon aria-hidden="true" /><div><strong>This action has invalid configuration.</strong><span>Fix the highlighted fields before saving another change. Existing text is preserved so you can repair it deliberately.</span></div></div>}
 
         <section className="editor-section payload-section insert-card">
-          <div className="insert-card-heading payload-heading">
+          <div className="insert-card-heading">
             <div><h2>Payload</h2><p>Choose a built-in mode or write Custom text. Placeholder helpers only appear for Custom text.</p></div>
-            <a className="section-heading-link" href="https://github.com/ognistik/macrowhisper/blob/main/docs/placeholders-and-context.md" target="_blank" rel="noreferrer">Placeholder syntax reference <UpdateIcon aria-hidden="true" /></a>
           </div>
           <div className="payload-mode-row">
             <div><label htmlFor="payload-mode">What should this Insert do?</label><p>The mode controls the payload Macrowhisper sends to the focused app.</p></div>
@@ -3076,7 +3095,10 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
           {payloadMode === 'text' ? <div className="payload-boundary" ref={boundaryRef} onBlur={onPayloadBlur}>
             <div className="payload-toolbar">
               <span>Custom text</span>
-              <div className="placeholder-menu"><button type="button" className="toolbar-button" aria-haspopup="menu" aria-expanded={placeholderOpen} aria-controls="insert-placeholder-menu" onMouseDown={(event) => event.preventDefault()} onClick={() => { rememberSelection(); setPlaceholderOpen((open) => !open) }}><PlusIcon aria-hidden="true" /> Insert placeholder <ChevronDownIcon aria-hidden="true" /></button>{placeholderOpen && <PlaceholderMenu onInsert={insertExpression} onKeyDown={onPlaceholderKey} />}</div>
+              <div className="payload-toolbar-actions">
+                <a className="syntax-guide-link" href="https://github.com/ognistik/macrowhisper/blob/main/docs/placeholders-and-context.md" target="_blank" rel="noreferrer">Syntax guide <OpenInNewWindowIcon aria-hidden="true" /></a>
+                <div className="placeholder-menu"><button type="button" className="toolbar-button" aria-haspopup="menu" aria-expanded={placeholderOpen} aria-controls="insert-placeholder-menu" onMouseDown={(event) => event.preventDefault()} onClick={() => { rememberSelection(); setPlaceholderOpen((open) => !open) }}><PlusIcon aria-hidden="true" /> Insert placeholder <ChevronDownIcon aria-hidden="true" /></button>{placeholderOpen && <PlaceholderMenu onInsert={insertExpression} onKeyDown={onPlaceholderKey} />}</div>
+              </div>
             </div>
             <textarea ref={textareaRef} value={payload} aria-label="Insert payload" aria-describedby={payloadEntry?.error ? fieldErrorId(payloadPath) : undefined} rows={8} onChange={(event) => { setDraftValue(payloadPath, event.target.value); setSelectedPlaceholderIndex(null); setInspectedPlaceholder(null) }} onSelect={rememberSelection} onKeyUp={rememberSelection} onFocus={rememberSelection} onCompositionStart={() => { composingRef.current = true }} onCompositionEnd={(event) => {
           composingRef.current = false
@@ -3696,7 +3718,7 @@ function TriggerAddControl({ fields, onAdd, compact = false }: { fields: Trigger
 }
 
 function SourcePill({ source }: { source: 'custom' | 'inherited' | 'template' | 'invalid' }) {
-  const label = source === 'custom' ? 'Custom override' : source === 'inherited' ? 'Inherits Defaults' : source === 'template' ? 'Built-in template' : 'Needs repair'
+  const label = source === 'custom' ? 'Custom override' : source === 'inherited' ? 'Insertion settings: Defaults' : source === 'template' ? 'Built-in template' : 'Needs repair'
   return <span className={`source-pill source-${source}`}>{source === 'invalid' ? <ExclamationTriangleIcon aria-hidden="true" /> : source === 'template' ? <RocketIcon aria-hidden="true" /> : source === 'inherited' ? <ResetIcon aria-hidden="true" /> : <CheckIcon aria-hidden="true" />}{label}</span>
 }
 

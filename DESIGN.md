@@ -260,7 +260,7 @@ Buttons are direct and compact, with monochrome fills or strokes that keep atten
 
 ### Chips
 
-- **Source pills:** small neutral badges (`4px` radius, `2px 6px` padding) identify Custom override, Inherits Defaults, or Built-in template. Invalid/repair state alone uses the danger colors.
+- **Source pills:** small neutral badges (`4px` radius, `2px 6px` padding) identify Custom override, Insertion settings: Defaults, or Built-in template. Invalid/repair state alone uses the danger colors.
 - **Count chips:** quiet metadata uses the same neutral surfaces and muted text, never a decorative accent. Raw configuration revision metadata belongs only in copyable troubleshooting diagnostics, never primary chrome.
 
 ### Cards / Containers
@@ -268,8 +268,8 @@ Buttons are direct and compact, with monochrome fills or strokes that keep atten
 - **Editor status control:** a compact bottom-rail row stays quiet while connected and changes text plus semantic tone for saving, failure, fallback, or disconnection. Its transient popover shows only the configuration filename, bounded Copy/Reveal actions, and Appearance in the healthy state. The full path remains available by tooltip and copy action. Degraded states add an explanation and Copy diagnostics; raw schema and revision metadata never compete with routine controls.
 - **Create panel / modal:** raised or muted surface with a one-pixel edge and `8px`/`10px` radius; modals add the shared overlay shadow and keep actions aligned at the end.
 - **Action list item:** flat at rest, muted on hover, selected gray with a one-pixel border; a small bordered icon box anchors the row without competing with its name.
-- **Action overview:** one bordered surface consolidates the action title, source, duplicate/delete controls, editable name, and a compact effective-behavior summary. It replaces a detached action toolbar plus a separate Identity section.
-- **Payload boundary:** clean surface with an eight-pixel radius, a toolbar/footer divider, and the focus ring when editing.
+- **Action overview:** one bordered surface consolidates the action title, source, duplicate/delete controls, editable name, and a compact **Effective behavior** summary split into labeled **Triggers**, **Payload**, **Insertion settings**, **Conditions**, and **Chain** segments. When insertion settings are inherited from Defaults, the title's source pill reads **Insertion settings: Defaults**. It replaces a detached action toolbar plus a separate Identity section.
+- **Payload boundary:** clean surface with an eight-pixel radius, a toolbar/footer divider, and the focus ring when editing. The custom text toolbar includes a quiet **Syntax guide** link to the placeholder reference.
 
 ### Inputs / Fields
 
