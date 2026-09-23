@@ -1,5 +1,70 @@
 import Foundation
 
+/// Quick editor-port commands are parsed before daemon startup so a saved
+/// preference can be changed without launching a second instance.
+enum EditorPortCLICommand: Equatable {
+    case set(UInt16)
+    case get
+    case reset
+
+    enum ParseError: LocalizedError {
+        case multipleCommands
+        case missingPort
+        case unexpectedArguments
+        case invalidPort
+
+        var errorDescription: String? {
+            switch self {
+            case .multipleCommands:
+                return "Use only one of --set-editor-port, --get-editor-port, or --reset-editor-port."
+            case .missingPort:
+                return "--set-editor-port requires a decimal port from 1024 through 65535."
+            case .unexpectedArguments:
+                return "Editor port commands do not accept extra arguments."
+            case .invalidPort:
+                return "Editor port must be a decimal integer from 1024 through 65535."
+            }
+        }
+    }
+
+    /// Returns nil when the argument list contains no editor-port command.
+    /// The caller may pass --verbose, which is harmless for quick commands.
+    static func parse(arguments: [String]) throws -> EditorPortCLICommand? {
+        let filtered = arguments.filter { $0 != "--verbose" }
+        let commandFlags = ["--set-editor-port", "--get-editor-port", "--reset-editor-port"]
+        let selected = filtered.enumerated().filter { commandFlags.contains($0.element) }
+        guard !selected.isEmpty else { return nil }
+        guard selected.count == 1 else { throw ParseError.multipleCommands }
+
+        let (index, flag) = selected[0]
+        switch flag {
+        case "--set-editor-port":
+            guard index + 1 < filtered.count else { throw ParseError.missingPort }
+            guard index + 2 == filtered.count else { throw ParseError.unexpectedArguments }
+            guard let port = parsePort(filtered[index + 1]) else { throw ParseError.invalidPort }
+            return .set(port)
+        case "--get-editor-port":
+            guard filtered.count == 1 else { throw ParseError.unexpectedArguments }
+            return .get
+        case "--reset-editor-port":
+            guard filtered.count == 1 else { throw ParseError.unexpectedArguments }
+            return .reset
+        default:
+            return nil
+        }
+    }
+
+    static func parsePort(_ value: String) -> UInt16? {
+        guard !value.isEmpty,
+              value.unicodeScalars.allSatisfy({ $0.isASCII && CharacterSet.decimalDigits.contains($0) }),
+              let parsed = UInt32(value),
+              (1024...65535).contains(parsed) else {
+            return nil
+        }
+        return UInt16(parsed)
+    }
+}
+
 /// The action collections exposed by the editor.  This is deliberately kept
 /// separate from the configuration model: editor pins are UI preferences and
 /// must not become part of macrowhisper.json.
@@ -31,6 +96,7 @@ class UserDefaultsManager {
     
     // MARK: - Constants
     private static let suiteName = "com.macrowhisper.preferences"
+    static let defaultEditorPort: UInt16 = 49172
     
     // MARK: - UserDefaults Suite
     private let userDefaults: UserDefaults
@@ -50,6 +116,7 @@ class UserDefaultsManager {
     /// Configuration-related keys
     struct ConfigKeys {
         static let configPath = "MacrowhisperConfigPath"
+        static let editorPort = "com.macrowhisper.editor.preferredPort"
         /// A property-list dictionary whose keys are canonical configuration
         /// paths and whose values encode an ordered pin list plus its last-use
         /// ordinal. Empty lists have no entry, and no individual pin keys are
@@ -102,6 +169,39 @@ class UserDefaultsManager {
     /// Remove the saved configuration path
     func removeConfigPath() {
         userDefaults.removeObject(forKey: ConfigKeys.configPath)
+        synchronize()
+    }
+
+    // MARK: - Editor Listener Preference
+
+    /// Return a valid saved port, or nil when no preference is stored.
+    /// Malformed or out-of-range values are ignored so they cannot prevent
+    /// the daemon from starting its editor listener.
+    func getSavedEditorPort() -> UInt16? {
+        guard let stored = userDefaults.object(forKey: ConfigKeys.editorPort) as? Int,
+              (1024...65535).contains(stored) else {
+            return nil
+        }
+        return UInt16(stored)
+    }
+
+    /// Return the saved listener preference or the built-in loopback port.
+    func getEditorPort() -> UInt16 {
+        getSavedEditorPort() ?? Self.defaultEditorPort
+    }
+
+    /// Persist a validated editor port without touching macrowhisper.json.
+    @discardableResult
+    func setEditorPort(_ port: UInt16) -> Bool {
+        guard (1024...65535).contains(Int(port)) else { return false }
+        userDefaults.set(Int(port), forKey: ConfigKeys.editorPort)
+        synchronize()
+        return true
+    }
+
+    /// Return to the built-in listener preference.
+    func resetEditorPort() {
+        userDefaults.removeObject(forKey: ConfigKeys.editorPort)
         synchronize()
     }
 

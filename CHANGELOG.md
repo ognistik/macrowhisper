@@ -2,7 +2,11 @@
 
 ## UNRELEASED
 
+### Added
+* **Preferred editor port:** `--set-editor-port`, `--get-editor-port`, and `--reset-editor-port` manage a user-defaults preference. A running daemon moves its editor listener immediately without restarting transcription automation, and reports the actual loopback address when it falls back from an occupied port.
+
 ### Improved
+* Active configuration-editor tabs extend their eight-hour idle session deadline, avoiding a routine cutoff while the tab stays connected. An old tab retains unsaved drafts if a port change disconnects it.
 * **Literal voice suffix triggers:** prefix a voice phrase with `*` (or `!*` for an exception) to match and remove it at the end of the original transcription without writing raw regex. Suffix cleanup removes connector punctuation while preserving existing sentence endings or carrying over the command's final punctuation, and the configuration editor now exposes Beginning and End placement directly.
 * XML placeholders now support the same transforms and ordered regex replacements as other text placeholders, including `raw:` and `json:` forms. Extracted XML is removed consistently from both `llmResult` and `result` before `{{swResult}}` is resolved, and the editor can configure the new XML pipeline directly.
 * **Configuration version 3 makes Insert escaping predictable.** Macrowhisper Insert text uses `\n` for a line break and `\\n` for a literal backslash followed by `n`; their JSON spellings are `\\n` and `\\\\n`. Existing version 1 and 2 files migrate sequentially when automatic updates are enabled, with a pre-v3 backup before the file is rewritten.

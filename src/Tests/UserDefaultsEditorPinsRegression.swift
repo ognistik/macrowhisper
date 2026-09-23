@@ -8,6 +8,11 @@ private func assertTrue(_ condition: Bool, _ label: String) {
     print("PASS: \(label)")
 }
 
+private func fail(_ label: String) -> Never {
+    fputs("FAIL: \(label)\n", stderr)
+    exit(1)
+}
+
 private func makeDefaults() -> (UserDefaults, String) {
     let suiteName = "com.macrowhisper.editor-pins-regression.\(UUID().uuidString)"
     guard let defaults = UserDefaults(suiteName: suiteName) else {
@@ -23,6 +28,50 @@ private func savedPinPaths(in defaults: UserDefaults) -> Set<String> {
 }
 
 private func runUserDefaultsEditorPinsRegression() throws {
+    let (portDefaults, portSuite) = makeDefaults()
+    defer { portDefaults.removePersistentDomain(forName: portSuite) }
+    let portManager = UserDefaultsManager(userDefaults: portDefaults)
+    assertTrue(portManager.getEditorPort() == 49172, "editor port defaults to 49172")
+    assertTrue(portManager.getSavedEditorPort() == nil, "default editor port is not stored as a user preference")
+    assertTrue(try EditorPortCLICommand.parse(arguments: ["--set-editor-port", "52001"]) == .set(52001), "editor port set command parses a decimal port")
+    assertTrue(try EditorPortCLICommand.parse(arguments: ["--verbose", "--get-editor-port"]) == .get, "editor port get command accepts verbose logging")
+    assertTrue(try EditorPortCLICommand.parse(arguments: ["--reset-editor-port"]) == .reset, "editor port reset command parses")
+    assertTrue(EditorPortCLICommand.parsePort("1024") == 1024, "lowest selectable editor port is accepted")
+    assertTrue(EditorPortCLICommand.parsePort("65535") == 65535, "highest selectable editor port is accepted")
+    assertTrue(EditorPortCLICommand.parsePort("1023") == nil, "privileged editor port is rejected")
+    assertTrue(EditorPortCLICommand.parsePort("65536") == nil, "out-of-range editor port is rejected")
+    assertTrue(EditorPortCLICommand.parsePort("+49172") == nil, "editor port parser rejects non-decimal syntax")
+    assertTrue(EditorPortCLICommand.parsePort("٤٩١٧٢") == nil, "editor port parser rejects non-ASCII digits")
+    do {
+        _ = try EditorPortCLICommand.parse(arguments: ["--set-editor-port"])
+        fail("editor port set command requires a value")
+    } catch EditorPortCLICommand.ParseError.missingPort {
+        print("PASS: editor port set command reports a missing value")
+    }
+    do {
+        _ = try EditorPortCLICommand.parse(arguments: ["--set-editor-port", "51000", "--get-editor-port"])
+        fail("editor port parser rejects multiple commands")
+    } catch EditorPortCLICommand.ParseError.multipleCommands {
+        print("PASS: editor port parser rejects multiple commands")
+    }
+    do {
+        _ = try EditorPortCLICommand.parse(arguments: ["--get-editor-port", "extra"])
+        fail("editor port get command rejects extra arguments")
+    } catch EditorPortCLICommand.ParseError.unexpectedArguments {
+        print("PASS: editor port get command rejects extra arguments")
+    }
+    assertTrue(portManager.setEditorPort(52001), "valid editor port preference can be saved")
+    assertTrue(!portManager.setEditorPort(0), "port zero cannot be saved as a preference")
+    assertTrue(portManager.getSavedEditorPort() == 52001, "saved editor port preference is reported separately")
+    assertTrue(portManager.getEditorPort() == 52001, "saved editor port becomes the effective preference")
+    portDefaults.set("/tmp/editor-port-regression.json", forKey: UserDefaultsManager.ConfigKeys.configPath)
+    portManager.resetEditorPort()
+    assertTrue(portManager.getSavedEditorPort() == nil, "reset removes the saved editor port")
+    assertTrue(portManager.getEditorPort() == 49172, "reset restores the built-in editor port")
+    assertTrue(portDefaults.string(forKey: UserDefaultsManager.ConfigKeys.configPath) == "/tmp/editor-port-regression.json", "editor port preference does not alter the config path")
+    portDefaults.set(80, forKey: UserDefaultsManager.ConfigKeys.editorPort)
+    assertTrue(portManager.getSavedEditorPort() == nil, "out-of-range stored editor port is ignored")
+
     let (emptyDefaults, emptySuite) = makeDefaults()
     defer { emptyDefaults.removePersistentDomain(forName: emptySuite) }
     let emptyManager = UserDefaultsManager(userDefaults: emptyDefaults)

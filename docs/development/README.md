@@ -54,6 +54,15 @@ read-only; only the standalone Vite preview is fixture-backed. The [user editor 
 covers the workflow and [prototype guide](web-editor-prototype.md) covers the
 synthetic preview.
 
+The preferred listener port is a user-defaults setting, not a configuration
+field. `--set-editor-port` and `--reset-editor-port` use same-user socket
+commands to rebind a running listener after accepted HTTP requests drain;
+`--get-editor-port` reports both preference and actual address. Do not run
+those commands against the user's active service during isolated verification.
+The `editor-server` and `userdefaults-editor-pins` standalone runners below
+cover fallback, rollback, idle session extension, parsing, persistence, and
+reset without changing the active service.
+
 For frontend development, install the pinned Node dependencies and build the
 static output into `.build/editor`:
 
@@ -244,7 +253,8 @@ The compile inputs and runner names are:
 | `config-watcher-lifecycle` | `src/macrowhisper/Watcher/ConfigChangeWatcher.swift` + `src/Tests/ConfigChangeWatcherLifecycleRegression.swift` |
 | `configuration-transactions` | Add `-D CONFIGURATION_TRANSACTION_TESTING`; compile `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationTransactionTestStubs.swift` + `src/Tests/ConfigurationTransactionRegression.swift` |
 | `editor-server` | Add `-D CONFIGURATION_TRANSACTION_TESTING`; compile `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationTransactionTestStubs.swift` + `src/macrowhisper/Networking/EditorServer.swift` + `src/Tests/EditorServerRegression.swift` |
-| `userdefaults-editor-pins` | `src/macrowhisper/Utils/UserDefaultsManager.swift` + `src/Tests/UserDefaultsEditorPinsRegression.swift` |
+| `unix-socket-connection-probe` | `src/macrowhisper/Networking/UnixSocketConnectionProbe.swift` + `src/Tests/UnixSocketConnectionProbeRegression.swift` |
+| `userdefaults-editor-pins` | `src/macrowhisper/Utils/UserDefaultsManager.swift` + `src/Tests/UserDefaultsEditorPinsRegression.swift`; also covers editor-port preference and quick-command parsing |
 | `action-chain-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/ActionChainValidationRegression.swift` |
 | `input-condition-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/InputConditionValidationRegression.swift` |
 | `recording-reference-selection` | `src/macrowhisper/Utils/RecordingReferenceResolver.swift` + `src/Tests/RecordingReferenceSelectionRegression.swift` (the runner supplies its manager/watcher stubs) |

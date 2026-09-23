@@ -325,22 +325,6 @@ function parseExpiry(value: unknown): SessionExpiry {
   return null
 }
 
-function expiryMilliseconds(value: SessionExpiry): number | undefined {
-  if (value === null) return undefined
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) return undefined
-    // Unix timestamps are conventionally seconds; JavaScript dates use ms.
-    return value < 10_000_000_000 ? value * 1000 : value
-  }
-  const parsed = Date.parse(value)
-  return Number.isFinite(parsed) ? parsed : undefined
-}
-
-function isExpired(value: SessionExpiry): boolean {
-  const milliseconds = expiryMilliseconds(value)
-  return milliseconds !== undefined && milliseconds <= Date.now()
-}
-
 function parseStoredSession(value: string | null): StoredSession | undefined {
   if (!value) return undefined
   try {
@@ -357,13 +341,10 @@ function parseStoredSession(value: string | null): StoredSession | undefined {
 function readStoredSession(storage: Storage | null, key: string): StoredSession | undefined {
   if (!storage) return undefined
   try {
-    const session = parseStoredSession(storage.getItem(key))
-    if (!session) return undefined
-    if (isExpired(session.expiresAt ?? null)) {
-      try { storage.removeItem(key) } catch { /* private storage can be unavailable */ }
-      return undefined
-    }
-    return session
+    // The initial expiry is only a snapshot. Active requests extend the
+    // server-side idle deadline, so let the daemon decide whether this tab's
+    // bearer is still usable after a reload.
+    return parseStoredSession(storage.getItem(key))
   } catch {
     return undefined
   }

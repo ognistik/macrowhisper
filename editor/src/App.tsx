@@ -2107,7 +2107,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
 
         {updateRequired && <LegacyMigrationBanner snapshot={snapshot} status={migrationStatus} error={migrationError} canUpdate={Boolean(updateConfiguration)} onUpdate={() => void runConfigurationUpdate()} />}
         {snapshot.disk.status !== 'valid' && <DiskBanner snapshot={snapshot} />}
-        {snapshot.runtime.status === 'disconnected' && <div className="inline-banner warning"><ExclamationTriangleIcon aria-hidden="true" /><div><strong>Working offline</strong><span>{fixtureStore ? 'Drafts stay in this tab until the fixture adapter reconnects. Retry after choosing a connected scenario.' : 'Open a fresh editor link with macrowhisper --editor to reconnect. Unsaved drafts remain in this tab.'}</span></div></div>}
+        {snapshot.runtime.status === 'disconnected' && <div className="inline-banner warning"><ExclamationTriangleIcon aria-hidden="true" /><div><strong>Working offline</strong><span>{fixtureStore ? 'Drafts stay in this tab until the fixture adapter reconnects. Retry after choosing a connected scenario.' : 'Use macrowhisper --editor to open the current editor address. Keep this tab open until you copy or reapply any unsaved drafts; closing it can discard them.'}</span></div></div>}
 
         <fieldset disabled={updateRequired} className="workspace-editing-disabled" aria-label={updateRequired ? 'Configuration editing disabled until migration' : undefined}>
           {screen === 'defaults' ? (

@@ -737,6 +737,24 @@ private func editorCommandFailure(_ message: String) -> Never {
     exit(1)
 }
 
+private func savedEditorPortStatus(_ preferences: UserDefaultsManager) -> String {
+    let saved = preferences.getSavedEditorPort()
+    let preferred = saved ?? UserDefaultsManager.defaultEditorPort
+    let source = saved == nil ? "default" : "saved"
+    return "Preferred editor port: \(preferred) (\(source))\nActual bound port: unavailable (daemon is not running)\nEditor address: unavailable"
+}
+
+private func editorDaemonIsAvailable(_ communication: SocketCommunication) -> Bool {
+    switch communication.probeDaemonStatus() {
+    case .running:
+        return true
+    case .stopped:
+        return false
+    case .ambiguous(let detail):
+        editorCommandFailure("\(detail) The editor port preference was not changed; try again when the daemon responds.")
+    }
+}
+
 // Handle verbose logging for quick commands too
 if args.contains("--verbose") {
     logger.setConsoleLogLevel(.debug)
@@ -759,6 +777,72 @@ if args.contains("--debug-ax-tree") {
     redactedLogsEnabled = false
     debugDumpFrontAppAccessibilityTree(maxDepth: 8)
     exit(0)
+}
+
+// Editor-port preferences are quick commands. If the daemon is running,
+// apply the listener change there so UserDefaults is written only after a
+// successful rebind. Otherwise, save the value for its next start.
+do {
+    if let command = try EditorPortCLICommand.parse(arguments: Array(args.dropFirst())) {
+        let preferences = UserDefaultsManager.shared
+        let editorCommunication = SocketCommunication(socketPath: socketPath)
+        let daemonIsRunning = editorDaemonIsAvailable(editorCommunication)
+
+        switch command {
+        case .set(let port):
+            if daemonIsRunning {
+                guard let response = editorCommunication.sendCommand(
+                    .setEditorPort,
+                    arguments: ["port": String(port)]
+                ) else {
+                    editorCommandFailure("Could not apply the editor port change to the running daemon.")
+                }
+                guard !response.hasPrefix("ERROR:") else {
+                    editorCommandFailure(String(response.dropFirst("ERROR:".count)).trimmingCharacters(in: .whitespaces))
+                }
+                guard response.hasPrefix("Preferred editor port saved as ") else {
+                    editorCommandFailure("The daemon did not acknowledge the editor port change. It may need to be restarted.")
+                }
+                print(response)
+            } else {
+                guard preferences.setEditorPort(port) else {
+                    editorCommandFailure("Editor port must be a decimal integer from 1024 through 65535.")
+                }
+                print("Preferred editor port saved as \(port) for the next daemon start.\nActual bound port: unavailable (daemon is not running)\nEditor address: unavailable")
+            }
+        case .get:
+            if daemonIsRunning {
+                guard let response = editorCommunication.sendCommand(.editorPortStatus) else {
+                    editorCommandFailure("Could not read the editor port from the running daemon.")
+                }
+                guard response.hasPrefix("Preferred editor port:") else {
+                    editorCommandFailure("The daemon did not return editor port status. It may need to be restarted.")
+                }
+                print(response)
+            } else {
+                print(savedEditorPortStatus(preferences))
+            }
+        case .reset:
+            if daemonIsRunning {
+                guard let response = editorCommunication.sendCommand(.resetEditorPort) else {
+                    editorCommandFailure("Could not apply the editor port reset to the running daemon.")
+                }
+                guard !response.hasPrefix("ERROR:") else {
+                    editorCommandFailure(String(response.dropFirst("ERROR:".count)).trimmingCharacters(in: .whitespaces))
+                }
+                guard response.hasPrefix("Preferred editor port reset to the built-in default ") else {
+                    editorCommandFailure("The daemon did not acknowledge the editor port reset. It may need to be restarted.")
+                }
+                print(response)
+            } else {
+                preferences.resetEditorPort()
+                print("Preferred editor port reset to the built-in default \(UserDefaultsManager.defaultEditorPort) for the next daemon start.\nActual bound port: unavailable (daemon is not running)\nEditor address: unavailable")
+            }
+        }
+        exit(0)
+    }
+} catch {
+    editorCommandFailure(error.localizedDescription)
 }
 
 // Editor opening commands are deliberately handled before lock acquisition or
@@ -1647,7 +1731,7 @@ if args.count > 1 {
         "--install-service", "--start-service", "--stop-service", "--restart-service", 
         "--uninstall-service", "--service-status", "--test-update-dialog", "--test-version", 
         "--test-description", "--version-state", "--version-clear", "--debug-ax-tree",
-        "--editor", "-e", "--editor-url"
+        "--editor", "-e", "--editor-url", "--set-editor-port", "--get-editor-port", "--reset-editor-port"
     ]
     let allValidCommands = validDaemonArgs + validQuickCommands + requireDaemonCommands
     
@@ -1659,7 +1743,7 @@ if args.count > 1 {
         let arg = args[i]
         
         // Skip arguments that are values for flags (like paths after --config)
-        if i > 1 && (args[i-1] == "--config" || args[i-1] == "--set-config" || 
+        if i > 1 && (args[i-1] == "--config" || args[i-1] == "--set-config" || args[i-1] == "--set-editor-port" ||
                      args[i-1] == "--add-url" || args[i-1] == "--add-shortcut" ||
                      args[i-1] == "--add-shell" || args[i-1] == "--add-as" ||
                      args[i-1] == "--add-insert" || args[i-1] == "--remove-action" || 
@@ -1739,6 +1823,11 @@ func printHelp() {
       --debug-ax-tree               Dump front app AX tree to logs for diagnostics
       -e, --editor                  Open the authenticated local configuration editor
       --editor-url                  Print a fresh authenticated editor URL only
+
+    EDITOR LISTENER (work without running instance; apply immediately when it is running):
+      --set-editor-port <port>      Save and apply a preferred loopback port (1024–65535)
+      --get-editor-port             Show the preferred port and actual bound address
+      --reset-editor-port           Return to the built-in preferred port (49172)
       
     CONFIG MANAGEMENT (work without running instance):
       --set-config <path>           Persist config path without starting daemon
@@ -2171,10 +2260,59 @@ configManager.onConfigChanged = { reason in
 
 // Accept commands only after the runtime configuration callback is installed.
 logDebug("About to start socket server...")
-let editorServer = EditorServer(configManager: configManager)
+let editorPortPreferences = UserDefaultsManager.shared
+let editorServer = EditorServer(
+    configManager: configManager,
+    preferredPort: editorPortPreferences.getEditorPort()
+)
 socketCommunication.setEditorBootstrapHandler { [weak editorServer] in
     editorServer?.issueBootstrapPayloadJSON()
 }
+socketCommunication.setEditorPortHandlers(
+    status: { [weak editorServer, weak editorPortPreferences] in
+        guard let editorServer, let editorPortPreferences else { return nil }
+        let savedPort = editorPortPreferences.getSavedEditorPort()
+        let preferredPort = savedPort ?? UserDefaultsManager.defaultEditorPort
+        let preferenceSource = savedPort == nil ? "default" : "saved"
+        let actualPort = editorServer.port.map(String.init) ?? "unavailable"
+        let address = editorServer.cleanAddress ?? "unavailable"
+        return "Preferred editor port: \(preferredPort) (\(preferenceSource))\nActual bound port: \(actualPort)\nEditor address: \(address)"
+    },
+    update: { [weak editorServer, weak editorPortPreferences] rawPort, shouldReset in
+        guard let editorServer, let editorPortPreferences else {
+            return "ERROR: Editor listener is unavailable"
+        }
+
+        let requestedPort: UInt16
+        if shouldReset {
+            requestedPort = UserDefaultsManager.defaultEditorPort
+        } else if let rawPort, let port = EditorPortCLICommand.parsePort(rawPort) {
+            requestedPort = port
+        } else {
+            return "ERROR: Editor port must be a decimal integer from 1024 through 65535."
+        }
+
+        do {
+            let change = try editorServer.changePreferredPort(to: requestedPort)
+            if shouldReset {
+                editorPortPreferences.resetEditorPort()
+            } else {
+                _ = editorPortPreferences.setEditorPort(requestedPort)
+            }
+
+            let preferenceDescription = shouldReset
+                ? "Preferred editor port reset to the built-in default \(requestedPort)."
+                : "Preferred editor port saved as \(requestedPort)."
+            let fallbackDescription = change.usedFallback
+                ? " The preferred port is occupied, so the listener is using the available fallback port."
+                : ""
+            let addressGuidance = "Open tabs at the previous address may disconnect if the bound port changed; leave them open until any drafts are recovered."
+            return "\(preferenceDescription)\(fallbackDescription)\nActual bound port: \(change.actualPort)\nEditor address: \(change.address)\n\(addressGuidance)"
+        } catch {
+            return "ERROR: Could not change the editor port: \(error.localizedDescription)"
+        }
+    }
+)
 socketCommunication.startServer(configManager: configManager)
 
 // The editor is auxiliary to transcription automation. If its listener or

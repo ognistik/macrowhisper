@@ -37,8 +37,7 @@ async function waitForSaved() {
   await waitFor(() => expect(screen.getAllByText('Updated in preview').length).toBeGreaterThan(0))
 }
 
-function liveLikeStore(): EditorStore {
-  const fixture = new FixtureStore('populated', { writeDelayMs: 35 })
+function liveLikeStore(fixture = new FixtureStore('populated', { writeDelayMs: 35 })): EditorStore {
   return {
     getSnapshot: () => fixture.getSnapshot(),
     subscribe: (listener) => fixture.subscribe(listener),
@@ -1457,6 +1456,25 @@ describe('configuration editor interactions', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'recoveredReply', level: 1 })).toBeInTheDocument())
     expect(store.getSnapshot().inserts.recoveredReply.action).toBe('Recover this failed draft.')
     expect(store.getSnapshot().inserts.quickReply).toBeUndefined()
+  })
+
+  it('keeps an in-flight draft visibly unsaved when an editor listener disconnects', async () => {
+    const user = userEvent.setup()
+    const fixture = new FixtureStore('populated', { writeDelayMs: 40 })
+    render(<App store={liveLikeStore(fixture)} />)
+    const path = screen.getByRole('textbox', { name: 'Superwhisper folder' })
+    await user.clear(path)
+    await user.type(path, '~/Documents/recover-after-port-change')
+    fireEvent.blur(path)
+
+    act(() => fixture.setScenario('disconnected'))
+
+    await waitFor(() => expect(screen.getByText('Working offline')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Not saved')).toBeInTheDocument())
+    expect(screen.getByText(/Keep this tab open until you copy or reapply any unsaved drafts/)).toBeInTheDocument()
+    expect(path).toHaveValue('~/Documents/recover-after-port-change')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Revert' })).toBeInTheDocument()
   })
 
   it('waits for a navigation-triggered rename draft save and preserves conflict recovery', async () => {

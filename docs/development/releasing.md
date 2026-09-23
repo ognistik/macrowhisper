@@ -31,11 +31,13 @@ agreement in the Apple developer account before retrying.
 
 ## Release workflow
 
-Start on `main` with a clean working tree and a clean Homebrew formula
-repository. `prepare` rejects any other branch, an equal or older version, or
-a version already in the changelog. The changelog must have an `UNRELEASED`
-section. Choose the intended new version as three numeric components without
-the `v` prefix; `2.1.2` below is an example, not a fixed release target:
+Start on `main` with a clean Macrowhisper working tree and a clean Homebrew
+formula repository, except for the uncommitted editor-layout migration
+described below when preparing its first release. `prepare` rejects any other
+branch, an equal or older version, or a version already in the changelog. The
+changelog must have an `UNRELEASED` section. Choose the intended new version as
+three numeric components without the `v` prefix; `2.1.2` below is an example,
+not a fixed release target:
 
 ```sh
 RELEASE_VERSION=2.1.2
@@ -91,6 +93,21 @@ packages the result. It updates the installer version/checksum and the sibling
 Homebrew formula, then creates and pushes `release/vVERSION` with a release
 commit and creates the GitHub draft against that branch. The formula changes
 remain uncommitted until publication.
+
+Before contacting GitHub or Apple's notary service, draft preflight checks that
+the sibling Homebrew formula installs the nested binary, schema, and editor
+paths and tests for the editor entry point and built assets. For the first
+editor-enabled release, keep the migration to those paths as the only
+uncommitted change in the formula repository. Preflight checks that the
+committed formula still targets the old flat archive, the prepared formula
+keeps its current URL, checksum, and version test, and the rest of the formula
+is unchanged. Do not commit the new install layout until its matching archive
+exists. Drafting then updates the formula URL, checksum, and version test for
+that archive; publication commits the formula together with the release.
+
+For later releases, the formula may already have the nested layout committed.
+It must be clean before drafting, and the helper leaves its new version,
+checksum, and URL uncommitted until publication.
 
 The final archive contains exactly these top-level paths (directory entries may
 also be present):

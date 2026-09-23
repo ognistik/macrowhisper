@@ -252,11 +252,21 @@ final class EditorServer {
     static let sessionLifetime: TimeInterval = 8 * 60 * 60
     static let folderPickerLifetime: TimeInterval = 5 * 60
 
+    struct PortChange {
+        let preferredPort: UInt16
+        let actualPort: UInt16
+        let address: String
+        let previousAddress: String
+        let addressChanged: Bool
+        let usedFallback: Bool
+    }
+
     private let configManager: ConfigurationManager
     private let resourceResolver: EditorResourceResolver
-    private let preferredPort: UInt16
+    private var preferredPort: UInt16
     private let bootstrapLifetime: TimeInterval
     private let sessionLifetime: TimeInterval
+    private let connectionDrainTimeout: TimeInterval
     private let directoryPicker: EditorDirectoryPicking
     private let configurationRevealer: EditorConfigurationRevealing
     private let acceptQueue = DispatchQueue(label: "com.macrowhisper.editor.accept", qos: .utility)
@@ -267,10 +277,15 @@ final class EditorServer {
         label: "com.macrowhisper.editor.connections",
         qos: .utility
     )
+    private let connectionDrainGroup = DispatchGroup()
     private let stateLock = NSLock()
+    /// Serializes start, stop, and port replacement while stateLock remains
+    /// free during accept-queue synchronization and request draining.
+    private let lifecycleLock = NSLock()
     private var acceptSource: DispatchSourceRead?
     private var serverSocket: Int32 = -1
     private var running = false
+    private var acceptingConnections = false
     private var boundPort: UInt16?
     private var bootstrapTokens: [String: Date] = [:]
     private var sessions: [String: Date] = [:]
@@ -283,6 +298,7 @@ final class EditorServer {
         preferredPort: UInt16 = EditorServer.defaultPort,
         bootstrapLifetime: TimeInterval = EditorServer.bootstrapLifetime,
         sessionLifetime: TimeInterval = EditorServer.sessionLifetime,
+        connectionDrainTimeout: TimeInterval = 8,
         directoryPicker: EditorDirectoryPicking = MacOSDirectoryPicker(),
         configurationRevealer: EditorConfigurationRevealing = MacOSConfigurationRevealer()
     ) {
@@ -291,6 +307,7 @@ final class EditorServer {
         self.preferredPort = preferredPort
         self.bootstrapLifetime = max(0.01, bootstrapLifetime)
         self.sessionLifetime = max(0.01, sessionLifetime)
+        self.connectionDrainTimeout = max(0.01, connectionDrainTimeout)
         self.directoryPicker = directoryPicker
         self.configurationRevealer = configurationRevealer
     }
@@ -301,6 +318,10 @@ final class EditorServer {
 
     var port: UInt16? {
         stateLock.withLock { boundPort }
+    }
+
+    var preferredEditorPort: UInt16 {
+        stateLock.withLock { preferredPort }
     }
 
     /// The clean address contains no credential and is safe to display in a
@@ -318,18 +339,15 @@ final class EditorServer {
     /// OS choose another loopback port.  No exception escapes the daemon's
     /// startup path unless the fallback itself also fails.
     func start() throws {
+        lifecycleLock.lock()
+        defer { lifecycleLock.unlock() }
+
         stateLock.lock()
         defer { stateLock.unlock() }
 
         guard !running else { return }
-        let listening = try makeListeningSocket()
-        let source = DispatchSource.makeReadSource(fileDescriptor: listening.fd, queue: acceptQueue)
-        source.setEventHandler { [weak self] in
-            self?.acceptConnections()
-        }
-        source.setCancelHandler {
-            close(listening.fd)
-        }
+        let listening = try makeListeningSocket(preferredPort: preferredPort)
+        let source = makeAcceptSource(for: listening.fd)
 
         serverSocket = listening.fd
         boundPort = listening.port
@@ -339,17 +357,26 @@ final class EditorServer {
         activeFolderPickerID = nil
         acceptSource = source
         running = true
+        acceptingConnections = true
         source.resume()
 
-        logInfo("Editor server listening on 127.0.0.1:\(listening.port)")
+        if listening.usedFallback {
+            logWarning("Editor preferred port \(preferredPort) is unavailable; listening on fallback port \(listening.port)")
+        } else {
+            logInfo("Editor server listening on 127.0.0.1:\(listening.port)")
+        }
     }
 
     /// Stops the listener and invalidates both bootstrap and bearer sessions.
     /// The latter is intentional even for an in-process restart: a token must
     /// never survive a server lifecycle boundary.
     func stop() {
+        lifecycleLock.lock()
+        defer { lifecycleLock.unlock() }
+
         let source: DispatchSourceRead? = stateLock.withLock {
             running = false
+            acceptingConnections = false
             boundPort = nil
             bootstrapTokens.removeAll(keepingCapacity: false)
             sessions.removeAll(keepingCapacity: false)
@@ -363,10 +390,99 @@ final class EditorServer {
         source?.cancel()
     }
 
+    /// Replaces the loopback listener without restarting the daemon. The new
+    /// listener is prepared first. Once the old listener stops accepting,
+    /// previously accepted requests drain on the connection worker. If they
+    /// do not finish within the bound, the old listener resumes and the new
+    /// socket is discarded without changing the saved preference.
+    func changePreferredPort(to requestedPort: UInt16) throws -> PortChange {
+        guard (1024...65535).contains(Int(requestedPort)) else {
+            throw EditorServerError.invalidPreferredPort
+        }
+
+        lifecycleLock.lock()
+        defer { lifecycleLock.unlock() }
+
+        let current = stateLock.withLock {
+            (running, serverSocket, acceptSource, boundPort, preferredPort)
+        }
+        guard current.0, current.1 >= 0, let oldSource = current.2,
+              let oldPort = current.3 else {
+            throw EditorServerError.notRunning
+        }
+        let oldAddress = "http://127.0.0.1:\(oldPort)/"
+
+        if oldPort == requestedPort {
+            stateLock.withLock { preferredPort = requestedPort }
+            return PortChange(
+                preferredPort: requestedPort,
+                actualPort: oldPort,
+                address: oldAddress,
+                previousAddress: oldAddress,
+                addressChanged: false,
+                usedFallback: false
+            )
+        }
+
+        let replacement = try makeListeningSocket(preferredPort: requestedPort)
+        let replacementSource = makeAcceptSource(for: replacement.fd)
+
+        stateLock.withLock { acceptingConnections = false }
+        oldSource.suspend()
+
+        // The serial accept queue barrier guarantees that every connection
+        // accepted before the pause has entered the drain group.
+        acceptQueue.sync {}
+        let drainDeadline = DispatchTime.now() + connectionDrainTimeout
+        guard connectionDrainGroup.wait(timeout: drainDeadline) == .success else {
+            stateLock.withLock { acceptingConnections = true }
+            oldSource.resume()
+            discardSuspendedSource(replacementSource)
+            throw EditorServerError.connectionDrainTimedOut
+        }
+
+        stateLock.withLock {
+            serverSocket = replacement.fd
+            boundPort = replacement.port
+            preferredPort = requestedPort
+            acceptSource = replacementSource
+            acceptingConnections = true
+            bootstrapTokens.removeAll(keepingCapacity: false)
+            sessions.removeAll(keepingCapacity: false)
+            folderPickerOperations.removeAll(keepingCapacity: false)
+            activeFolderPickerID = nil
+        }
+
+        replacementSource.resume()
+        oldSource.resume()
+        oldSource.cancel()
+
+        let newAddress = "http://127.0.0.1:\(replacement.port)/"
+        if replacement.usedFallback {
+            logWarning("Editor preferred port \(requestedPort) is unavailable; listening on fallback port \(replacement.port)")
+        } else {
+            logInfo("Editor server listening on 127.0.0.1:\(replacement.port) after port change")
+        }
+
+        return PortChange(
+            preferredPort: requestedPort,
+            actualPort: replacement.port,
+            address: newAddress,
+            previousAddress: oldAddress,
+            addressChanged: oldPort != replacement.port,
+            usedFallback: replacement.usedFallback
+        )
+    }
+
     /// Called only by the authenticated same-user Unix-socket command.  The
     /// returned object has a clean address and a separate fragment URL; the
     /// raw bootstrap token is never logged by this class.
     func issueBootstrapPayloadJSON() -> String? {
+        // Wait for an in-progress listener replacement so the socket handler
+        // cannot acknowledge a fresh link for an origin about to be retired.
+        lifecycleLock.lock()
+        defer { lifecycleLock.unlock() }
+
         let payload: BootstrapPayload? = stateLock.withLock {
             guard running, let boundPort else { return nil }
             let token = Self.randomToken()
@@ -476,16 +592,37 @@ final class EditorServer {
     private struct ListeningSocket {
         let fd: Int32
         let port: UInt16
+        let usedFallback: Bool
     }
 
-    private func makeListeningSocket() throws -> ListeningSocket {
+    private func makeListeningSocket(preferredPort: UInt16) throws -> ListeningSocket {
         do {
-            return try makeListeningSocket(on: preferredPort)
+            let listening = try makeListeningSocket(on: preferredPort)
+            return ListeningSocket(fd: listening.fd, port: listening.port, usedFallback: false)
         } catch {
             // Port fallback is deliberately explicit rather than silently
             // listening on all interfaces through a library default.
-            return try makeListeningSocket(on: 0)
+            let fallback = try makeListeningSocket(on: 0)
+            return ListeningSocket(fd: fallback.fd, port: fallback.port, usedFallback: true)
         }
+    }
+
+    private func makeAcceptSource(for fd: Int32) -> DispatchSourceRead {
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: acceptQueue)
+        source.setEventHandler { [weak self] in
+            self?.acceptConnections(on: fd)
+        }
+        source.setCancelHandler {
+            close(fd)
+        }
+        return source
+    }
+
+    /// Disposes a source that has not yet been resumed. Dispatch sources must
+    /// be resumed before cancellation so their cancel handler closes the fd.
+    private func discardSuspendedSource(_ source: DispatchSourceRead) {
+        source.resume()
+        source.cancel()
     }
 
     private func makeListeningSocket(on requestedPort: UInt16) throws -> ListeningSocket {
@@ -547,16 +684,13 @@ final class EditorServer {
             close(fd)
             throw EditorServerError.addressLookupFailed(nameError)
         }
-        return ListeningSocket(fd: fd, port: UInt16(bigEndian: boundAddress.sin_port))
+        return ListeningSocket(fd: fd, port: UInt16(bigEndian: boundAddress.sin_port), usedFallback: false)
     }
 
-    private func acceptConnections() {
-        let fd: Int32? = stateLock.withLock {
-            running ? serverSocket : nil
-        }
-        guard let fd else { return }
+    private func acceptConnections(on fd: Int32) {
+        guard mayAcceptConnections(on: fd) else { return }
 
-        while isRunning {
+        while mayAcceptConnections(on: fd) {
             let client = accept(fd, nil, nil)
             guard client >= 0 else {
                 if errno == EINTR { continue }
@@ -572,9 +706,18 @@ final class EditorServer {
                 close(client)
                 continue
             }
+            connectionDrainGroup.enter()
+            let drainGroup = connectionDrainGroup
             connectionQueue.async { [weak self] in
+                defer { drainGroup.leave() }
                 self?.handleConnection(client)
             }
+        }
+    }
+
+    private func mayAcceptConnections(on fd: Int32) -> Bool {
+        stateLock.withLock {
+            running && acceptingConnections && serverSocket == fd
         }
     }
 
@@ -1151,11 +1294,17 @@ final class EditorServer {
         guard !token.isEmpty, !token.contains(where: { $0.isWhitespace }) else { return false }
         return stateLock.withLock {
             guard let expiration = sessions[token] else { return false }
-            if expiration <= Date() {
+            let now = Date()
+            if expiration <= now {
                 sessions.removeValue(forKey: token)
                 return false
             }
-            return running
+            guard running else { return false }
+            // A tab that remains active should not hit a routine eight-hour
+            // cutoff. The browser polls while open; idle sessions still expire
+            // after sessionLifetime and all sessions die on listener restart.
+            sessions[token] = now.addingTimeInterval(sessionLifetime)
+            return true
         }
     }
 
@@ -1268,6 +1417,9 @@ private enum EditorServerError: Error, LocalizedError {
     case listenFailed(Int32)
     case addressLookupFailed(Int32)
     case invalidAddress
+    case invalidPreferredPort
+    case notRunning
+    case connectionDrainTimedOut
     case writeFailed(Int32)
 
     var errorDescription: String? {
@@ -1277,6 +1429,9 @@ private enum EditorServerError: Error, LocalizedError {
         case .listenFailed(let code): return "could not listen on editor socket (errno \(code))"
         case .addressLookupFailed(let code): return "could not discover editor port (errno \(code))"
         case .invalidAddress: return "could not configure loopback editor address"
+        case .invalidPreferredPort: return "preferred editor port must be from 1024 through 65535"
+        case .notRunning: return "editor listener is not running"
+        case .connectionDrainTimedOut: return "accepted editor requests did not finish before the port-change deadline"
         case .writeFailed(let code): return "could not write editor response (errno \(code))"
         }
     }

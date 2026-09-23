@@ -7,6 +7,12 @@ import Carbon.HIToolbox
 private let UNIX_PATH_MAX = 104
 private let SOCKET_TIMEOUT_SECONDS = 10 // 10 second timeout for socket operations
 
+enum DaemonStatusProbeResult {
+    case running
+    case stopped
+    case ambiguous(String)
+}
+
 // Helper functions for fd_set operations (Darwin-specific)
 private func fdZero(_ set: inout fd_set) {
     set.fds_bits = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
@@ -41,6 +47,8 @@ class SocketCommunication {
     /// returned JSON contains a clean editor address and a short-lived
     /// fragment bootstrap URL; credentials are never logged here.
     private var editorBootstrapHandler: (() -> String?)?
+    private var editorPortStatusHandler: (() -> String?)?
+    private var editorPortUpdateHandler: ((String?, Bool) -> String?)?
 
     private enum CLIActionMetaSourceKind {
         case latestValid
@@ -171,6 +179,9 @@ class SocketCommunication {
         case folderName
         case folderPath
         case editorBootstrap
+        case editorPortStatus
+        case setEditorPort
+        case resetEditorPort
     }
     
     struct CommandMessage: Codable {
@@ -223,6 +234,14 @@ class SocketCommunication {
 
     func setEditorBootstrapHandler(_ handler: (() -> String?)?) {
         self.editorBootstrapHandler = handler
+    }
+
+    func setEditorPortHandlers(
+        status: (() -> String?)?,
+        update: ((String?, Bool) -> String?)?
+    ) {
+        self.editorPortStatusHandler = status
+        self.editorPortUpdateHandler = update
     }
 
     private func socketFileIsOwnedSocket(at path: String) -> Bool {
@@ -3096,6 +3115,20 @@ class SocketCommunication {
                 response = editorBootstrapHandler?() ?? "Editor server is unavailable"
                 _ = sendResponse(response, to: clientSocket)
 
+            case .editorPortStatus:
+                response = editorPortStatusHandler?() ?? "Editor listener status is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
+            case .setEditorPort:
+                response = editorPortUpdateHandler?(commandMessage.arguments?["port"], false)
+                    ?? "ERROR: Editor listener is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
+            case .resetEditorPort:
+                response = editorPortUpdateHandler?(nil, true)
+                    ?? "ERROR: Editor listener is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
             case .reloadConfig:
                 if configMgr.reloadConfiguration() {
                     response = "Configuration reloaded successfully"
@@ -4051,38 +4084,57 @@ class SocketCommunication {
     }
 
     func sendCommand(_ command: Command, arguments: [String: String]? = nil) -> String? {
-        // Check if socket file exists first - if not, no point in trying to connect
-        guard FileManager.default.fileExists(atPath: socketPath),
-              socketFileIsOwnedSocket(at: socketPath) else {
-            // Only return a simple failure message, no logging
+        switch UnixSocketConnectionProbe.connect(path: socketPath) {
+        case .connected(let clientSocket):
+            defer { close(clientSocket) }
+            return exchangeCommand(command, arguments: arguments, on: clientSocket)
+        case .socketCreationFailed(let code):
+            return "Failed to create socket: \(code)"
+        case .missing, .notOwnedSocket, .inspectionFailed, .connectionFailed:
+            // Preserve the existing quick-command behavior for unavailable
+            // sockets. The editor-port status probe keeps the exact failure
+            // reason when deciding whether a local preference write is safe.
             return nil
         }
-        
+    }
+
+    /// A missing endpoint or ECONNREFUSED on an owned socket proves that no
+    /// daemon is listening. Other failures can mean a live but unhealthy
+    /// daemon, so callers must not fall back to writing a local preference.
+    func probeDaemonStatus() -> DaemonStatusProbeResult {
+        switch UnixSocketConnectionProbe.connect(path: socketPath) {
+        case .missing:
+            return .stopped
+        case .connectionFailed(let code) where code == ECONNREFUSED:
+            return .stopped
+        case .connectionFailed(let code):
+            return .ambiguous("Could not connect to the owned daemon socket (errno \(code)).")
+        case .notOwnedSocket:
+            return .ambiguous("The daemon socket path exists but is not an owned Unix socket.")
+        case .inspectionFailed(let code):
+            return .ambiguous("Could not inspect the daemon socket (errno \(code)).")
+        case .socketCreationFailed(let code):
+            return .ambiguous("Could not create a daemon status socket (errno \(code)).")
+        case .connected(let clientSocket):
+            defer { close(clientSocket) }
+            guard let response = exchangeCommand(.status, arguments: nil, on: clientSocket) else {
+                return .ambiguous("The daemon socket connected but did not return a status response.")
+            }
+            guard response.hasPrefix("Macrowhisper version:") && response.contains("\nSocket path: ") else {
+                return .ambiguous("The daemon socket returned an unexpected status response.")
+            }
+            return .running
+        }
+    }
+
+    private func exchangeCommand(
+        _ command: Command,
+        arguments: [String: String]?,
+        on clientSocket: Int32
+    ) -> String? {
         let message = CommandMessage(command: command, arguments: arguments)
         guard let data = try? JSONEncoder().encode(message) else { return "Failed to encode command" }
-        
-        let clientSocket = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard clientSocket >= 0 else { return "Failed to create socket: \(errno)" }
-        defer { close(clientSocket) }
-        
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let pathLength = min(socketPath.utf8.count, Int(UNIX_PATH_MAX) - 1)
-        _ = withUnsafeMutablePointer(to: &addr.sun_path.0) { ptr in
-            socketPath.withCString { strncpy(ptr, $0, pathLength) }
-        }
-        
-        // Try to connect - but don't spam warnings if it fails
-        let addrSize = socklen_t(MemoryLayout<sockaddr_un>.size)
-        let connectResult = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(clientSocket, $0, addrSize) }
-        }
-        
-        guard connectResult == 0 else {
-            // Simply return nil if connection fails - no scary messages
-            return nil
-        }
-        
+
         // Only log for debugging commands or when explicitly needed for troubleshooting
         let debugCommands: [Command] = [.debug, .versionState, .versionClear, .forceUpdateCheck]
         if debugCommands.contains(command) {

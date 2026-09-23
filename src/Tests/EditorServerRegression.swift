@@ -110,6 +110,97 @@ private func makeTemporaryRoot() throws -> URL {
     return root
 }
 
+private func occupyLoopbackPort() throws -> (socket: Int32, port: UInt16) {
+    let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+    guard socket >= 0 else { throw NSError(domain: "EditorServerRegression", code: 20) }
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_port = 0
+    var loopback = in_addr()
+    guard inet_pton(AF_INET, "127.0.0.1", &loopback) == 1 else {
+        close(socket)
+        throw NSError(domain: "EditorServerRegression", code: 21)
+    }
+    address.sin_addr = loopback
+    let bindResult = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.bind(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        }
+    }
+    guard bindResult == 0 else {
+        let error = errno
+        close(socket)
+        throw NSError(domain: "EditorServerRegression", code: 22, userInfo: [NSLocalizedDescriptionKey: "bind failed with errno \(error)"])
+    }
+    guard Darwin.listen(socket, 1) == 0 else {
+        let error = errno
+        close(socket)
+        throw NSError(domain: "EditorServerRegression", code: 30, userInfo: [NSLocalizedDescriptionKey: "listen failed with errno \(error)"])
+    }
+    var boundAddress = sockaddr_in()
+    var boundLength = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let nameResult = withUnsafeMutablePointer(to: &boundAddress) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            getsockname(socket, $0, &boundLength)
+        }
+    }
+    guard nameResult == 0 else {
+        let error = errno
+        close(socket)
+        throw NSError(domain: "EditorServerRegression", code: 23, userInfo: [NSLocalizedDescriptionKey: "getsockname failed with errno \(error)"])
+    }
+    return (socket, UInt16(bigEndian: boundAddress.sin_port))
+}
+
+private func canConnectToLoopback(port: UInt16) -> Bool {
+    let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+    guard socket >= 0 else { return false }
+    defer { close(socket) }
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_port = port.bigEndian
+    var loopback = in_addr()
+    guard inet_pton(AF_INET, "127.0.0.1", &loopback) == 1 else { return false }
+    address.sin_addr = loopback
+    return withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+        }
+    }
+}
+
+private func openPartialEditorRequest(port: UInt16, writeRequest: Bool = false) throws -> Int32 {
+    let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+    guard socket >= 0 else { throw NSError(domain: "EditorServerRegression", code: 24) }
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_port = port.bigEndian
+    var loopback = in_addr()
+    guard inet_pton(AF_INET, "127.0.0.1", &loopback) == 1 else {
+        close(socket)
+        throw NSError(domain: "EditorServerRegression", code: 25)
+    }
+    address.sin_addr = loopback
+    let connected = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        }
+    }
+    guard connected == 0 else {
+        let error = errno
+        close(socket)
+        throw NSError(domain: "EditorServerRegression", code: 26, userInfo: [NSLocalizedDescriptionKey: "connect failed with errno \(error)"])
+    }
+    let prefix = writeRequest
+        ? "POST /api/config/edits HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Type: application/json\r\nContent-Length: 200\r\n\r\n{"
+        : "GET / HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n"
+    try sendAll(Data(prefix.utf8), to: socket)
+    return socket
+}
+
 private func pinnedActionsPath(configPath: String) -> String {
     let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
     let encoded = configPath.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
@@ -257,6 +348,7 @@ private func runEditorServerRegression() throws {
         configManager: manager,
         resourceResolver: EditorResourceResolver(roots: [resourceRoot]),
         preferredPort: 0,
+        connectionDrainTimeout: 0.2,
         directoryPicker: directoryPicker,
         configurationRevealer: configurationRevealer
     )
@@ -815,6 +907,118 @@ private func runEditorServerRegression() throws {
         headers: ["X-Macrowhisper-Bootstrap": shortToken]
     )
     assertTrue(expiredResponse.status == 401, "expired bootstrap token is rejected")
+
+    guard let currentPort = server.port else { throw NSError(domain: "EditorServerRegression", code: 27) }
+    let unchangedPort = try server.changePreferredPort(to: currentPort)
+    assertTrue(unchangedPort.actualPort == currentPort, "requesting the bound port does not move the listener")
+    assertTrue(!unchangedPort.addressChanged, "requesting the bound port preserves the editor origin")
+    assertTrue(server.preferredEditorPort == currentPort, "requesting the bound port updates the preference")
+
+    guard let currentBootstrapJSON = server.issueBootstrapPayloadJSON(),
+          let currentBootstrapData = currentBootstrapJSON.data(using: .utf8) else {
+        throw NSError(domain: "EditorServerRegression", code: 28)
+    }
+    let currentBootstrap = try JSONDecoder().decode(EditorBootstrapResponse.self, from: currentBootstrapData)
+    guard let currentToken = bootstrapToken(from: currentBootstrap.bootstrapURL) else {
+        throw NSError(domain: "EditorServerRegression", code: 29)
+    }
+    let currentSessionResponse = try request(
+        port: currentPort,
+        method: "POST",
+        path: "/api/session",
+        headers: ["X-Macrowhisper-Bootstrap": currentToken]
+    )
+    let currentSession = try decode(EditorSessionResponse.self, currentSessionResponse)
+
+    let occupied = try occupyLoopbackPort()
+    defer { close(occupied.socket) }
+    let previousAddress = server.cleanAddress
+    let fallbackChange = try server.changePreferredPort(to: occupied.port)
+    assertTrue(fallbackChange.usedFallback, "an occupied preferred editor port uses an available fallback")
+    assertTrue(fallbackChange.actualPort != occupied.port, "fallback reports the actual bound port")
+    assertTrue(fallbackChange.previousAddress == previousAddress, "port change reports the previous clean address")
+    assertTrue(fallbackChange.addressChanged, "moving to the fallback changes the editor origin")
+    assertTrue(server.cleanAddress == fallbackChange.address, "server publishes the new clean address after rebind")
+    assertTrue(
+        try request(port: fallbackChange.actualPort, method: "GET", path: "/").status == 200,
+        "fallback listener serves editor requests"
+    )
+    let oldSessionResponse = try request(
+        port: fallbackChange.actualPort,
+        method: "GET",
+        path: "/api/config",
+        headers: ["Authorization": "Bearer \(currentSession.sessionToken)"]
+    )
+    assertTrue(oldSessionResponse.status == 401, "port rebind invalidates sessions from the old origin")
+
+    let stablePort = fallbackChange.actualPort
+    let stableAddress = server.cleanAddress
+    let partialRequestSocket = try openPartialEditorRequest(port: stablePort)
+    Thread.sleep(forTimeInterval: 0.05)
+    var drainTimedOut = false
+    do {
+        _ = try server.changePreferredPort(to: occupied.port)
+    } catch {
+        drainTimedOut = error.localizedDescription.contains("accepted editor requests")
+    }
+    assertTrue(drainTimedOut, "a port change rolls back when an accepted request does not drain")
+    assertTrue(server.port == stablePort, "failed port rebind retains the old listener")
+    assertTrue(server.cleanAddress == stableAddress, "failed port rebind retains the published address")
+    assertTrue(canConnectToLoopback(port: stablePort), "old listener resumes accepting after drain rollback")
+    close(partialRequestSocket)
+
+    let partialWriteSocket = try openPartialEditorRequest(port: stablePort, writeRequest: true)
+    Thread.sleep(forTimeInterval: 0.05)
+    var writeDrainTimedOut = false
+    do {
+        _ = try server.changePreferredPort(to: occupied.port)
+    } catch {
+        writeDrainTimedOut = error.localizedDescription.contains("accepted editor requests")
+    }
+    assertTrue(writeDrainTimedOut, "a port change also rolls back while a mutation request is incomplete")
+    assertTrue(server.port == stablePort, "in-flight mutation rollback retains the old editor listener")
+    close(partialWriteSocket)
+
+    let idleSessionServer = EditorServer(
+        configManager: manager,
+        resourceResolver: EditorResourceResolver(roots: [resourceRoot]),
+        preferredPort: 0,
+        sessionLifetime: 1
+    )
+    try idleSessionServer.start()
+    defer { idleSessionServer.stop() }
+    guard let idlePort = idleSessionServer.port,
+          let idleBootstrapJSON = idleSessionServer.issueBootstrapPayloadJSON(),
+          let idleBootstrapData = idleBootstrapJSON.data(using: .utf8) else {
+        throw NSError(domain: "EditorServerRegression", code: 31)
+    }
+    let idleBootstrap = try JSONDecoder().decode(EditorBootstrapResponse.self, from: idleBootstrapData)
+    guard let idleToken = bootstrapToken(from: idleBootstrap.bootstrapURL) else {
+        throw NSError(domain: "EditorServerRegression", code: 32)
+    }
+    let idleSessionResponse = try request(
+        port: idlePort,
+        method: "POST",
+        path: "/api/session",
+        headers: ["X-Macrowhisper-Bootstrap": idleToken]
+    )
+    let idleSession = try decode(EditorSessionResponse.self, idleSessionResponse)
+    let bearer = ["Authorization": "Bearer \(idleSession.sessionToken)"]
+    Thread.sleep(forTimeInterval: 0.6)
+    assertTrue(
+        try request(port: idlePort, method: "GET", path: "/api/config", headers: bearer).status == 200,
+        "an active editor session remains valid before its idle deadline"
+    )
+    Thread.sleep(forTimeInterval: 0.6)
+    assertTrue(
+        try request(port: idlePort, method: "GET", path: "/api/config", headers: bearer).status == 200,
+        "authenticated activity extends the editor session past its initial deadline"
+    )
+    Thread.sleep(forTimeInterval: 1.2)
+    assertTrue(
+        try request(port: idlePort, method: "GET", path: "/api/config", headers: bearer).status == 401,
+        "an idle editor session still expires"
+    )
 }
 
 @main

@@ -111,6 +111,22 @@ describe('ApiStore', () => {
     store.dispose()
   })
 
+  it('lets the daemon validate a tab session whose original expiry passed during active use', async () => {
+    window.sessionStorage.setItem(API_SESSION_STORAGE_KEY, JSON.stringify({
+      sessionToken: 'still-active-bearer',
+      expiresAt: '2000-01-01T00:00:00.000Z',
+    }))
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(snapshotPayload()))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
+    await store.start()
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/config', expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer still-active-bearer' }),
+    }))
+    expect(store.getSnapshot().runtime.status).toBe('connected')
+    store.dispose()
+  })
+
   it('loads and atomically replaces authenticated configuration-scoped pins', async () => {
     const pins: PinnedActionRef[] = [
       { group: 'scriptsAS', name: 'sayIt' },

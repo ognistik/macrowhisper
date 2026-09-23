@@ -228,10 +228,11 @@ Release and installation packaging move that same resource tree into
   - `--run-auto` with runtime-style resolution
   - `--meta` against latest result, recording folder name, folder path, or direct `meta.json`
   - folder lookup commands (`--folder-name`, `--folder-path`)
+  - same-user editor bootstrap, preferred-port status, and live port changes
 - Preserves CLI clipboard behavior separately from watcher execution while matching chain-level restore semantics; pure CLI and `copyAction` do not perform attachment handoff, although supported original restoration may be shared
 
 #### [src/macrowhisper/Networking/EditorServer.swift](../../src/macrowhisper/Networking/EditorServer.swift)
-- Binds the local editor to `127.0.0.1`, trying port `49172` before an OS-selected fallback
+- Binds the local editor to `127.0.0.1`, trying the saved preferred port (default `49172`) before an OS-selected fallback; a live port change drains accepted requests before replacing the listener
 - Serves only the bundled `index.html` and `assets/` tree from the executable/resource layout
 - Exchanges same-user Unix-socket bootstrap tokens for expiring bearer sessions
 - Exposes authenticated configuration snapshots and revision-checked typed edits; `ConfigurationManager` remains the persistence owner

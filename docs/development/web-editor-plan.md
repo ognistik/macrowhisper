@@ -12,10 +12,11 @@ authenticated URL without opening a browser. Both commands contact the existing
 daemon through the same-user Unix socket; they do not start another daemon,
 install a service, or change the selected configuration path.
 
-The HTTP server binds to `127.0.0.1`, tries port `49172`, and falls back to an
-OS-selected loopback port. A single-use bootstrap token in the URL fragment is
+The HTTP server binds to `127.0.0.1`, prefers the saved user-defaults port or
+`49172`, and falls back to an OS-selected loopback port. A single-use bootstrap token in the URL fragment is
 exchanged for a bearer session, then removed from the address bar. The browser
-keeps that session in tab-scoped `sessionStorage` for up to eight hours; a new
+keeps that session in tab-scoped `sessionStorage` with an eight-hour idle deadline
+extended by authenticated activity; a new
 tab/bookmark or daemon restart requires a fresh editor link. API reads and writes
 require the bearer and exact loopback Origin/Host checks.
 
@@ -34,6 +35,57 @@ is shown separately. A failed validation or persistence write retains the draft;
 an external edit produces a conflict with an explicit review/reapply choice.
 Changing the selected configuration path or restarting the daemon invalidates
 the old generation/session.
+
+The preferred port is separate from the JSON configuration. Its set/reset CLI
+commands rebind only the editor listener while the daemon is running; a
+stopped daemon uses the saved preference at next start. Replacement is bound
+before the previous listener is retired, accepted requests drain before the
+new address is published, and failure retains the old listener and preference.
+The CLI reports the actual bound address, including fallback. Old tabs can
+disconnect when the origin changes and must retain unsaved drafts for recovery.
+
+## Remembered browser access security gate
+
+The proposed clean-bookmark, browser-initiated first approval is **blocked**
+under the current plain-HTTP loopback origin and same-user requirement. It has
+not been implemented. The present one-time CLI bootstrap remains the supported
+way to authorize a new tab after its previous session is gone.
+
+A browser that reconnects silently after tab closure and daemon restart must
+keep a durable capability. While Macrowhisper is stopped, another local account
+or process can bind `127.0.0.1:49172` (or another saved port). If the owner
+opens the bookmark then, that process serves JavaScript under the same browser
+origin. It can read a persistent web credential, or invoke a nonextractable
+WebCrypto key held for that origin. A matching Host or Origin header proves
+which browser origin sent a request, not which process served its page. A
+one-time native approval prompt would authorize the initial registration but
+would not fix this later origin takeover. A browser-generated identifier with
+only server-side records is cloneable and is not an authenticator.
+
+The current boundary relies on a same-user Unix-socket bootstrap, short-lived
+in-memory server tokens, and a tab-scoped working session. Exact Host/Origin
+checks, no CORS, and authenticated reads and writes still prevent ordinary
+cross-origin websites from accessing the editor. Do not put durable browser
+credentials in `localStorage`, cookies, IndexedDB, or origin-scoped browser keys
+until a service identity that survives port takeover is proved. Keep approval
+requests bounded and fail closed on cancel, timeout, lock, or user switching if
+an approval flow is later developed.
+
+Options for a future design are a signed native browser channel, a locally
+trusted HTTPS identity, or a platform authenticator with user presence on
+renewal. Each adds installation or interaction requirements and requires a new
+product decision. The existing AppKit folder-picker bridge shows that a
+LaunchAgent can request UI in an active login session, but it does not prove
+prompt delivery while locked or during fast user switching. Any new design
+needs signed LaunchAgent and second-account port-takeover tests before release.
+
+Release verification still needs an explicitly authorized connected runtime
+session for Safari and Chromium, normal and alternate ports, the live port
+handoff, keyboard and VoiceOver operation, light and dark themes, narrow
+windows, and 200% zoom. Isolated frontend and Swift tests, signed builds, and
+fixture previews cannot establish those platform behaviors. The script archive
+and Homebrew fixture layouts can be checked offline; publishing a matching
+Homebrew archive and formula remains a coordinated release step.
 
 ## Product goal and decisions
 
@@ -171,7 +223,9 @@ Keep the clean address separate from the credential-bearing opening URL. Prefer 
 
 The implementation uses an origin-scoped bearer session in tab
 `sessionStorage`, supplied explicitly on API requests, with an eight-hour
-server-side expiry and invalidation on daemon restart. A clean-URL reload in
+server-side idle expiry extended on authenticated requests and invalidation on
+daemon restart or listener port change. The browser's initial expiry metadata
+is not used to reject a still-active tab session after reload. A clean-URL reload in
 the same tab normally remains connected; a new tab or bookmark requires `-e`
 or `--editor-url` again. Cookies are intentionally not used for this local
 credential flow. The security rationale remains documented in [RFC 6265,
@@ -265,9 +319,10 @@ Frontend design work and backend transaction work can proceed independently with
 
 ## Remaining decisions to resolve during implementation
 
-The engineering choices are now explicit: the default port is `49172` with an
-OS-selected loopback fallback; sessions are bearer tokens in tab-scoped
-`sessionStorage`, valid for up to eight hours and invalidated on daemon restart;
+The engineering choices are now explicit: the default preferred port is `49172`
+with an OS-selected loopback fallback; sessions are bearer tokens in tab-scoped
+`sessionStorage`, valid for eight hours of inactivity and invalidated on daemon
+restart or listener port change;
 the browser uses bounded polling; and the compatible resource layout is
 `bin/macrowhisper` plus `share/macrowhisper/macrowhisper-schema.json` and
 `share/macrowhisper/editor/{index.html,assets/...}`. The remaining product scope

@@ -300,12 +300,113 @@ replace_installer_metadata() {
   grep -q "^EXPECTED_HASH=\"$hash\"$" "$INSTALL_SCRIPT" || fail "Failed to update installer hash."
 }
 
+verify_formula_layout() {
+  formula="$1"
+  [ -f "$formula" ] || fail "Homebrew formula not found: $formula"
+
+  grep -Fq 'bin.install "bin/macrowhisper"' "$formula" \
+    || fail "Homebrew formula has a stale install layout; expected bin/macrowhisper from the release archive."
+  grep -Fq 'share_dir.install "share/macrowhisper/macrowhisper-schema.json"' "$formula" \
+    || fail "Homebrew formula has a stale install layout; expected the nested Macrowhisper schema path."
+  grep -Fq 'share_dir.install "share/macrowhisper/editor"' "$formula" \
+    || fail "Homebrew formula has a stale install layout; expected the nested editor directory to be installed."
+  grep -Fq 'editor_index = share/"macrowhisper/editor/index.html"' "$formula" \
+    || fail "Homebrew formula test does not check the installed editor entry point."
+  grep -Fq 'editor_assets = share/"macrowhisper/editor/assets"' "$formula" \
+    || fail "Homebrew formula test does not check the installed editor assets directory."
+  grep -Fq 'asset_files = Dir[(editor_assets/"**/*").to_s].select { |path| File.file?(path) }' "$formula" \
+    || fail "Homebrew formula test does not search for installed editor asset files."
+  grep -Fq 'assert_predicate editor_index, :exist?' "$formula" \
+    || fail "Homebrew formula test does not require the installed editor entry point."
+  grep -Fq 'assert_operator asset_files.length, :>, 0' "$formula" \
+    || fail "Homebrew formula test does not require at least one installed editor asset."
+  ! grep -Fq 'bin.install "macrowhisper"' "$formula" \
+    || fail "Homebrew formula still installs the old flat archive binary path."
+  ! grep -Fq 'share_dir.install "macrowhisper-schema.json"' "$formula" \
+    || fail "Homebrew formula still installs the old flat archive schema path."
+}
+
+verify_formula_repository_scope() {
+  formula_path="$1"
+  require_formula_change="${2:-0}"
+  [ ! -L "$formula_path" ] || fail "Homebrew formula must be a regular tracked file: $formula_path"
+
+  FORMULA_REPO_CHECK="$(git -C "$(dirname -- "$formula_path")" rev-parse --show-toplevel)" \
+    || fail "Could not find the Homebrew formula repository for $formula_path"
+  case "$formula_path" in
+    "$FORMULA_REPO_CHECK"/*) FORMULA_RELATIVE_CHECK="${formula_path#"$FORMULA_REPO_CHECK"/}" ;;
+    *) fail "Homebrew formula is outside its Git repository: $formula_path" ;;
+  esac
+  git -C "$FORMULA_REPO_CHECK" ls-files --error-unmatch "$FORMULA_RELATIVE_CHECK" >/dev/null 2>&1 \
+    || fail "Homebrew formula is not tracked by its repository: $formula_path"
+
+  staged_formula_changes="$(git -C "$FORMULA_REPO_CHECK" diff --cached --name-only)"
+  unstaged_formula_changes="$(git -C "$FORMULA_REPO_CHECK" diff --name-only)"
+  untracked_formula_changes="$(git -C "$FORMULA_REPO_CHECK" ls-files --others --exclude-standard)"
+  [ -z "$untracked_formula_changes" ] \
+    || fail "The Homebrew formula repository has unrelated untracked files:\n$untracked_formula_changes"
+  for changed_paths in "$staged_formula_changes" "$unstaged_formula_changes"; do
+    case "$changed_paths" in
+      ''|"$FORMULA_RELATIVE_CHECK") ;;
+      *) fail "Only the prepared Homebrew formula may be changed in its repository; found:\n$changed_paths" ;;
+    esac
+  done
+  if [ "$require_formula_change" -eq 1 ]; then
+    [ "$staged_formula_changes" = "$FORMULA_RELATIVE_CHECK" ] \
+      || [ "$unstaged_formula_changes" = "$FORMULA_RELATIVE_CHECK" ] \
+      || fail "Expected exactly one uncommitted Homebrew formula update."
+  fi
+}
+
+verify_formula_migration() {
+  formula_path="$1"
+  verify_formula_layout "$formula_path"
+  verify_formula_repository_scope "$formula_path"
+  if [ -z "$staged_formula_changes" ] && [ -z "$unstaged_formula_changes" ]; then
+    return
+  fi
+
+  ruby - "$formula_path" "$FORMULA_REPO_CHECK" "$FORMULA_RELATIVE_CHECK" <<'RUBY' || fail "The sibling formula contains changes beyond the reviewed editor-layout migration."
+path, repo, relative = ARGV
+head = IO.popen(["git", "-C", repo, "show", "HEAD:#{relative}"], &:read)
+abort unless $?.success?
+current = File.read(path)
+install = ->(source) { source[/^  def install\n(.*?)^  end/m, 1] || abort }
+commands = ->(body) { body.lines.map(&:strip).reject { |line| line.empty? || line.start_with?("#") } }
+abort unless commands.call(install.call(head)).include?('bin.install "macrowhisper"')
+abort unless commands.call(install.call(head)).include?('share_dir.install "macrowhisper-schema.json"')
+expected_install = [
+  'bin.install "bin/macrowhisper"',
+  'share_dir = share/"macrowhisper"',
+  'share_dir.install "share/macrowhisper/macrowhisper-schema.json"',
+  'share_dir.install "share/macrowhisper/editor"',
+]
+abort unless commands.call(install.call(current)) == expected_install
+metadata = ->(source) { source.lines.grep(/^\s*url "|^\s*sha256 "|^\s*assert_match "macrowhisper version /) }
+abort unless metadata.call(head) == metadata.call(current)
+added_checks = [
+  '    # Test that the connected editor entry point and built assets are installed',
+  '    editor_index = share/"macrowhisper/editor/index.html"',
+  '    assert_predicate editor_index, :exist?, "Editor entry point should be installed"',
+  '    editor_assets = share/"macrowhisper/editor/assets"',
+  '    asset_files = Dir[(editor_assets/"**/*").to_s].select { |path| File.file?(path) }',
+  '    assert_operator asset_files.length, :>, 0, "Editor assets should be installed"',
+]
+abort unless added_checks.all? { |line| current.lines.count { |entry| entry.chomp == line } == 1 }
+normalize = ->(source, remove) {
+  source = source.sub(/^  def install\n.*?^  end\n?/m, "") || abort
+  source = source.lines.reject { |line| remove.include?(line.chomp) }.join
+  source.lines.reject { |line| line.strip.empty? }.join
+}
+abort unless normalize.call(head, []) == normalize.call(current, added_checks)
+RUBY
+}
+
 replace_formula_metadata() {
   version="$1"
   hash="$2"
   [ -f "$FORMULA_PATH" ] || fail "Homebrew formula not found: $FORMULA_PATH"
-  formula_repo="$(git -C "$(dirname "$FORMULA_PATH")" rev-parse --show-toplevel)"
-  [ -z "$(git -C "$formula_repo" status --porcelain)" ] || fail "The Homebrew formula repository must be clean."
+  verify_formula_migration "$FORMULA_PATH"
 
   /usr/bin/perl -0pi -e "s#releases/download/v[0-9.]+/macrowhisper-[0-9.]+-macos\\.tar\\.gz#releases/download/v$version/macrowhisper-$version-macos.tar.gz#g; s/^  sha256 \"[0-9a-f]+\"/  sha256 \"$hash\"/m; s/macrowhisper version [0-9.]+/macrowhisper version $version/g" "$FORMULA_PATH"
   grep -q "releases/download/v$version/macrowhisper-$version-macos.tar.gz" "$FORMULA_PATH" || fail "Failed to update formula URL."
@@ -372,10 +473,7 @@ draft_release() {
   [ -f "$SCHEMA_PATH" ] || fail "Schema file not found: $SCHEMA_PATH"
   [ -d "$ROOT_DIR/editor" ] || fail "Editor source directory not found: $ROOT_DIR/editor"
   [ -f "$FORMULA_PATH" ] || fail "Formula file not found: $FORMULA_PATH"
-  gh auth status >/dev/null 2>&1 || fail "GitHub CLI is not authenticated."
-  verify_notary_access
-  ! gh release view "v$version" --repo "$GITHUB_REPO" >/dev/null 2>&1 \
-    || fail "A GitHub release for v$version already exists."
+  verify_formula_migration "$FORMULA_PATH"
 
   changed_files="$(git -C "$ROOT_DIR" status --porcelain | sed 's/^...//')"
   for changed_file in $changed_files; do
@@ -385,9 +483,14 @@ draft_release() {
     esac
   done
 
+  gh auth status >/dev/null 2>&1 || fail "GitHub CLI is not authenticated."
+  verify_notary_access
+  ! gh release view "v$version" --repo "$GITHUB_REPO" >/dev/null 2>&1 \
+    || fail "A GitHub release for v$version already exists."
+
   if [ "$dry_run" -eq 1 ]; then
     info "Draft preflight passed for v$version"
-    echo "No build, signing, notarization, GitHub, or formula changes were made."
+    echo "No build, signing, notarization, packaging, GitHub, or formula changes were made."
     return
   fi
 
@@ -543,13 +646,8 @@ publish_release() {
   [ "$current_branch" = "$release_branch" ] || fail "Switch to $release_branch before publishing."
   [ -z "$(git -C "$ROOT_DIR" status --porcelain)" ] || fail "Macrowhisper release branch is not clean."
 
-  formula_repo="$(git -C "$(dirname "$FORMULA_PATH")" rev-parse --show-toplevel)"
-  formula_relative="${FORMULA_PATH#"$formula_repo"/}"
-  git -C "$formula_repo" ls-files --error-unmatch "$formula_relative" >/dev/null 2>&1 \
-    || fail "Formula is not tracked by its repository: $FORMULA_PATH"
-  formula_changed_files="$(git -C "$formula_repo" status --porcelain | sed 's/^...//')"
-  [ "$formula_changed_files" = "$formula_relative" ] \
-    || fail "Expected exactly one uncommitted formula update; found:\n${formula_changed_files:-none}"
+  verify_formula_repository_scope "$FORMULA_PATH" 1
+  formula_repo="$FORMULA_REPO_CHECK"
 
   if [ "$assume_yes" -ne 1 ]; then
     printf 'Publish %s and push release metadata? [y/N] ' "$tag"

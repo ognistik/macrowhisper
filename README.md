@@ -78,6 +78,9 @@ browser:
 ```bash
 macrowhisper --editor       # open a fresh authenticated link
 macrowhisper --editor-url   # print the fresh link without opening a browser
+macrowhisper --set-editor-port 52000 # prefer another loopback port
+macrowhisper --get-editor-port       # show preference and actual address
+macrowhisper --reset-editor-port     # prefer built-in port 49172 again
 ```
 
 The editor is bound to `127.0.0.1` and currently writes only Defaults and
@@ -87,6 +90,9 @@ canonical JSON file or the CLI for those action types. The separate Vite preview
 is fixture-backed throughout.
 See the [local configuration editor guide](docs/editor.md) for sessions,
 conflicts, invalid files, and the complete scope.
+Port preferences apply to a running editor listener immediately without
+restarting transcription automation. A new browser tab still needs a fresh
+`--editor` or `--editor-url` link to authenticate.
 
 ## Configuration
 
@@ -171,6 +177,9 @@ macrowhisper --service-status
 macrowhisper --restart-service
 macrowhisper --editor
 macrowhisper --editor-url
+macrowhisper --set-editor-port <port>
+macrowhisper --get-editor-port
+macrowhisper --reset-editor-port
 ```
 
 Runtime and action commands use the running service:
