@@ -57,6 +57,11 @@ private func runEditorCommandCLIRegression() throws {
         ["--editor", "-e", "--get-editor-url", "-eu"],
         "only the current editor command flags are recognized"
     )
+    assertEqual(
+        try EditorCommandCLI.parse(arguments: ["--verbose", "-e"]),
+        .open,
+        "verbose output may accompany an editor opening command"
+    )
 
     assertThrows(.multipleCommands, "conflicting open aliases fail") {
         _ = try EditorCommandCLI.parse(arguments: ["--editor", "-e"])
@@ -66,6 +71,15 @@ private func runEditorCommandCLIRegression() throws {
     }
     assertThrows(.multipleCommands, "conflicting print URL aliases fail") {
         _ = try EditorCommandCLI.parse(arguments: ["--get-editor-url", "-eu"])
+    }
+    assertThrows(.unexpectedArguments, "unknown arguments do not silently open the editor") {
+        _ = try EditorCommandCLI.parse(arguments: ["-e", "--bogus"])
+    }
+    assertThrows(.unexpectedArguments, "another command cannot be silently ignored") {
+        _ = try EditorCommandCLI.parse(arguments: ["--get-editor-url", "--get-config"])
+    }
+    assertThrows(.unexpectedArguments, "URL-only output cannot enable console diagnostics") {
+        _ = try EditorCommandCLI.parse(arguments: ["-eu", "--verbose"])
     }
 }
 

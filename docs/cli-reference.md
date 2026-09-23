@@ -98,6 +98,9 @@ fails, use `--get-editor-url` and paste that fresh URL into a browser.
 `--get-editor-url` writes only the URL to standard output; failures go to
 standard error and return a nonzero status. Both commands require a reachable
 daemon; they do not start one automatically.
+Use one editor opening command per invocation. `--editor` may be combined with
+`--verbose`; `--get-editor-url` rejects extra arguments to keep its output
+URL-only.
 
 The daemon binds the editor to `127.0.0.1`. It tries port `49172` and uses an
 OS-selected available loopback port when that port is occupied. The URL always

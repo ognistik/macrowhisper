@@ -813,7 +813,7 @@ do {
 // daemon startup. They must talk to the existing same-user daemon rather than
 // creating a second process with a competing configuration/socket.
 do {
-    if let editorCommand = try EditorCommandCLI.parse(arguments: args) {
+    if let editorCommand = try EditorCommandCLI.parse(arguments: Array(args.dropFirst())) {
         let editorCommunication = SocketCommunication(socketPath: socketPath)
         guard let bootstrapResponse = editorCommunication.sendCommand(.editorBootstrap),
               let responseData = bootstrapResponse.data(using: .utf8),
