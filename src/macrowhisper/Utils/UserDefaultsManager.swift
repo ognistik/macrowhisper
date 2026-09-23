@@ -117,6 +117,7 @@ class UserDefaultsManager {
     struct ConfigKeys {
         static let configPath = "MacrowhisperConfigPath"
         static let editorPort = "com.macrowhisper.editor.preferredPort"
+        static let editorDisabled = "com.macrowhisper.editor.disabled"
         /// A property-list dictionary whose keys are canonical configuration
         /// paths and whose values encode an ordered pin list plus its last-use
         /// ordinal. Empty lists have no entry, and no individual pin keys are
@@ -173,6 +174,27 @@ class UserDefaultsManager {
     }
 
     // MARK: - Editor Listener Preference
+
+    /// An absent preference preserves the normal enabled editor. A malformed
+    /// stored value fails closed rather than silently reopening the listener.
+    func isEditorEnabled() -> Bool {
+        guard let stored = userDefaults.object(forKey: ConfigKeys.editorDisabled) else {
+            return true
+        }
+        guard let disabled = stored as? Bool else { return false }
+        return !disabled
+    }
+
+    /// This user-wide preference is independent of the selected JSON file.
+    /// Enabling removes the opt-out key to restore the built-in default.
+    func setEditorEnabled(_ enabled: Bool) {
+        if enabled {
+            userDefaults.removeObject(forKey: ConfigKeys.editorDisabled)
+        } else {
+            userDefaults.set(true, forKey: ConfigKeys.editorDisabled)
+        }
+        synchronize()
+    }
 
     /// Return a valid saved port, or nil when no preference is stored.
     /// Malformed or out-of-range values are ignored so they cannot prevent

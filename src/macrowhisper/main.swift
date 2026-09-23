@@ -737,7 +737,7 @@ private func editorCommandFailure(_ message: String) -> Never {
     exit(1)
 }
 
-private struct SocketEditorPortCLIDaemon: EditorPortCLIDaemon {
+private struct SocketEditorPortCLIDaemon: EditorPortCLIDaemon, EditorAccessCLIDaemon {
     let communication: SocketCommunication
 
     func probeDaemonStatus() -> EditorPortCLIDaemonStatus {
@@ -761,6 +761,14 @@ private struct SocketEditorPortCLIDaemon: EditorPortCLIDaemon {
 
     func resetEditorPort() -> String? {
         communication.sendCommand(.resetEditorPort)
+    }
+
+    func getEditorAccessStatus() -> String? {
+        communication.sendCommand(.editorAccessStatus)
+    }
+
+    func setEditorEnabled(_ enabled: Bool) -> String? {
+        communication.sendCommand(enabled ? .enableEditor : .disableEditor)
     }
 }
 
@@ -786,6 +794,25 @@ if args.contains("--debug-ax-tree") {
     redactedLogsEnabled = false
     debugDumpFrontAppAccessibilityTree(maxDepth: 8)
     exit(0)
+}
+
+// Editor access can be switched without starting or restarting automation.
+do {
+    let handler = EditorAccessCLIHandler(
+        preferences: { UserDefaultsManager.shared },
+        daemon: { SocketEditorPortCLIDaemon(communication: SocketCommunication(socketPath: socketPath)) }
+    )
+    if let outcome = try handler.execute(arguments: Array(args.dropFirst())) {
+        switch outcome {
+        case .success(let output):
+            print(output)
+            exit(0)
+        case .failure(let message):
+            editorCommandFailure(message)
+        }
+    }
+} catch {
+    editorCommandFailure(error.localizedDescription)
 }
 
 // Editor-port preferences are quick commands. If the daemon is running,
@@ -814,9 +841,17 @@ do {
 // creating a second process with a competing configuration/socket.
 do {
     if let editorCommand = try EditorCommandCLI.parse(arguments: Array(args.dropFirst())) {
+        guard UserDefaultsManager.shared.isEditorEnabled() else {
+            editorCommandFailure("The browser editor is disabled. Run --enable-editor to turn it on.")
+        }
         let editorCommunication = SocketCommunication(socketPath: socketPath)
-        guard let bootstrapResponse = editorCommunication.sendCommand(.editorBootstrap),
-              let responseData = bootstrapResponse.data(using: .utf8),
+        guard let bootstrapResponse = editorCommunication.sendCommand(.editorBootstrap) else {
+            editorCommandFailure("The running macrowhisper daemon could not provide an editor URL. Start the daemon and try again.")
+        }
+        if bootstrapResponse.hasPrefix("ERROR:") {
+            editorCommandFailure(String(bootstrapResponse.dropFirst("ERROR:".count)).trimmingCharacters(in: .whitespaces))
+        }
+        guard let responseData = bootstrapResponse.data(using: .utf8),
               let payload = try? JSONDecoder().decode(EditorBootstrapCLIResponse.self, from: responseData),
               !payload.bootstrapURL.isEmpty,
               URL(string: payload.bootstrapURL) != nil else {
@@ -1695,7 +1730,7 @@ if args.count > 1 {
         "--install-service", "--start-service", "--stop-service", "--restart-service", 
         "--uninstall-service", "--service-status", "--test-update-dialog", "--test-version", 
         "--test-description", "--version-state", "--version-clear", "--debug-ax-tree",
-    ] + EditorCommandCLI.recognizedFlags + ["--set-editor-port", "--get-editor-port", "-ep", "--reset-editor-port"]
+    ] + EditorCommandCLI.recognizedFlags + EditorAccessCLICommand.recognizedFlags + ["--set-editor-port", "--get-editor-port", "-ep", "--reset-editor-port"]
     let allValidCommands = validDaemonArgs + validQuickCommands + requireDaemonCommands
     
     // Check for unrecognized arguments (skip the program name at index 0)
@@ -1788,6 +1823,9 @@ func printHelp() {
       -eu, --get-editor-url         Print a fresh authenticated editor URL only
 
     EDITOR LISTENER (work without running instance; apply immediately when it is running):
+      --disable-editor              Stop the browser listener and save the opt-out
+      --enable-editor               Start the browser listener and clear the opt-out
+      --get-editor-status           Show saved access setting and actual listener address
       --set-editor-port <port>      Save and apply a preferred loopback port (1024–65535)
       -ep, --get-editor-port        Show the preferred port and actual bound address
       --reset-editor-port           Return to the built-in preferred port (49172)
@@ -2229,7 +2267,10 @@ let editorServer = EditorServer(
     preferredPort: editorPortPreferences.getEditorPort()
 )
 socketCommunication.setEditorBootstrapHandler { [weak editorServer] in
-    editorServer?.issueBootstrapPayloadJSON()
+    guard editorPortPreferences.isEditorEnabled() else {
+        return "ERROR: The browser editor is disabled. Run --enable-editor to turn it on."
+    }
+    return editorServer?.issueBootstrapPayloadJSON()
 }
 socketCommunication.setEditorPortHandlers(
     status: { [weak editorServer, weak editorPortPreferences] in
@@ -2256,6 +2297,18 @@ socketCommunication.setEditorPortHandlers(
         }
 
         do {
+            if !editorServer.isRunning {
+                try editorServer.setPreferredPortWhileStopped(requestedPort)
+                if shouldReset {
+                    editorPortPreferences.resetEditorPort()
+                } else {
+                    _ = editorPortPreferences.setEditorPort(requestedPort)
+                }
+                let description = shouldReset
+                    ? "Preferred editor port reset to the built-in default \(requestedPort)."
+                    : "Preferred editor port saved as \(requestedPort)."
+                return "\(description)\nActual bound port: unavailable (editor listener is stopped)\nEditor address: unavailable"
+            }
             let change = try editorServer.changePreferredPort(to: requestedPort)
             if shouldReset {
                 editorPortPreferences.resetEditorPort()
@@ -2276,16 +2329,47 @@ socketCommunication.setEditorPortHandlers(
         }
     }
 )
-socketCommunication.startServer(configManager: configManager)
-
+socketCommunication.setEditorAccessHandlers(
+    status: { [weak editorServer] in
+        guard let editorServer else { return nil }
+        let setting = editorPortPreferences.isEditorEnabled() ? "enabled" : "disabled"
+        let listener = editorServer.isRunning ? "running" : "stopped"
+        return "Editor status: \(setting)\nEditor listener: \(listener)\nEditor address: \(editorServer.cleanAddress ?? "unavailable")"
+    },
+    update: { [weak editorServer] enabled in
+        guard let editorServer else { return "ERROR: Editor listener is unavailable" }
+        do {
+            if enabled {
+                if !editorServer.isRunning {
+                    try editorServer.setPreferredPortWhileStopped(editorPortPreferences.getEditorPort())
+                    try editorServer.start()
+                }
+                editorPortPreferences.setEditorEnabled(true)
+                return "Editor status: enabled\nEditor listener: running\nEditor address: \(editorServer.cleanAddress ?? "unavailable")"
+            }
+            try editorServer.stopAfterDraining()
+            editorPortPreferences.setEditorEnabled(false)
+            return "Editor status: disabled\nEditor listener: stopped\nEditor address: unavailable"
+        } catch {
+            return "ERROR: Could not \(enabled ? "enable" : "disable") the browser editor: \(error.localizedDescription). The saved setting was not changed."
+        }
+    }
+)
 // The editor is auxiliary to transcription automation. If its listener or
 // resources are unavailable, keep the daemon and existing CLI/socket behavior
 // running and report the editor failure through logs.
-do {
-    try editorServer.start()
-} catch {
-    logWarning("Editor server unavailable; macrowhisper automation will continue: \(error.localizedDescription)")
+if editorPortPreferences.isEditorEnabled() {
+    do {
+        try editorServer.start()
+    } catch {
+        logWarning("Editor server unavailable; macrowhisper automation will continue: \(error.localizedDescription)")
+    }
+} else {
+    logInfo("Browser editor disabled by saved preference; automation will continue")
 }
+// Begin accepting CLI commands only after the initial editor preference has
+// been applied, so an arriving disable cannot race startup into a listener.
+socketCommunication.startServer(configManager: configManager)
 
 if !configuredRecordingsFolderExists() {
     beginPersistentWatchPathRecovery()

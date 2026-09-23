@@ -201,6 +201,76 @@ private func openPartialEditorRequest(port: UInt16, writeRequest: Bool = false) 
     return socket
 }
 
+private func openPartialEditorEditRequest(
+    port: UInt16,
+    headers: [String: String],
+    body: Data,
+    sentBodyBytes: Int
+) throws -> Int32 {
+    let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+    guard socket >= 0 else { throw NSError(domain: "EditorServerRegression", code: 33) }
+    var noSignal: Int32 = 1
+    _ = withUnsafePointer(to: &noSignal) {
+        setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, $0, socklen_t(MemoryLayout<Int32>.size))
+    }
+
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_port = port.bigEndian
+    var loopback = in_addr()
+    guard inet_pton(AF_INET, "127.0.0.1", &loopback) == 1 else {
+        close(socket)
+        throw NSError(domain: "EditorServerRegression", code: 34)
+    }
+    address.sin_addr = loopback
+    let connected = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        }
+    }
+    guard connected == 0 else {
+        let error = errno
+        close(socket)
+        throw NSError(domain: "EditorServerRegression", code: 35, userInfo: [NSLocalizedDescriptionKey: "connect failed with errno \(error)"])
+    }
+    guard sentBodyBytes > 0, sentBodyBytes < body.count else {
+        close(socket)
+        throw NSError(domain: "EditorServerRegression", code: 36)
+    }
+
+    var requestText = "POST /api/config/edits HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\n"
+    for (name, value) in headers {
+        requestText += "\(name): \(value)\r\n"
+    }
+    requestText += "Content-Length: \(body.count)\r\n\r\n"
+    try sendAll(Data(requestText.utf8), to: socket)
+    try sendAll(Data(body.prefix(sentBodyBytes)), to: socket)
+    return socket
+}
+
+private final class DrainResultBox {
+    private let lock = NSLock()
+    private var result: DrainOutcome?
+
+    func set(_ result: DrainOutcome) {
+        lock.lock()
+        self.result = result
+        lock.unlock()
+    }
+
+    func get() -> DrainOutcome? {
+        lock.lock()
+        defer { lock.unlock() }
+        return result
+    }
+}
+
+private enum DrainOutcome {
+    case succeeded
+    case failed(String)
+}
+
 private func pinnedActionsPath(configPath: String) -> String {
     let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
     let encoded = configPath.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
@@ -304,6 +374,169 @@ private func encoded<T: Encodable>(_ value: T) throws -> Data {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
     return try encoder.encode(value)
+}
+
+private func runEditorServerDisableRegression(resourceRoot: URL) throws {
+    let root = try makeTemporaryRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let configPath = root.appendingPathComponent("disable-config.json")
+    try write(
+        """
+        {
+          "configVersion": 3,
+          "defaults": {
+            "watch": "/tmp/macrowhisper-editor-disable-watch",
+            "actionDelay": 0.25
+          },
+          "inserts": { "paste": { "action": ".autoPaste" } }
+        }
+        """,
+        to: configPath
+    )
+
+    let reservedPort = try occupyLoopbackPort()
+    let preferredPort = reservedPort.port
+    close(reservedPort.socket)
+
+    let manager = ConfigurationManager(configPath: configPath.path)
+    let server = EditorServer(
+        configManager: manager,
+        resourceResolver: EditorResourceResolver(roots: [resourceRoot]),
+        preferredPort: preferredPort,
+        connectionDrainTimeout: 2
+    )
+    try server.start()
+    defer { server.stop() }
+    guard server.port == preferredPort,
+          let bootstrapJSON = server.issueBootstrapPayloadJSON(),
+          let bootstrapData = bootstrapJSON.data(using: .utf8) else {
+        throw NSError(domain: "EditorServerRegression", code: 37, userInfo: [NSLocalizedDescriptionKey: "test listener did not bind its preferred port"])
+    }
+    let bootstrap = try JSONDecoder().decode(EditorBootstrapResponse.self, from: bootstrapData)
+    guard let oldBootstrapToken = bootstrapToken(from: bootstrap.bootstrapURL) else {
+        throw NSError(domain: "EditorServerRegression", code: 38)
+    }
+    let sessionResponse = try request(
+        port: preferredPort,
+        method: "POST",
+        path: "/api/session",
+        headers: ["X-Macrowhisper-Bootstrap": oldBootstrapToken]
+    )
+    let session = try decode(EditorSessionResponse.self, sessionResponse)
+    guard let pendingBootstrapJSON = server.issueBootstrapPayloadJSON(),
+          let pendingBootstrapData = pendingBootstrapJSON.data(using: .utf8),
+          let pendingBootstrapToken = bootstrapToken(
+            from: try JSONDecoder().decode(EditorBootstrapResponse.self, from: pendingBootstrapData).bootstrapURL
+          ) else {
+        throw NSError(domain: "EditorServerRegression", code: 44)
+    }
+
+    let snapshot = manager.configurationSnapshot()
+    let saveBody = try encoded(EditorEditRequest(
+        expectedRevision: snapshot.revision,
+        edits: [ConfigurationEdit(
+            path: ["defaults", "actionDelay"],
+            operation: .set,
+            value: .number(4.5)
+        )]
+    ))
+    let saveHeaders = [
+        "Authorization": "Bearer \(session.sessionToken)",
+        "Origin": "http://127.0.0.1:\(preferredPort)",
+        "Content-Type": "application/json"
+    ]
+    let partialSaveSocket = try openPartialEditorEditRequest(
+        port: preferredPort,
+        headers: saveHeaders,
+        body: saveBody,
+        sentBodyBytes: 1
+    )
+
+    let drainResult = DrainResultBox()
+    let drainFinished = DispatchSemaphore(value: 0)
+    DispatchQueue.global(qos: .userInitiated).async {
+        do {
+            try server.stopAfterDraining()
+            drainResult.set(.succeeded)
+        } catch {
+            drainResult.set(.failed(error.localizedDescription))
+        }
+        drainFinished.signal()
+    }
+    Thread.sleep(forTimeInterval: 0.05)
+    try sendAll(Data(saveBody.dropFirst()), to: partialSaveSocket)
+    guard drainFinished.wait(timeout: .now() + 4) == .success else {
+        close(partialSaveSocket)
+        throw NSError(domain: "EditorServerRegression", code: 39, userInfo: [NSLocalizedDescriptionKey: "listener disable did not finish draining the accepted save"])
+    }
+    close(partialSaveSocket)
+    guard let result = drainResult.get() else {
+        throw NSError(domain: "EditorServerRegression", code: 40)
+    }
+    if case .failed(let message) = result {
+        throw NSError(domain: "EditorServerRegression", code: 41, userInfo: [NSLocalizedDescriptionKey: "listener disable failed while draining the save: \(message)"])
+    }
+    assertTrue(!server.isRunning && server.port == nil, "successful drain disables the listener")
+    assertTrue(
+        manager.configurationSnapshot().config.defaults.actionDelay == 4.5,
+        "an accepted configuration save completes before disable returns"
+    )
+    assertTrue(!canConnectToLoopback(port: preferredPort), "disabled listener releases its preferred port")
+    assertTrue(server.issueBootstrapPayloadJSON() == nil, "disabled listener issues no new bootstrap token")
+
+    try server.start()
+    assertTrue(server.port == preferredPort, "immediate re-enable reclaims the same preferred port")
+    let staleBootstrap = try request(
+        port: preferredPort,
+        method: "POST",
+        path: "/api/session",
+        headers: ["X-Macrowhisper-Bootstrap": pendingBootstrapToken]
+    )
+    assertTrue(staleBootstrap.status == 401, "disable invalidates unused bootstrap tokens across re-enable")
+    let staleSession = try request(
+        port: preferredPort,
+        method: "GET",
+        path: "/api/config",
+        headers: ["Authorization": "Bearer \(session.sessionToken)"]
+    )
+    assertTrue(staleSession.status == 401, "disable invalidates bearer sessions across re-enable")
+
+    guard let freshBootstrapJSON = server.issueBootstrapPayloadJSON(),
+          let freshBootstrapData = freshBootstrapJSON.data(using: .utf8) else {
+        throw NSError(domain: "EditorServerRegression", code: 42)
+    }
+    let freshBootstrap = try JSONDecoder().decode(EditorBootstrapResponse.self, from: freshBootstrapData)
+    guard let freshToken = bootstrapToken(from: freshBootstrap.bootstrapURL) else {
+        throw NSError(domain: "EditorServerRegression", code: 43)
+    }
+    let freshSessionResponse = try request(
+        port: preferredPort,
+        method: "POST",
+        path: "/api/session",
+        headers: ["X-Macrowhisper-Bootstrap": freshToken]
+    )
+    let freshSession = try decode(EditorSessionResponse.self, freshSessionResponse)
+
+    let partialRequestSocket = try openPartialEditorRequest(port: preferredPort)
+    Thread.sleep(forTimeInterval: 0.05)
+    var disableTimedOut = false
+    do {
+        try server.stopAfterDraining()
+    } catch {
+        disableTimedOut = error.localizedDescription.contains("disable deadline")
+    }
+    assertTrue(disableTimedOut, "disable reports a drain timeout for an incomplete accepted request")
+    assertTrue(server.isRunning && server.port == preferredPort, "failed disable retains the active listener")
+    close(partialRequestSocket)
+    let preservedSession = try request(
+        port: preferredPort,
+        method: "GET",
+        path: "/api/config",
+        headers: ["Authorization": "Bearer \(freshSession.sessionToken)"]
+    )
+    assertTrue(preservedSession.status == 200, "failed disable preserves existing bearer sessions")
+    try server.stopAfterDraining()
+    assertTrue(!server.isRunning, "listener can be disabled after the incomplete request closes")
 }
 
 private func runEditorServerRegression() throws {
@@ -1019,6 +1252,8 @@ private func runEditorServerRegression() throws {
         try request(port: idlePort, method: "GET", path: "/api/config", headers: bearer).status == 401,
         "an idle editor session still expires"
     )
+
+    try runEditorServerDisableRegression(resourceRoot: resourceRoot)
 }
 
 @main

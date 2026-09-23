@@ -390,6 +390,68 @@ final class EditorServer {
         source?.cancel()
     }
 
+    /// Disables only the editor listener. Accepted requests finish before
+    /// credentials are invalidated; an incomplete request keeps the listener
+    /// and preference unchanged so the CLI cannot falsely report success.
+    func stopAfterDraining() throws {
+        lifecycleLock.lock()
+        defer { lifecycleLock.unlock() }
+
+        let current = stateLock.withLock { (running, serverSocket, acceptSource) }
+        guard current.0 else { return }
+        guard current.1 >= 0, let source = current.2 else {
+            throw EditorServerError.invalidState
+        }
+
+        stateLock.withLock { acceptingConnections = false }
+        source.suspend()
+        acceptQueue.sync {}
+        let drainDeadline = DispatchTime.now() + connectionDrainTimeout
+        guard connectionDrainGroup.wait(timeout: drainDeadline) == .success else {
+            stateLock.withLock { acceptingConnections = true }
+            source.resume()
+            throw EditorServerError.disableDrainTimedOut
+        }
+
+        stateLock.withLock {
+            running = false
+            acceptingConnections = false
+            boundPort = nil
+            serverSocket = -1
+            acceptSource = nil
+            bootstrapTokens.removeAll(keepingCapacity: false)
+            sessions.removeAll(keepingCapacity: false)
+            folderPickerOperations.removeAll(keepingCapacity: false)
+            activeFolderPickerID = nil
+        }
+        // Wait for the cancel handler to close the old fd before acknowledging
+        // disable; an immediate enable must not fall back because our own old
+        // listener is still bound to the preferred port.
+        let closed = DispatchSemaphore(value: 0)
+        source.setCancelHandler {
+            close(current.1)
+            closed.signal()
+        }
+        source.resume()
+        source.cancel()
+        closed.wait()
+        logInfo("Editor listener disabled")
+    }
+
+    /// Update the next preferred bind while the listener is disabled. The
+    /// saved preference is written by the caller only after this succeeds.
+    func setPreferredPortWhileStopped(_ port: UInt16) throws {
+        guard (1024...65535).contains(Int(port)) else {
+            throw EditorServerError.invalidPreferredPort
+        }
+        lifecycleLock.lock()
+        defer { lifecycleLock.unlock() }
+        try stateLock.withLock {
+            guard !running else { throw EditorServerError.alreadyRunning }
+            preferredPort = port
+        }
+    }
+
     /// Replaces the loopback listener without restarting the daemon. The new
     /// listener is prepared first. Once the old listener stops accepting,
     /// previously accepted requests drain on the connection worker. If they
@@ -1419,7 +1481,10 @@ private enum EditorServerError: Error, LocalizedError {
     case invalidAddress
     case invalidPreferredPort
     case notRunning
+    case invalidState
+    case alreadyRunning
     case connectionDrainTimedOut
+    case disableDrainTimedOut
     case writeFailed(Int32)
 
     var errorDescription: String? {
@@ -1431,7 +1496,10 @@ private enum EditorServerError: Error, LocalizedError {
         case .invalidAddress: return "could not configure loopback editor address"
         case .invalidPreferredPort: return "preferred editor port must be from 1024 through 65535"
         case .notRunning: return "editor listener is not running"
+        case .invalidState: return "editor listener state is inconsistent"
+        case .alreadyRunning: return "editor listener is already running"
         case .connectionDrainTimedOut: return "accepted editor requests did not finish before the port-change deadline"
+        case .disableDrainTimedOut: return "accepted editor requests did not finish before the disable deadline"
         case .writeFailed(let code): return "could not write editor response (errno \(code))"
         }
     }

@@ -59,9 +59,15 @@ field. `--set-editor-port` and `--reset-editor-port` use same-user socket
 commands to rebind a running listener after accepted HTTP requests drain;
 `--get-editor-port` (`-ep`) reports both preference and actual address. Do not run
 those commands against the user's active service during isolated verification.
-The `editor-port-cli`, `editor-server`, and `userdefaults-editor-pins`
+Editor availability is a separate user-defaults preference, enabled by default.
+`--disable-editor` drains accepted requests, closes only the editor listener,
+and invalidates editor credentials; `--enable-editor` reopens it using the saved
+port. `--get-editor-status` reports the preference and listener address. These
+commands also save the next-start choice when no daemon is running. The
+`editor-access-cli`, `editor-port-cli`, `editor-server`, and `userdefaults-editor-pins`
 standalone runners below cover CLI routing and output with mocks, listener
-fallback and rollback, idle session extension, parsing, persistence, and reset
+fallback and rollback, disable/re-enable behavior, idle session extension,
+parsing, persistence, and reset
 without changing the active service or user defaults.
 
 For frontend development, install the pinned Node dependencies and build the
@@ -257,6 +263,7 @@ The compile inputs and runner names are:
 | `unix-socket-connection-probe` | `src/macrowhisper/Networking/UnixSocketConnectionProbe.swift` + `src/Tests/UnixSocketConnectionProbeRegression.swift` |
 | `userdefaults-editor-pins` | `src/macrowhisper/Utils/UserDefaultsManager.swift` + `src/Tests/UserDefaultsEditorPinsRegression.swift`; also covers editor-port preference and quick-command parsing |
 | `editor-port-cli` | `src/macrowhisper/Utils/UserDefaultsManager.swift` + `src/macrowhisper/Utils/EditorPortCLI.swift` + `src/Tests/EditorPortCLIRegression.swift`; uses in-memory preference and daemon mocks |
+| `editor-access-cli` | `src/macrowhisper/Utils/UserDefaultsManager.swift` + `src/macrowhisper/Utils/EditorPortCLI.swift` + `src/macrowhisper/Utils/EditorAccessCLI.swift` + `src/Tests/EditorAccessCLIRegression.swift`; uses in-memory preference and daemon mocks |
 | `editor-command-cli` | `src/macrowhisper/Utils/EditorCommandCLI.swift` + `src/Tests/EditorCommandCLIRegression.swift`; covers editor opening and authenticated URL flags |
 | `action-chain-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/ActionChainValidationRegression.swift` |
 | `input-condition-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/InputConditionValidationRegression.swift` |

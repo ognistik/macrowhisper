@@ -45,6 +45,15 @@ before the previous listener is retired, accepted requests drain before the
 new address is published, and failure retains the old listener and preference.
 The CLI reports the actual bound address, including fallback. Old tabs can
 disconnect when the origin changes and must retain unsaved drafts for recovery.
+Editor availability is a separate user-defaults opt-out. It is enabled by
+default and applies across configuration paths. `--disable-editor` drains
+accepted requests, stops the HTTP listener, and invalidates credentials without
+stopping transcription automation; `--enable-editor` starts the listener using
+the saved preferred port. `--get-editor-status` reports the saved state and
+actual listener address. With no daemon, the commands change or read only the
+saved next-start preference. Port preferences remain available while disabled
+but do not activate the listener. A failed disable retains the old listener and
+preference; a failed enable retains the disabled preference.
 
 ## Editor access boundary
 
@@ -309,7 +318,7 @@ As implementation lands, update root setup/basic usage, CLI help and [CLI refere
 | --- | --- |
 | Design the working controls | Complete for the fixture-backed React shell, Defaults and Insert screens, both themes, inheritance controls, placeholder insertion, blur saving, and error/conflict states. Continue the browser accessibility audit before release. |
 | Establish safe transactions | Implemented the manager-owned revision/disk transaction and focused regression seams. Keep valid/invalid/stale edits, failed writes, symlinks, unknown fields, and interleaved CLI/watcher/editor updates covered. |
-| Prove local access | Implemented loopback lifecycle, bounded resources, same-user bootstrap, auth/session handling, and CLI opening commands. Signed runtime verification of bind addresses, port fallback, `-e`/`-eu` opening and tab recovery, and failure states remains a release gate. |
+| Prove local access | Implemented loopback lifecycle, bounded resources, same-user bootstrap, auth/session handling, CLI opening commands, and a saved editor off switch. Signed runtime verification of bind addresses, port fallback, `-e`/`-eu` opening, disabling and re-enabling while running, tab recovery, and failure states remains a release gate. |
 | Connect the useful slice | Complete for the connected Defaults/Insert controls, Insert lifecycle, live synchronization, drafts, recovery, and actual canonical JSON changes. URL, Shortcut, Shell, and AppleScript actions are browsable through the same contextual rail and concrete selections open read-only panels; their type-specific editors remain future work. The Vite preview remains fixture-backed. |
 | Package and verify | Release and install scripts now build frontend assets first and package/validate the binary, schema, and editor tree. Build and verify a signed manual-test binary and exercise offline resource layouts and installer fixtures before publication. |
 | Expand action coverage | Reuse the proven architecture for URLs, Shortcuts, Shell, and AppleScript. Shell and AppleScript need code-oriented multiline editors that show decoded program text exactly: real source lines remain real lines, while language escapes such as `\n`, quotes, regexes, and backslashes remain code. Insert's hybrid newline presentation must not be applied to script source. Keep JSON serialization behind the backend boundary, preserve static source exactly, and apply action-type escaping only to resolved placeholder values. Add round-trip coverage before optional advanced builders or execution previews. |
@@ -323,6 +332,7 @@ Frontend design work and backend transaction work can proceed independently with
 - Immediate toggle changes, blur commits, IME entry, placeholder insertion, long payloads, contextual group browsing, concrete action navigation, Defaults navigation, deletion references, and failed requests retain predictable draft behavior.
 - Two tabs and external JSON edits cannot silently apply stale browser mutations. Test external edits arriving before the watcher, during internal-write suppression, successful and failed config path switches, symlink target changes, invalid/empty files, startup callback ordering, and reconnect after daemon restart.
 - Unauthenticated reads and writes, foreign/null Origins, incorrect Hosts, cross-origin preflights/forms, token replay/expiry, other-user socket access, path traversal, oversized requests, and missing assets fail safely. Verify sockets are listening only on the intended loopback address.
+- Disabling editor hosting closes its listener after accepted saves drain, invalidates bootstrap and bearer credentials, and leaves transcription running. A stalled request makes disable fail without changing the saved preference. Re-enabling uses the saved port or an available fallback; failure leaves the editor disabled. Verify the opt-out persists across restart and configuration-path changes, and port preferences remain inert while disabled.
 - Existing configuration runners for defaults, chains, input conditions, and trigger logic remain green. Add focused production-backed regression runners for the new transaction and server contracts; the Swift package has no test target.
 - Conditions coverage includes configured-target eligibility, pending rows that do not save before a context is chosen, setting fallback versus Payload skipping, inert saved rules, built-in retention with protected behavior, hidden normal-path syntax, and exact exceptional recovery for repeated, contradictory, malformed, or unsupported expressions.
 - Complete real-browser flows in Safari and a Chromium browser, both themes, keyboard-only navigation, screen-reader labels, 200% zoom, and narrow windows. Verify error contrast and disabled/inherited controls remain readable.

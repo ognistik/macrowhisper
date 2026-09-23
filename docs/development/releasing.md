@@ -37,7 +37,8 @@ identity, schema, and bundled editor assets using the
 [development build procedure](README.md#signed-xcode-build-for-manual-testing).
 In an explicitly authorized isolated runtime session, verify `-e` and `-eu`
 with Safari and a Chromium browser; normal, occupied, and changed preferred
-ports; a save during listener handoff; disconnection and draft recovery; and
+ports; disabling and re-enabling the editor while automation continues; a save
+during listener handoff; disconnection and draft recovery; and
 the running editor's loopback-only, authenticated-read/write, Origin/Host, and
 same-user bootstrap boundaries. Then check keyboard-only and VoiceOver use,
 light and dark appearances, narrow layout, and 200% browser zoom. The

@@ -78,13 +78,27 @@ browser:
 ```bash
 macrowhisper -e             # open and authenticate the editor in the default browser
 macrowhisper -eu            # print a fresh link for another browser
+macrowhisper --get-editor-status
+macrowhisper --disable-editor
+macrowhisper --enable-editor
 ```
 
-The editor is bound to `127.0.0.1` and currently writes only Defaults and
-Inserts. In connected mode, URL, Shortcut, Shell, and AppleScript names come
-from the live snapshot but their type-specific panels remain read-only; use the
-canonical JSON file or the CLI for those action types. The separate Vite preview
-is fixture-backed throughout.
+Editor hosting is enabled by default. `--get-editor-status` reports its state;
+`--disable-editor` stops the local HTTP listener, and `--enable-editor` starts
+it again. This preference is stored in macOS user defaults and applies across
+all configuration paths. A running daemon applies a change immediately without
+restarting recording automation; when the daemon is stopped, the saved choice
+is used on its next start. Disabling the editor invalidates its browser
+credentials after accepted requests finish. If one does not finish in time,
+the disable command reports failure and leaves hosting enabled so drafts remain
+recoverable. While disabled, `-e` and `-eu` report that editor hosting is
+disabled.
+
+The editor is bound to `127.0.0.1` when enabled and currently writes only
+Defaults and Inserts. In connected mode, URL, Shortcut, Shell, and AppleScript
+names come from the live snapshot but their type-specific panels remain
+read-only; use the canonical JSON file or the CLI for those action types. The
+separate Vite preview is fixture-backed throughout.
 See the [local configuration editor guide](docs/editor.md) for sessions,
 conflicts, invalid files, the complete scope, and advanced port commands.
 A new browser tab needs a fresh `-e` or `-eu` link. `-e` aliases
@@ -173,6 +187,9 @@ macrowhisper --service-status
 macrowhisper --restart-service
 macrowhisper --editor
 macrowhisper --get-editor-url
+macrowhisper --get-editor-status
+macrowhisper --disable-editor
+macrowhisper --enable-editor
 macrowhisper --set-editor-port <port>
 macrowhisper --get-editor-port
 macrowhisper --reset-editor-port

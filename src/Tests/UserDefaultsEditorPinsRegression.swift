@@ -71,6 +71,17 @@ private func runUserDefaultsEditorPinsRegression() throws {
     assertTrue(portDefaults.string(forKey: UserDefaultsManager.ConfigKeys.configPath) == "/tmp/editor-port-regression.json", "editor port preference does not alter the config path")
     portDefaults.set(80, forKey: UserDefaultsManager.ConfigKeys.editorPort)
     assertTrue(portManager.getSavedEditorPort() == nil, "out-of-range stored editor port is ignored")
+    assertTrue(portManager.isEditorEnabled(), "editor hosting is enabled when no opt-out is stored")
+    portManager.setEditorEnabled(false)
+    assertTrue(!portManager.isEditorEnabled(), "disabled editor preference is effective immediately")
+    assertTrue(!UserDefaultsManager(userDefaults: portDefaults).isEditorEnabled(), "disabled editor preference survives manager recreation")
+    portDefaults.set("/tmp/another-config.json", forKey: UserDefaultsManager.ConfigKeys.configPath)
+    assertTrue(!portManager.isEditorEnabled(), "editor opt-out is independent of selected configuration")
+    portManager.setEditorEnabled(true)
+    assertTrue(portManager.isEditorEnabled(), "enabling restores the default editor availability")
+    assertTrue(portDefaults.object(forKey: UserDefaultsManager.ConfigKeys.editorDisabled) == nil, "enabling clears the opt-out key")
+    portDefaults.set("invalid", forKey: UserDefaultsManager.ConfigKeys.editorDisabled)
+    assertTrue(!portManager.isEditorEnabled(), "malformed opt-out value does not silently open the listener")
 
     let (emptyDefaults, emptySuite) = makeDefaults()
     defer { emptyDefaults.removePersistentDomain(forName: emptySuite) }

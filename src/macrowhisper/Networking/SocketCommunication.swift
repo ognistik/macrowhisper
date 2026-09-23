@@ -48,6 +48,8 @@ class SocketCommunication {
     /// fragment bootstrap URL; credentials are never logged here.
     private var editorBootstrapHandler: (() -> String?)?
     private var editorPortStatusHandler: (() -> String?)?
+    private var editorAccessStatusHandler: (() -> String?)?
+    private var editorAccessUpdateHandler: ((Bool) -> String?)?
     private var editorPortUpdateHandler: ((String?, Bool) -> String?)?
 
     private enum CLIActionMetaSourceKind {
@@ -182,6 +184,9 @@ class SocketCommunication {
         case editorPortStatus
         case setEditorPort
         case resetEditorPort
+        case editorAccessStatus
+        case enableEditor
+        case disableEditor
     }
     
     struct CommandMessage: Codable {
@@ -242,6 +247,14 @@ class SocketCommunication {
     ) {
         self.editorPortStatusHandler = status
         self.editorPortUpdateHandler = update
+    }
+
+    func setEditorAccessHandlers(
+        status: (() -> String?)?,
+        update: ((Bool) -> String?)?
+    ) {
+        self.editorAccessStatusHandler = status
+        self.editorAccessUpdateHandler = update
     }
 
     private func socketFileIsOwnedSocket(at path: String) -> Bool {
@@ -3127,6 +3140,18 @@ class SocketCommunication {
             case .resetEditorPort:
                 response = editorPortUpdateHandler?(nil, true)
                     ?? "ERROR: Editor listener is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
+            case .editorAccessStatus:
+                response = editorAccessStatusHandler?() ?? "ERROR: Editor status is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
+            case .enableEditor:
+                response = editorAccessUpdateHandler?(true) ?? "ERROR: Editor control is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
+            case .disableEditor:
+                response = editorAccessUpdateHandler?(false) ?? "ERROR: Editor control is unavailable"
                 _ = sendResponse(response, to: clientSocket)
 
             case .reloadConfig:

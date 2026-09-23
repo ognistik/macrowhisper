@@ -72,8 +72,32 @@ group matches when none of its values match.
 
 ## Open the editor
 
-The daemon must already be running. The editor commands do not start another
-daemon, switch configuration files, install a service, or change launchd:
+Editor hosting is enabled by default. Its preference is stored in macOS user
+defaults, outside the configuration file, and is shared across all
+configuration paths. A running daemon applies availability changes immediately
+without restarting recording automation. If the daemon is stopped, the saved
+preference is used at its next start.
+
+Check or change the preference with:
+
+```bash
+macrowhisper --get-editor-status
+macrowhisper --disable-editor
+macrowhisper --enable-editor
+```
+
+Disabling editor hosting lets accepted requests finish, then stops the HTTP
+listener and invalidates outstanding bootstrap tokens and browser bearer
+sessions. If a request does not finish in time, the command reports failure and
+leaves hosting enabled so drafts remain recoverable. Review the editor's save
+state before disabling it. While disabled, `-e` and `-eu` report that editor
+hosting is disabled and do not provide a link.
+The editor files remain installed, but the daemon does not serve them while
+hosting is disabled.
+
+The daemon must be running and editor hosting enabled to open the browser
+editor. The URL commands do not start another daemon, switch configuration
+files, install a service, or change launchd:
 
 ```bash
 macrowhisper --start-service
@@ -94,8 +118,12 @@ URL to standard output; it does not open a browser. Errors go to standard error
 and return a nonzero status. A URL from either command is short-lived and
 single-use for the initial browser exchange, so do not paste it into tickets,
 shell history, or messages.
-If the command reports that no daemon can provide a URL, start the service and
-try again. A failed editor listener does not stop the transcription daemon.
+If no daemon can provide a URL, start the service and try again. If editor
+hosting is disabled, enable it before requesting a link. A failed editor
+listener does not stop the transcription daemon. Enabling starts the listener
+using the saved preferred port, with an OS-selected loopback port if that port
+is occupied. If the listener cannot be started, hosting remains disabled and
+the command reports the error.
 
 ## Local authentication and sessions
 
@@ -112,14 +140,16 @@ macrowhisper --reset-editor-port     # return to built-in preference 49172
 ```
 
 Set and reset move a running daemon's editor listener immediately without
-restarting transcription automation. If the daemon is stopped, the preference
-applies on its next start. The commands report the actual address separately
-from the preference; use `-e` or `--get-editor-url` to reach the actual fallback
-address if the preferred port is occupied. `-ep` is an alias for
-`--get-editor-port`. A failed rebind leaves the old
-listener and saved preference in place. An old tab may disconnect after a port
-change. Keep it open until you copy or reapply any unsaved drafts at the new
-address; closing it can discard tab-only drafts.
+restarting transcription automation when hosting is enabled. If the daemon is
+stopped, the preference applies on its next start. Port preferences remain
+readable and settable while hosting is disabled; changing or resetting one in
+that state only updates the preference and never starts the listener. When
+enabled, the commands report the actual address separately from the preference;
+use `-e` or `--get-editor-url` to reach the actual fallback address if the
+preferred port is occupied. `-ep` is an alias for `--get-editor-port`. A failed
+rebind leaves the old listener and saved preference in place. An old tab may
+disconnect after a port change. Keep it open until you copy or reapply any
+unsaved drafts at the new address; closing it can discard tab-only drafts.
 
 The CLI obtains the bootstrap credential through Macrowhisper's same-user Unix
 socket. The socket is checked for ownership and type, and the daemon checks the
@@ -133,9 +163,10 @@ session in the browser tab's `sessionStorage`, sends it explicitly on protected
 requests, and does not use cookies or local storage for the credential. A
 session expires after eight hours without authenticated activity; an active tab
 polls and extends that idle deadline. Sessions are invalidated when the editor
-listener changes port or the daemon restarts. Reloading the clean URL in the
-same tab normally keeps the session. A new tab or expired session needs a
-fresh `macrowhisper --editor` or `macrowhisper --get-editor-url` link.
+is disabled, the listener changes port, or the daemon restarts. Reloading the
+clean URL in the same tab normally keeps the session while hosting remains
+enabled. A new tab or expired session needs a fresh `macrowhisper --editor` or
+`macrowhisper --get-editor-url` link.
 Browser tab restoration may restore the session, so browser restart is not a
 guaranteed sign-out. Changing ports changes the browser origin; a previous
 tab's session cannot authenticate at the new address.

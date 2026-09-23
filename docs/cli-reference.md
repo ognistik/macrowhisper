@@ -17,6 +17,9 @@ macrowhisper --service-status
 macrowhisper --get-config
 macrowhisper --editor
 macrowhisper --get-editor-url
+macrowhisper --get-editor-status
+macrowhisper --disable-editor
+macrowhisper --enable-editor
 macrowhisper --get-editor-port
 ```
 
@@ -76,9 +79,30 @@ Useful notes:
 
 ### Local configuration editor
 
-The editor commands contact the already-running daemon. They do not start a
-second daemon, install or modify a service, switch the configuration path, or
-fall back to the fixture preview:
+Editor hosting is enabled by default. Its preference is stored in macOS user
+defaults, outside the JSON configuration, and applies across all configuration
+paths. Availability changes apply immediately to a running daemon without
+restarting recording automation. If the daemon is stopped, the saved preference
+is used on its next start.
+
+```bash
+macrowhisper --get-editor-status
+macrowhisper --disable-editor
+macrowhisper --enable-editor
+```
+
+`--disable-editor` lets accepted requests finish, then stops the HTTP listener
+and invalidates outstanding bootstrap tokens and bearer sessions. If a request
+does not finish in time, the command fails and leaves the listener and saved
+preference unchanged. `--enable-editor` starts the listener using
+the saved preferred port, with an OS-selected loopback port if that port is
+occupied. If startup fails, hosting remains disabled and the command reports
+the error. While hosting is disabled, `-e` and `-eu` report the disabled state
+instead of opening the editor or returning a URL.
+
+The browser-link commands contact the already-running daemon and require editor
+hosting to be enabled. They do not start a second daemon, install or modify a
+service, switch the configuration path, or fall back to the fixture preview:
 
 ```bash
 # Start once if the service is not running
@@ -102,17 +126,18 @@ Use one editor opening command per invocation. `--editor` may be combined with
 `--verbose`; `--get-editor-url` rejects extra arguments to keep its output
 URL-only.
 
-The daemon binds the editor to `127.0.0.1`. It tries port `49172` and uses an
-OS-selected available loopback port when that port is occupied. The URL always
-contains the actual port. The CLI obtains a short-lived, single-use bootstrap
-token through the same-user Unix socket. The browser exchanges the token from
-the URL fragment for a bearer session and removes the fragment from the address
-bar. Sessions are held in that tab's `sessionStorage` and expire after eight
-hours without authenticated activity; an active tab extends the idle deadline.
-They are invalidated when the editor listener changes port or the daemon
-restarts. A clean-URL reload in the same tab normally remains connected; a new
-tab or expired session needs a fresh editor command. Browser tab restoration
-may restore a session. Treat the URL as a secret while it is valid.
+When enabled, the daemon binds the editor to `127.0.0.1`. It tries port `49172`
+and uses an OS-selected available loopback port when that port is occupied. The
+URL always contains the actual port. The CLI obtains a short-lived, single-use
+bootstrap token through the same-user Unix socket. The browser exchanges the
+token from the URL fragment for a bearer session and removes the fragment from
+the address bar. Sessions are held in that tab's `sessionStorage` and expire
+after eight hours without authenticated activity; an active tab extends the
+idle deadline. They are invalidated when the editor is disabled, the listener
+changes port, or the daemon restarts. A clean-URL reload in the same tab normally
+remains connected while hosting is enabled; a new tab or expired session needs
+a fresh editor command. Browser tab restoration may restore a session. Treat
+the URL as a secret while it is valid.
 
 An editor port preference lives in macOS user defaults, outside the JSON
 configuration:
@@ -125,14 +150,16 @@ macrowhisper --reset-editor-port     # prefer built-in port 49172 again
 
 `-ep` is an alias for `--get-editor-port`.
 
-Set and reset apply immediately to a running editor listener, without
-restarting the daemon's recording automation. With no daemon, they save the
-preference for the next start. The commands report the preferred port and the
-actual bound address separately; an occupied preferred port yields a usable
-fallback address. If a rebind fails, the old listener and preference remain.
-An old tab may disconnect, so keep it open until any unsaved drafts are copied
-or reapplied after opening the current address with `-e` or
-`--get-editor-url`.
+Set and reset apply immediately to a running editor listener when hosting is
+enabled, without restarting the daemon's recording automation. With no daemon,
+they save the preference for the next start. Port preferences remain readable
+and settable while hosting is disabled; in that state, these commands only read
+or change the preferred port and never activate the listener. When enabled, the
+commands report the preferred port and actual bound address separately; an
+occupied preferred port yields a usable fallback address. If a rebind fails,
+the old listener and preference remain. An old tab may disconnect, so keep it
+open until any unsaved drafts are copied or reapplied after opening the current
+address with `-e` or `--get-editor-url`.
 
 The connected editor currently writes Defaults and Inserts only. URL, Shortcut,
 Shell, and AppleScript names come from its live snapshot, but their
