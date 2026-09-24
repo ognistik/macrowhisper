@@ -83,18 +83,22 @@ group matches when none of its values match.
 
 ### URL payloads
 
-The URL action offers **Open a URL** and **Do nothing**. With **Open a URL**
-selected, enter the complete address to open. For a website, starting with
-`https://` is helpful, but the editor does not require `://`, show a scheme
-warning while typing, or block an address based on its scheme. The field's
-neutral footer says **Enter the full URL; placeholder values are URL-encoded.**
-Other schemes such as `mailto:`, `tel:`, and app-specific links are accepted.
-The URLs sidebar describes these as web addresses or app links. The mode
-helper explains whether Macrowhisper opens the URL entered below.
-The URL action also has its own `openWith` and
-`openBackground` choices; Insert-only controls are not shown. These choices
-remain available when **Open a URL** is selected but the URL field is empty, so
-they can be prepared in advance. They have no effect until the action has a
+The URLs group describes the action as **Open links with the default or chosen
+app.** Its **Payload** section explains that placeholder values are URL-encoded
+by default. Choose **Open a URL** or **Do nothing** under the mode question. The
+editor field is labeled **URL**; its character count and save status appear
+below the field.
+
+With **Open a URL** selected, enter the complete address to open. A web address
+commonly starts with `https://`, but the editor does not require `://`, warn
+while typing, or block an address based on its scheme. Schemes such as `mailto:`,
+`tel:`, and app-specific schemes are accepted. The scheme identifies the kind
+of destination; it is separate from the handler app. The URL action has
+`openWith` and `openBackground` choices; Insert-only controls are not shown.
+An empty or `null` `openWith` lets macOS use the default handler, while a
+configured `openWith` chooses the app. These choices remain available when
+**Open a URL** is selected but the URL field is empty, so they can be prepared
+in advance. They have no effect until the action has a
 URL payload.
 
 The URL field keeps the address as configuration text. During Macrowhisper
@@ -399,10 +403,12 @@ The Insert overview presents the configured behavior in an **Effective
 behavior** summary with five labeled segments: **Triggers**, **Payload**,
 **Insertion settings**, **Conditions**, and **Chain**. When insertion settings
 are inherited from Defaults, the title's source pill reads **Insertion settings:
-Defaults**. Placeholder review, Action settings, Conditions, Triggers, and
-Chaining form one coordinated disclosure set: opening one closes the
-previously open section, and choosing another action resets the set. Opening a
-settings section shows configured entries first and offers an explicit Add
+Defaults**. The mode question offers **Auto-paste dictation**, **Do nothing**,
+and **Insert custom text** without a separate helper sentence. Placeholder
+review, Action settings, Conditions, Triggers, and Chaining form one
+coordinated disclosure set: opening one closes the previously open section,
+and choosing another action resets the set. Opening a settings section shows
+configured entries first and offers an explicit Add
 control for another exception. Conditions offer **Payload** plus eligible
 settings that this action explicitly configures; inherited-only settings do not
 appear in that menu. **Payload** is the content target for both Inserts and

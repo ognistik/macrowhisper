@@ -153,7 +153,11 @@ In the last example, `API` stays uppercase even when title casing runs.
 
 ### URL actions
 
-URL actions open websites or apps.
+URL actions expand an address template, then ask macOS to open the resulting
+URL. The scheme (such as `https:`, `mailto:`, `tel:`, or an app-specific scheme)
+identifies the kind of destination; it is separate from the handler app. An
+empty or `null` `openWith` lets macOS use the default handler, while a
+configured `openWith` asks `open -a` to use the named app, path, or bundle ID.
 
 Extra URL-only fields:
 

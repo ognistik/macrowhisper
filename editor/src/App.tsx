@@ -93,7 +93,7 @@ type SelectOption = ActionPickerOption
 
 const groups: GroupDefinition[] = [
   { id: 'inserts', label: 'Inserts', shortLabel: 'Insert', icon: <FileTextIcon />, description: 'Paste or type text into the focused app.' },
-  { id: 'urls', label: 'URLs', shortLabel: 'URL', icon: <GlobeIcon />, description: 'Open a web address or app link.' },
+  { id: 'urls', label: 'URLs', shortLabel: 'URL', icon: <GlobeIcon />, description: 'Open links with the default or chosen app.' },
   { id: 'shortcuts', label: 'Shortcuts', shortLabel: 'Shortcut', icon: <LightningBoltIcon />, description: 'Run a macOS Shortcut.' },
   { id: 'scriptsShell', label: 'Shell', shortLabel: 'Shell', icon: <CodeIcon />, description: 'Run a shell command.' },
   { id: 'scriptsAS', label: 'AppleScript', shortLabel: 'AppleScript', icon: <RocketIcon />, description: 'Run AppleScript source.' },
@@ -3424,9 +3424,9 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
         {source === 'invalid' && <div className="field-alert" role="alert"><ExclamationTriangleIcon aria-hidden="true" /><div><strong>This action has invalid configuration.</strong><span>Fix the highlighted fields before saving another change. Existing text is preserved so you can repair it deliberately.</span></div></div>}
 
         {isUrl ? <section className="editor-section payload-section insert-card">
-          <div className="insert-card-heading"><div><h2>URL</h2><p>Write the address exactly as it should be opened, including any app link scheme.</p></div></div>
+          <div className="insert-card-heading"><div><h2>Payload</h2><p id="url-payload-guidance">Placeholder values are URL-encoded by default.</p></div></div>
           <div className="payload-mode-row">
-            <div><label htmlFor="url-payload-mode">What should this URL action do?</label><p>The mode controls whether Macrowhisper opens the URL below.</p></div>
+            <div><label htmlFor="url-payload-mode">What should this URL action do?</label></div>
             <select id="url-payload-mode" aria-label="URL payload mode" value={payloadMode} onChange={(event) => void setActionChoice(event.target.value as 'url' | 'none')}>
               <option value="url">Open a URL</option>
               <option value="none">Do nothing</option>
@@ -3434,13 +3434,12 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
           </div>
           {payloadMode === 'url' ? <div className="payload-boundary url-payload-boundary" ref={boundaryRef} onBlur={onUrlPayloadBlur}>
             <div className="payload-toolbar"><span>URL</span><div className="payload-toolbar-actions"><a className="syntax-guide-link" href="https://github.com/ognistik/macrowhisper/blob/main/docs/placeholders-and-context.md" target="_blank" rel="noreferrer">Placeholder syntax <OpenInNewWindowIcon aria-hidden="true" /></a><div className="placeholder-menu"><button type="button" className="toolbar-button" aria-haspopup="menu" aria-expanded={placeholderOpen} aria-controls="url-placeholder-menu" onMouseDown={(event) => event.preventDefault()} onClick={() => { rememberSelection(); setPlaceholderOpen((open) => !open) }}><PlusIcon aria-hidden="true" /> Insert placeholder <ChevronDownIcon aria-hidden="true" /></button>{placeholderOpen && <div id="url-placeholder-menu"><PlaceholderMenu onInsert={insertExpression} onKeyDown={onPlaceholderKey} /></div>}</div></div></div>
-            <textarea ref={textareaRef} className="url-template-input" value={visibleUrlPayload(payload)} aria-label="URL to open" aria-describedby={urlPayloadError || payloadEntry?.error ? fieldErrorId(payloadPath) : undefined} aria-invalid={Boolean(urlPayloadError || payloadEntry?.error)} rows={Math.max(8, visibleUrlPayload(payload).split('\n').length)} onChange={(event) => changeUrlPayload(event.target.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)} onKeyDown={(event) => { if (event.key === 'Enter' && !isInsideUrlRegexReplacement(payload, event.currentTarget.selectionStart)) event.preventDefault() }} onSelect={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onKeyUp={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onFocus={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onPaste={(event) => { const text = event.clipboardData.getData('text/plain'); if (text !== '') { event.preventDefault(); insertUrlClipboardText(text, event.currentTarget.selectionStart, event.currentTarget.selectionEnd) } }} placeholder="https://example.com/?q={{swResult}}" />
+            <textarea ref={textareaRef} className="url-template-input" value={visibleUrlPayload(payload)} aria-label="URL to open" aria-describedby={`url-payload-guidance${urlPayloadError || payloadEntry?.error ? ` ${fieldErrorId(payloadPath)}` : ''}`} aria-invalid={Boolean(urlPayloadError || payloadEntry?.error)} rows={Math.max(8, visibleUrlPayload(payload).split('\n').length)} onChange={(event) => changeUrlPayload(event.target.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)} onKeyDown={(event) => { if (event.key === 'Enter' && !isInsideUrlRegexReplacement(payload, event.currentTarget.selectionStart)) event.preventDefault() }} onSelect={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onKeyUp={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onFocus={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onPaste={(event) => { const text = event.clipboardData.getData('text/plain'); if (text !== '') { event.preventDefault(); insertUrlClipboardText(text, event.currentTarget.selectionStart, event.currentTarget.selectionEnd) } }} placeholder="https://example.com/?q={{swResult}}" />
             {(urlPayloadError || payloadEntry?.error) && <div id={fieldErrorId(payloadPath)} className="field-error url-payload-error" role="alert">{urlPayloadError || payloadEntry?.error}</div>}
             <PlaceholderReview occurrences={occurrences} open={openDisclosure === 'placeholders'} selectedIndex={selectedPlaceholderIndex} onToggle={(open) => setDisclosureOpen('placeholders', open)} onSelect={selectPlaceholder} surfaceName="the URL template" />
             {openDisclosure === 'placeholders' && activeOccurrence && (inspectedPlaceholder
               ? <PlaceholderInspector placeholder={inspectedPlaceholder} onChange={updatePlaceholder} isUrl checkRegex={checkRegex} />
               : <RawPlaceholderInspector occurrence={activeOccurrence} surfaceName="the URL template" />)}
-            <div className="url-template-note">Enter the full URL; placeholder values are URL-encoded.</div>
             <div className="payload-footer"><span>{payload.length} characters</span><FieldState entry={payloadEntry} onRevert={() => revertField(payloadPath)} onRetry={() => retryField(payloadPath)} onResync={() => resyncField(payloadPath)} errorId={fieldErrorId(payloadPath)} showError={false} /></div>
           </div> : <div className="payload-template-summary"><div><strong>Do nothing</strong><span>The payload and its conditions are inactive. Triggers, delays, chaining, and recording-folder handling can still apply.</span></div></div>}
         </section> : <section className="editor-section payload-section insert-card">
@@ -3448,7 +3447,7 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
             <div><h2>Payload</h2><p>Choose a built-in mode or write Custom text. Placeholder helpers only appear for Custom text.</p></div>
           </div>
           <div className="payload-mode-row">
-            <div><label htmlFor="payload-mode">What should this Insert do?</label><p>The mode controls the payload Macrowhisper sends to the focused app.</p></div>
+            <div><label htmlFor="payload-mode">What should this Insert do?</label></div>
             <select id="payload-mode" aria-label="Payload mode" value={payloadMode} onChange={(event) => void setActionChoice(event.target.value as 'autoPaste' | 'none' | 'text')}>
               <option value="autoPaste">Auto-paste dictation</option>
               <option value="none">Do nothing</option>

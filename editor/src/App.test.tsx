@@ -2969,7 +2969,8 @@ describe('configuration editor interactions', () => {
     await waitFor(() => expect(store.getSnapshot().urls.searchDocs?.action).toBe(payloadValue))
     expect(urlTemplate).toHaveValue(payloadValue)
     expect(urlTemplate).toHaveAttribute('rows', '8')
-    expect(screen.getByText('Enter the full URL; placeholder values are URL-encoded.')).toBeInTheDocument()
+    expect(screen.getByText('Placeholder values are URL-encoded by default.')).toBeInTheDocument()
+    expect(urlTemplate).toHaveAttribute('aria-describedby', 'url-payload-guidance')
     expect(screen.getByRole('button', { name: /1 placeholder found/ })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'More actions for searchDocs' }))
@@ -3196,7 +3197,7 @@ describe('configuration editor interactions', () => {
       expect(payload.selectionStart).toBe(index + 1)
     }
     expect(screen.queryByText(/Include a scheme such as https:/)).not.toBeInTheDocument()
-    expect(screen.getByText('Enter the full URL; placeholder values are URL-encoded.')).toBeInTheDocument()
+    expect(screen.getByText('Placeholder values are URL-encoded by default.')).toBeInTheDocument()
     fireEvent.blur(payload)
     await waitFor(() => expect(store.getSnapshot().urls.typedUrl?.action).toBe('google.com'))
   })
