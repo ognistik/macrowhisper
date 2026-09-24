@@ -13,6 +13,12 @@
 * The configuration editor keeps older files read-only and offers an explicit update to version 3. Users who manage updates manually are reminded when the background service starts; normal CLI actions and live reloads do not interrupt work with that notification.
 * The Insert editor now shows ordinary custom text with real line breaks while keeping complete placeholders inline. Returns typed inside a placeholder are normalized to `\n` when the edit is saved, without rewriting text under the cursor.
 * `--check-updates` now prints whether Macrowhisper is current, an update is available, or the check failed. Normal results no longer send users to the logs, while failures include the exact diagnostic log path and return a nonzero exit status.
+* Recording monitoring now recognizes non-empty `.wav` and `.ogg` files for audio arrival, cancellation detection, and the no-audio timeout.
+* Automatic processing, implicit latest-recording selection, and folder lookup
+  commands skip recordings whose metadata `kind`, after trimming surrounding
+  whitespace, matches `meeting` without regard to case. Other kinds and missing
+  `kind` values follow normal selection rules; an explicit `--meta` can select
+  a meeting recording for an action command.
 
 ### Fixed
 * When dictation starts outside a text field, Superwhisper's brief clipboard replacement and restoration no longer appear in `{{clipboardContext}}` as user copies. Macrowhisper recognizes only the exact adjacent restore sequence, so ordinary clipboard changes at startup remain available as context.
