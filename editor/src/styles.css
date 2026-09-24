@@ -521,6 +521,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .url-template-note { padding: 10px 13px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 12px; line-height: 1.45; }
 .url-template-note code { color: var(--text-soft); }
 .url-payload-error { display: block; padding: 0 13px 10px; }
+.url-scheme-hint { display: block; padding: 0 13px 10px; color: var(--warning); font-size: 12px; line-height: 1.45; }
 .placeholder-review { border-top: 1px solid var(--border); }
 .placeholder-review-toggle { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; width: 100%; gap: 10px; padding: 11px 12px; border: 0; background: var(--surface-muted); color: var(--text); text-align: left; }
 .placeholder-review-toggle:not(:disabled):hover { background: var(--surface-selected); }

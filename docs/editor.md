@@ -16,7 +16,7 @@ The connected, writable slice covers Defaults, Inserts, and URLs:
 | --- | --- |
 | Defaults | Review shared behavior in concise section summaries, then open one area at a time to change paths, timing, clipboard, recording, and chain controls. Defaults starts fully collapsed whenever you enter it. |
 | Inserts | Create, duplicate, rename, edit, and delete Insert actions; add only the overrides, triggers, conditions, and links that differ from normal behavior. Conditions use plain-language inside/outside choices and can target Payload or an eligible setting that the action explicitly configures. |
-| URLs | Create, duplicate, rename, edit, and delete URL actions. Edit the URL template, URL opening choices, configured overrides, conditions, triggers, and chain links. Literal CR/LF in a template is shown for repair and rejected before save rather than silently removed. |
+| URLs | Create, duplicate, rename, edit, and delete URL actions. Edit the URL template, URL opening choices, configured overrides, conditions, triggers, and chain links. A real line feed is allowed inside the replacement portion of a complete supported placeholder; line breaks elsewhere remain visible for repair and block saving rather than being silently removed. |
 | Shortcuts, Shell, AppleScript | Names and counts come from the authenticated live snapshot, but the type-specific panels remain read-only until their editor slices are implemented. In the standalone Vite preview, these values are fixtures. |
 
 Names from every action group can still appear in the Defaults, Insert, and URL
@@ -78,30 +78,54 @@ group matches when none of its values match.
 
 ### URL payloads and templates
 
-The connected URL editor supports the URL action lifecycle and its URL-specific
-`openWith` and `openBackground` choices. It stores the template string exactly
-as entered. During Macrowhisper placeholder expansion, static characters such
-as schemes, query separators, and percent signs are preserved; only resolved
-placeholder values receive the action's default URL encoding. The later URL
-opening path may parse or normalize the completed address. URL actions can use
-app schemes as well as web addresses. Insert-only controls are not shown.
+The URL action offers **Open a URL** and **Do nothing**. With **Open a URL**
+selected, enter the complete address to open. For a website, starting with
+`https://` is helpful guidance, but the editor does not require `://` or block
+an address based on its scheme. Other schemes such as `mailto:`, `tel:`, and
+app-specific links are accepted. The URL action also has its own `openWith` and
+`openBackground` choices; Insert-only controls are not shown.
 
-The payload is a one-line field. Pressing Return does not insert a line break;
-pasting or loading a template containing a literal carriage return or line feed
-shows an inline error and blocks the save. The editor keeps the original text
-visible so you can repair it deliberately; it never strips or rewrites those
-characters to make the value fit. URL templates do not use Insert's `\\n`
-newline display rules.
+The URL field keeps the address as configuration text. During Macrowhisper
+placeholder expansion, static characters such as schemes, query separators,
+and percent signs are preserved; only resolved placeholder values receive the
+action's default URL encoding. The later URL opening path may parse or normalize
+the completed address.
+
+The URL field stays visually on one line. Pressing Return inside the replacement
+portion of a complete, supported placeholder inserts a real line feed; the
+field displays it inline as `\n`. Return in static text or an unsupported
+placeholder position is blocked, and pasted or loaded line breaks in those
+positions remain visible with an error. The inline `\n` marker is presentation
+only: the editor saves a real line feed, represented as JSON `\n`.
+
+The replacement inspector is multiline. Return inserts a real line feed there.
+In both Insert and URL replacement inspectors, typing the two characters `\n`
+immediately inserts a real line feed and leaves the caret after it. In a URL
+inspector this is an input shortcut, not URL runtime decoding: a literal
+backslash-n already in a URL regex replacement remains unchanged until
+deliberately edited, and appears as `\\n` in both the URL field and replacement
+inspector.
+The shortcut applies in the replacement inspector; typing `\n` in the main URL
+field leaves those characters as configured text. In a URL regex replacement,
+Foundation's replacement parser consumes a literal backslash-n and emits `n`;
+it does not create a line break. See [Placeholders and context](placeholders-and-context.md#escapes-and-replacement-line-breaks)
+for the separate Insert and URL serialization rules.
+
+A line break in static URL text, an incomplete placeholder, or a placeholder
+position the editor cannot represent safely shows an inline error and blocks
+the save. Existing text remains available for deliberate repair; the editor
+does not silently strip or rewrite line breaks. URL action strings do not use
+Insert's Macrowhisper backslash-n decoder. Use a real line feed when the
+replacement should contain a line break.
 
 At runtime, Macrowhisper applies the URL action's escaping to resolved
-placeholder values after their transforms and regex replacements. Literal URL
-text stays as written during placeholder expansion. For example, in
-`https://example.com/search?q={{result}}`, spaces or other reserved characters
-in the resolved `result` value are encoded, while the static URL syntax is
-preserved during expansion. The later URL opening path may parse or normalize
-the completed address. `raw:` bypasses that placeholder
+placeholder values after their transforms and regex replacements. For example,
+in `https://example.com/search?q={{result}}`, spaces or other reserved
+characters in the resolved `result` value are encoded while static URL text is
+preserved during placeholder expansion. `raw:` bypasses that placeholder
 encoding and can produce an invalid URL if the value is not safe for its
-position. `json:` keeps its documented JSON-escaping meaning.
+position. `json:` keeps its documented JSON-escaping meaning. Regex replacement
+newline behavior is described separately in [Placeholders and context](placeholders-and-context.md#escapes-and-replacement-line-breaks).
 
 Choosing `.none` disables the payload, `inputCondition`, `simEsc`, and
 `restoreClipboard` controls for that URL action. Their saved values are retained
@@ -443,19 +467,20 @@ The connected editor checks find patterns with Macrowhisper's Apple regex
 engine. A browser-only syntax check is never treated as proof that an Apple
 pattern is invalid; if the connected check is unavailable, an unverified
 pattern gets a neutral note instead of an error.
-The replacement helper edits semantic values rather than JSON serialization.
-An actual Return stays visible as a line break. Typing `\n` also means a line
-break, while `\\n` means the literal characters `\n`. The surrounding Custom
-text uses a hybrid presentation: ordinary action text shows semantic line
-breaks as real lines, while every complete `{{...}}` placeholder stays inline
-and shows its canonical `\n` spelling. If you press Return while hand-writing a
-complete placeholder, the editor leaves it under the caret until editing ends,
+For Insert payloads, the replacement helper edits semantic values rather than
+JSON serialization. An actual Return or typing `\n` means a line break, while
+`\\n` means the literal characters `\n`. The surrounding Insert Custom text
+uses a hybrid presentation: ordinary action text shows semantic line breaks as
+real lines, while every complete `{{...}}` placeholder stays inline and shows
+its canonical `\n` spelling. If you press Return while hand-writing a complete
+Insert placeholder, the editor leaves it under the caret until editing ends,
 then saves it as `\n` and collapses that placeholder back to one line. An
 unfinished placeholder remains ordinary multiline text until its closing
-braces are present. In ordinary text, `\\n` remains the visible spelling for a
-literal backslash followed by `n`. When the configuration is saved, JSON adds
-its own escaping automatically; users never need to type JSON's extra
-backslashes into the editor.
+braces are present. When the configuration is saved, JSON adds its own
+escaping automatically; users never need to type JSON's extra backslashes into
+the editor. URL replacement inspectors share the typed `\n` input shortcut,
+but URL configuration and runtime semantics differ from Insert's; see [URL
+replacement line breaks](placeholders-and-context.md#escapes-and-replacement-line-breaks).
 The inspector source selector uses the same built-in and direct Date choices as
 the insertion menu. Custom metadata keys, dot paths, and XML tags appear as
 fixed source identities: changing the source remains a deliberate raw-text

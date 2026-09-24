@@ -186,7 +186,7 @@ Browsing an action group changes only the contextual rail and does not run the d
 | Inheritable number | `Use Defaults (0.3 s)` or an explicit numeric value with its unit. Empty typing is a draft, not zero or an implicit reset. |
 | Root default | Show the resolved shipped value with a subdued `Built-in` marker and field-specific `Use built-in` behavior. For ordinary numeric Defaults, blank commits `null`/the shipped value while explicit `0` remains distinct; preserve special nullable meanings such as history retention. Do not give root defaults an action-style parent inheritance control. |
 | Insert payload | One plain-language mode control chooses Custom text, Auto-paste dictation, or Do nothing without exposing serialized sentinels. `action` is required and has no Defaults payload to inherit. Empty text and `.none` remain separate choices. Replacing non-empty Custom text retains the exact value in tab-scoped editing state and offers an explicit Restore action; this recovery follows navigation and rename but is not written to configuration or browser-local storage. |
-| URL payload | Use a one-line value-preserving field. Block Return and reject existing or pasted CR/LF with an inline error before save; leave the exact value visible for deliberate repair. Preserve static template text during placeholder expansion and URL-encode only resolved placeholder values after transforms and regex replacements. `raw:` bypasses that encoding and can produce an invalid URL; `json:` keeps its documented meaning. App schemes remain valid URL templates. |
+| URL payload | Keep the address visually on one line. Permit Return only inside the replacement portion of a complete, supported placeholder; show that LF inline as `\n` while saving a real LF. Block Return in static text, and show existing or pasted line breaks in unsupported positions with an error before save; retain the exact text for deliberate repair. Preserve static template text during placeholder expansion and URL-encode only resolved placeholder values after transforms and regex replacements. `raw:` bypasses that encoding and can produce an invalid URL; `json:` keeps its documented meaning. App schemes remain valid URL templates. |
 | URL opening | Offer `openWith` and `openBackground` only for URL actions. They control how a configured payload opens and have no effect without a payload. |
 | Built-in templates | Show `.autoPaste` and `.none` as named modes with their actual effective settings. Template-owned controls and Conditions are unavailable while the mode is active. Preserve their stored sibling values and conditions; template behavior governs while active, and the stored values resume when custom text returns. `.autoPaste` remains deletable, with normal fallback and chain-reference cleanup. |
 | `nextAction` | Search all five action groups. Include `Use Defaults` and explicit `Stop chain`; exclude the current action and disable choices that would create a loop. The compact state row names the effective action when this is the first step and notes that inherited chaining stops on later steps. An explicit action that matches Defaults is marked `(current Default)` but remains explicit. Preserve invalid saved links for deliberate repair. Server validation remains authoritative. |
@@ -196,7 +196,7 @@ Browsing an action group changes only the contextual rail and does not run the d
 | `triggerLogic` | Any type can match (default) / All types must match, with consequence-oriented copy. Omitted and explicit `or` values share the same visible default because this field is not inherited from Defaults. An invalid saved value always exposes its repair choice, even when fewer than two trigger types are configured. |
 | Input conditions | Show every saved rule, including an inert one, and offer Add condition for Payload plus eligible settings that the action explicitly configures. Do not offer inherited-only settings. Removing a rule removes that inside/outside exception. An unmet setting rule resolves from Defaults; an unmet Payload rule skips the payload while other lifecycle behavior can continue. Normal controls serialize tokens without showing pipe syntax. Repeated, contradictory, malformed, or unsupported expressions remain exact and visibly flagged until the user deliberately replaces them through exceptional visual recovery; there is no permanent raw-condition editor. |
 | Trigger expressions | Present configured trigger types as a full-width list. Voice uses one ordered list that can mix phrase and regular-expression rows. Each phrase keeps Beginning/End visible; regex rows show a quiet Regex badge and omit placement. Explicit Add phrase and Add regular expression actions create the desired row type. Phrase and non-voice row menus own exception state and removal; regex row menus expose removal only. Excluded saved values retain a visible Except badge without exposing marker syntax. Empty separators are tolerated on read and normalized only after a deliberate edit. Blank pending rows remain available in their original positions across ordinary focus changes and saves to later rows, but never persist after collapse or navigation. Regex behavior and exception-only matching use short, muted info notes beneath the affected group rather than warnings or more left-column description. Genuinely unrepresentable values remain byte-for-byte intact in a compact remove-or-documentation recovery state rather than a raw editor. |
-| Placeholders | A compact, categorized `Insert placeholder` menu offers result, captured-context, workflow, recording-folder, and Date sources as full-width rows with a clear name-purpose hierarchy and no repeated raw syntax; common Date formats are direct choices. It opens with no selected row. Pointer hover follows the row directly without changing focus or selection, while keyboard navigation introduces a quiet state only after an arrow, Home, or End key; keyboard state temporarily takes precedence until the pointer moves again, so only one row appears active. A stable review row counts every complete occurrence without reacting to caret movement or opening automatically after insertion. Review participates in the same one-open-at-a-time disclosure set as Insertion behavior, Conditions, Triggers, and Chaining. Selecting one occurrence opens one inspector; selecting it again closes only the inspector. The inspector source selector mirrors the insertion menu's built-in and direct Date choices, then exposes the complete runtime transform catalog and ordered multiline regex replacements with capture-group guidance plus compact symbolic reordering and removal actions. Replacement helpers edit semantic values: Return and typed `\n` mean a line break, while `\\n` means literal `\n`. Custom text shows real lines in ordinary text but keeps complete placeholders canonical and inline; a Return typed inside a complete placeholder is normalized only on commit. JSON escaping remains a backend concern. Repeated occurrences remain independent. Custom metadata paths and XML tags display their exact identities as fixed sources rather than offering a replacement selector, while retaining the same transform and replacement controls. `raw:` and `json:` prefixes survive structured edits but remain manually controlled in the payload. Action-result and recording-folder indexes accept only blank or non-negative digits; invalid hand-written values remain exact and visibly flagged until repaired. Structurally unsupported syntax remains exact, raw, and read-only to the inspector. Do not expand placeholders against private live context in the editor. |
+| Placeholders | A compact, categorized `Insert placeholder` menu offers result, captured-context, workflow, recording-folder, and Date sources as full-width rows with a clear name-purpose hierarchy and no repeated raw syntax; common Date formats are direct choices. It opens with no selected row. Pointer hover follows the row directly without changing focus or selection, while keyboard navigation introduces a quiet state only after an arrow, Home, or End key; keyboard state temporarily takes precedence until the pointer moves again, so only one row appears active. A stable review row counts every complete occurrence without reacting to caret movement or opening automatically after insertion. Review participates in the same one-open-at-a-time disclosure set as Insertion behavior, Conditions, Triggers, and Chaining. Selecting one occurrence opens one inspector; selecting it again closes only the inspector. The inspector source selector mirrors the insertion menu's built-in and direct Date choices, then exposes the complete runtime transform catalog and ordered multiline regex replacements with capture-group guidance plus compact symbolic reordering and removal actions. In both Insert and URL replacement inspectors, Return or typing `\n` inserts a real line feed immediately and keeps the caret after it; typing `\\n` enters a literal backslash-n. These are input shortcuts, and URL serialization/runtime semantics remain separate from Insert's. Custom text shows real lines in ordinary text but keeps complete placeholders canonical and inline; a Return typed inside a complete placeholder is normalized only on commit. JSON escaping remains a backend concern. Repeated occurrences remain independent. Custom metadata paths and XML tags display their exact identities as fixed sources rather than offering a replacement selector, while retaining the same transform and replacement controls. `raw:` and `json:` prefixes survive structured edits but remain manually controlled in the payload. Action-result and recording-folder indexes accept only blank or non-negative digits; invalid hand-written values remain exact and visibly flagged until repaired. Structurally unsupported syntax remains exact, raw, and read-only to the inspector. Do not expand placeholders against private live context in the editor. |
 
 An effective-value explanation is a configuration explanation, not a simulation of execution. Conditions depend on runtime focus: an unmet setting rule uses Defaults, while an unmet Payload rule skips the payload and can leave later lifecycle behavior active. Built-in templates retain stored conditions but their protected behavior takes precedence, and clipboard stacking/attachments are controlled by the root action for the full chain. Reuse or extract the production resolution rules where necessary, with regression coverage shared across watcher and CLI expectations.
 
@@ -230,10 +230,18 @@ regex replacements. `raw:` bypasses placeholder encoding and can yield an
 invalid URL; `json:` retains its documented behavior. URL opening may parse or
 normalize the completed address.
 
-The template field is a one-line writing surface. It blocks literal Return and
-rejects pasted or existing CR/LF with an inline error before save, while keeping
-the original text visible for deliberate repair. The editor does not apply
-Insert's newline presentation. Selecting `.none` disables the payload,
+The URL field stays visually on one line. Return inserts a real LF only when
+the caret is inside the replacement portion of a complete, supported
+placeholder; the URL field displays that LF inline as `\n`. Return in static
+text is blocked, and pasted or existing line breaks in static text, incomplete
+placeholders, or unsupported positions remain visible with an inline error and
+block saving. The editor retains the original text for deliberate repair. The
+replacement inspector is multiline, and typing `\n` there immediately inserts
+a real LF while keeping the caret after it. Existing literal backslash-n in a
+URL replacement remains unchanged until deliberately edited and displays as
+`\\n` in both the URL field and replacement inspector.
+This inspector input shortcut does not add Insert's Macrowhisper decoding to
+URL configuration strings or runtime behavior. Selecting `.none` disables the payload,
 `inputCondition`, `simEsc`, and `restoreClipboard` controls, retaining their
 stored values until a custom payload is restored. URL opening choices have no
 effect without a payload, while triggers, delays, `nextAction`, and `moveTo`
@@ -367,15 +375,33 @@ The root setup/basic usage, CLI help and [CLI reference](../cli-reference.md), r
   Keep the Trigger editor and its parsing/serialization reusable for the later
   writable action groups without building a generic framework across all
   action settings.
-- The editor stores the URL template exactly as typed. Its one-line field blocks
-  Return and rejects pasted or existing literal CR/LF with an inline error
-  before saving, while keeping the original value visible for deliberate repair.
-  It does not use Insert's newline decoding or automatically encode static
-  template text. App schemes remain valid URL templates. During placeholder
-  expansion, Macrowhisper URL-encodes only resolved values after transforms and
-  regex replacements; later URL opening may parse or normalize the result.
-  `raw:` bypasses placeholder encoding and can produce an invalid URL; `json:`
-  keeps its documented meaning.
+- Label the payload choices **Open a URL** and **Do nothing**. Accept the complete
+  address. `https://` is helpful web-address guidance, but do not require `://`
+  or reject `mailto:`, `tel:`, or app-specific schemes based on scheme. Store
+  the template text as entered. During placeholder expansion, preserve static
+  template text and URL-encode only resolved values
+  after transforms and regex replacements; the URL opening path may parse or
+  normalize the result. `raw:` bypasses placeholder encoding and can produce an
+  invalid URL; `json:` keeps its documented meaning.
+- The URL field remains visually one line. Permit Return only inside the
+  replacement portion of a complete, supported placeholder, where it inserts
+  a real LF shown inline as `\n`; block Return in static text. Existing or
+  pasted line breaks in static text, incomplete placeholders, or unsupported
+  positions remain visible with an error and block saving. The multiline
+  replacement inspector accepts Return and the typed `\n` shortcut as a real
+  LF, immediately placing the caret after the break. In both Insert and URL
+  replacement inspectors, typing `\n` performs that input conversion and
+  typing `\\n` enters a literal backslash-n. Existing URL literal backslash-n
+  remains literal in the inspector until deliberately edited. These UI input
+  shortcuts do not make URL configuration strings or runtime decode Insert's
+  Macrowhisper notation. URL action strings receive standard JSON decoding:
+  JSON source `\n` becomes LF, while JSON source `\\n` becomes literal
+  backslash-n. In the URL template, that literal displays as `\\n`; a real LF
+  displays as `\n`. Foundation's regex replacement parser consumes a literal
+  backslash-n and emits `n`; it does not create a line break.
+- Line breaks in static URL text, incomplete placeholders, or placeholder
+  positions the editor cannot represent safely stay visible with an inline
+  error and block saving. Never silently strip or rewrite the existing value.
 - Selecting `.none` disables editing of the payload, `inputCondition`, `simEsc`,
   and `restoreClipboard`, retaining those stored values for when a custom
   payload is restored. URL opening choices have no effect without a payload,

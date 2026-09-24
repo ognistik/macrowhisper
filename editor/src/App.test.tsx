@@ -2198,6 +2198,34 @@ describe('configuration editor interactions', () => {
     expect(payload.value).toContain(expression)
   })
 
+  it('keeps the caret in place when typed slash-n becomes an Insert replacement Return', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+    await user.click(within(screen.getByRole('navigation', { name: 'Insert actions' })).getByRole('option', { name: /quickReply/ }))
+
+    const payload = screen.getByRole('textbox', { name: 'Insert payload' }) as HTMLTextAreaElement
+    await user.click(screen.getByRole('button', { name: /1 placeholder found/ }))
+    await user.click(within(screen.getByRole('listbox', { name: 'Placeholder occurrences' })).getByRole('option', { name: /Result/i }))
+    await user.click(screen.getByRole('button', { name: /Add replacement/ }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Find pattern 1' }), { target: { value: 'middle' } })
+    const replacement = screen.getByRole('textbox', { name: 'Replacement text 1' }) as HTMLTextAreaElement
+    fireEvent.change(replacement, { target: { value: 'beforeafter' } })
+    replacement.focus()
+    replacement.setSelectionRange(6, 6)
+    fireEvent.select(replacement)
+    expect(replacement.selectionStart).toBe(6)
+    await user.keyboard('\\')
+    await user.keyboard('n')
+
+    await waitFor(() => expect(replacement).toHaveValue('before\nafter'))
+    expect(replacement.selectionStart).toBe(7)
+    expect(payload.value).toContain('{{swResult||middle||before\\nafter}}')
+    fireEvent.blur(replacement)
+    await waitFor(() => expect(store.getSnapshot().inserts.quickReply.action).toBe('Reply with a concise answer:\\n\\n{{swResult||middle||before\\nafter}}'))
+  })
+
   it('shows canonical newline tokens as Returns and preserves literal backslash+n spellings', async () => {
     const user = userEvent.setup()
     renderWithStore()
@@ -2911,12 +2939,12 @@ describe('configuration editor interactions', () => {
 
     const payloadValue = 'https://example.test/search?q=hello world+plus&prompt={{swResult}}'
     await user.type(within(actionList).getByRole('textbox', { name: 'Name' }), 'searchDocs')
-    fireEvent.change(within(actionList).getByRole('textbox', { name: /URL payload/ }), { target: { value: payloadValue } })
+    fireEvent.change(within(actionList).getByRole('textbox', { name: /URL to open/ }), { target: { value: payloadValue } })
     await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
 
     await waitFor(() => expect(store.getSnapshot().urls.searchDocs?.action).toBe(payloadValue))
     expect(screen.getByRole('heading', { name: 'searchDocs', level: 1 })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: /URL payload/ })).toHaveValue(payloadValue)
+    expect(screen.getByRole('textbox', { name: /URL to open/ })).toHaveValue(payloadValue)
     expect(screen.getByRole('button', { name: /1 placeholder found/ })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'More actions for searchDocs' }))
@@ -2951,7 +2979,7 @@ describe('configuration editor interactions', () => {
     await user.click(within(actionList).getByRole('button', { name: 'New URL' }))
 
     await user.type(within(actionList).getByRole('textbox', { name: 'Name' }), 'lineBreakTest')
-    const payload = within(actionList).getByRole('textbox', { name: /URL payload/ }) as HTMLTextAreaElement
+    const payload = within(actionList).getByRole('textbox', { name: /URL to open/ }) as HTMLTextAreaElement
     const multiline = 'https://example.test/search?q=first\r\nsecond'
     fireEvent.change(payload, { target: { value: multiline } })
     expect(payload.value.split(/\r\n|\r|\n/)).toEqual(['https://example.test/search?q=first', 'second'])
@@ -2983,7 +3011,7 @@ describe('configuration editor interactions', () => {
     await user.click(within(navigation).getByRole('button', { name: /^URLs/ }))
     const actionList = screen.getByRole('navigation', { name: 'URL actions' })
     await user.click(within(actionList).getByRole('option', { name: /search/ }))
-    const payload = screen.getByRole('textbox', { name: /URL payload/ }) as HTMLTextAreaElement
+    const payload = screen.getByRole('textbox', { name: /URL to open/ }) as HTMLTextAreaElement
     expect(payload.value.split(/\r\n|\r|\n/)).toEqual(['https://example.test/search?q=first', 'second'])
 
     const pasted = 'https://example.test/search?q=edited\r\nsecond'
@@ -2998,6 +3026,106 @@ describe('configuration editor interactions', () => {
     fireEvent.blur(payload)
     await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe(repaired))
     expect(screen.queryByText('URL templates must be one line')).not.toBeInTheDocument()
+  })
+
+  it('shows decoded URL replacement line breaks inline and keeps them semantic in the inspector', async () => {
+    const user = userEvent.setup()
+    const original = 'https://example.test/search?q={{swResult||middle||line one\nline two}}'
+    const store = new FixtureStore('populated')
+    store.externalChange({ path: ['urls', 'search', 'action'], operation: 'set', value: original })
+    render(<App store={store} />)
+
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^URLs/ }))
+    const actionList = screen.getByRole('navigation', { name: 'URL actions' })
+    await user.click(within(actionList).getByRole('option', { name: /search/ }))
+
+    const payload = screen.getByRole('textbox', { name: 'URL to open' }) as HTMLTextAreaElement
+    expect(payload).toHaveValue('https://example.test/search?q={{swResult||middle||line one\\nline two}}')
+    expect(screen.queryByText(/URL templates must be one line/)).not.toBeInTheDocument()
+    expect(store.getSnapshot().urls.search.action).toBe(original)
+
+    await user.click(screen.getByRole('button', { name: /1 placeholder found/ }))
+    await user.click(within(screen.getByRole('listbox', { name: 'Placeholder occurrences' })).getByRole('option', { name: /Result/i }))
+    const replacement = screen.getByRole('textbox', { name: 'Replacement text 1' })
+    expect(replacement).toHaveValue('line one\nline two')
+
+    const findPattern = screen.getByRole('textbox', { name: 'Find pattern 1' })
+    fireEvent.change(findPattern, { target: { value: 'center' } })
+    expect(payload).toHaveValue('https://example.test/search?q={{swResult||center||line one\\nline two}}')
+    await user.click(screen.getByText('URL settings', { selector: 'strong' }).closest('summary')!)
+    await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||center||line one\nline two}}'))
+    expect(payload).toHaveValue('https://example.test/search?q={{swResult||center||line one\\nline two}}')
+    expect(payload.value).not.toContain('\n')
+  })
+
+  it('keeps saved URL literal backslash+n distinct through unrelated inspector edits', async () => {
+    const user = userEvent.setup()
+    const original = 'https://example.test/search?q={{swResult||middle||literal\\n}}'
+    const store = new FixtureStore('populated')
+    store.externalChange({ path: ['urls', 'search', 'action'], operation: 'set', value: original })
+    render(<App store={store} />)
+
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^URLs/ }))
+    await user.click(within(screen.getByRole('navigation', { name: 'URL actions' })).getByRole('option', { name: /search/ }))
+    const payload = screen.getByRole('textbox', { name: 'URL to open' }) as HTMLTextAreaElement
+    expect(payload).toHaveValue('https://example.test/search?q={{swResult||middle||literal\\\\n}}')
+    expect(screen.queryByText(/URL templates must be one line/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /1 placeholder found/ }))
+    await user.click(within(screen.getByRole('listbox', { name: 'Placeholder occurrences' })).getByRole('option', { name: /Result/i }))
+    const replacement = screen.getByRole('textbox', { name: 'Replacement text 1' })
+    expect(replacement).toHaveValue('literal\\\\n')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Find pattern 1' }), { target: { value: 'center' } })
+    await user.click(screen.getByText('URL settings', { selector: 'strong' }).closest('summary')!)
+    await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||center||literal\\n}}'))
+    expect(payload).toHaveValue('https://example.test/search?q={{swResult||center||literal\\\\n}}')
+  })
+
+  it('shows a nonblocking scheme hint only for obvious static addresses without a scheme', async () => {
+    const user = userEvent.setup()
+    const store = new FixtureStore('populated')
+    store.externalChange({ path: ['urls', 'search', 'action'], operation: 'set', value: 'example.test/search' })
+    render(<App store={store} />)
+
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^URLs/ }))
+    await user.click(within(screen.getByRole('navigation', { name: 'URL actions' })).getByRole('option', { name: /search/ }))
+    const payload = screen.getByRole('textbox', { name: 'URL to open' })
+    expect(screen.getByText(/Include a scheme such as https:/)).toBeInTheDocument()
+
+    fireEvent.change(payload, { target: { value: '{{swResult}}/search' } })
+    expect(screen.queryByText(/Include a scheme such as https:/)).not.toBeInTheDocument()
+    fireEvent.change(payload, { target: { value: 'mailto:hello@example.test' } })
+    expect(screen.queryByText(/Include a scheme such as https:/)).not.toBeInTheDocument()
+  })
+
+  it('turns newly typed URL replacement slash-n into a Return and keeps the caret in place', async () => {
+    const user = userEvent.setup()
+    const store = new FixtureStore('populated')
+    store.externalChange({ path: ['urls', 'search', 'action'], operation: 'set', value: 'https://example.test/search?q={{swResult||middle||beforeafter}}' })
+    render(<App store={store} />)
+
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^URLs/ }))
+    await user.click(within(screen.getByRole('navigation', { name: 'URL actions' })).getByRole('option', { name: /search/ }))
+    await user.click(screen.getByRole('button', { name: /1 placeholder found/ }))
+    await user.click(within(screen.getByRole('listbox', { name: 'Placeholder occurrences' })).getByRole('option', { name: /Result/i }))
+
+    const replacement = screen.getByRole('textbox', { name: 'Replacement text 1' }) as HTMLTextAreaElement
+    replacement.focus()
+    replacement.setSelectionRange(6, 6)
+    fireEvent.select(replacement)
+    await user.type(replacement, '\\n', { skipClick: true })
+    await waitFor(() => expect(replacement).toHaveValue('before\nafter'))
+    expect(replacement.selectionStart).toBe(7)
+    const payload = screen.getByRole('textbox', { name: 'URL to open' }) as HTMLTextAreaElement
+    expect(payload).toHaveValue('https://example.test/search?q={{swResult||middle||before\\nafter}}')
+    expect(payload.value).not.toContain('\n')
+
+    await user.click(screen.getByText('URL settings', { selector: 'strong' }).closest('summary')!)
+    await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||middle||before\nafter}}'))
   })
 
   it('exposes URL settings and shared controls while keeping Insert controls out of URL actions', async () => {
@@ -3023,7 +3151,8 @@ describe('configuration editor interactions', () => {
 
     const mode = screen.getByRole('combobox', { name: 'URL payload mode' })
     expect(mode).toHaveValue('url')
-    expect(within(mode).getByRole('option', { name: 'URL template' })).toBeInTheDocument()
+    expect(screen.getByText('What should this URL action do?')).toBeInTheDocument()
+    expect(within(mode).getByRole('option', { name: 'Open a URL' })).toBeInTheDocument()
     expect(within(mode).getByRole('option', { name: 'Do nothing' })).toBeInTheDocument()
 
     const settingsHeading = screen.getByText('URL settings', { selector: 'strong' })

@@ -309,6 +309,8 @@ Mix raw and transformed captures:
 
 ### Escapes and replacement line breaks
 
+#### Insert action text
+
 Configuration version 3 gives Insert action text one canonical escape language.
 In the action, `\n` means a line break and `\\n` means the literal characters
 `\n`. The same rule therefore applies inside placeholder arguments. Other regex
@@ -324,18 +326,60 @@ placeholder parser is itself escaped in JSON:
 | Literal `\n` | `\\n` | `\\\\n` |
 | Regex word boundary | `\b` | `\\b` |
 
-The web editor hides the JSON layer. In a replacement helper, pressing Return
-stores a real semantic line break. Typing `\n` there produces the same value,
-while typing `\\n` requests a literal `\n`. The surrounding Custom text remains
-visually multiline for ordinary action text, but each complete placeholder
-displays its canonical inline spelling. A semantic line break outside a
-placeholder is therefore shown as a real line break; the same value in a
-placeholder argument is shown as `\n`. A Return typed while hand-writing a
-complete placeholder stays visible during that edit and is normalized to `\n`
-when the field commits. Incomplete placeholder text is treated as ordinary
-multiline text until it has closing braces. In ordinary Custom text, `\\n`
-remains the unambiguous visible spelling for a literal backslash followed by
-`n`.
+The web editor hides the JSON layer for Inserts. In either the Insert or URL
+replacement inspector, pressing Return or typing the two characters `\n`
+immediately inserts a real line feed and leaves the caret after it. Typing
+`\\n` requests a literal backslash followed by `n`. These are inspector input
+shortcuts; the value shown and saved depends on the action type. The surrounding
+Insert Custom text remains visually multiline outside placeholders, while a
+complete placeholder displays its canonical inline spelling. A Return typed
+while hand-writing a complete Insert placeholder stays visible during that
+edit and is normalized to `\n` when the field commits. Incomplete placeholder
+text is ordinary multiline text until its closing braces are present.
+
+#### URL action text and replacements
+
+URL actions do not use Insert's Macrowhisper backslash-n decoder. The JSON
+parser still applies ordinary JSON escapes first: JSON source `\n` becomes an
+actual line feed in the URL action string, while JSON source `\\n` becomes the
+two literal characters backslash and `n`. Do not apply the Insert escape table
+above to URL template/configuration values or URL runtime replacement values.
+The replacement inspector's shared typing shortcut is an editor behavior,
+described below, and does not change those URL semantics.
+
+For example, the `\n` in this JSON member is standard JSON syntax for a real
+line feed in the placeholder's replacement value:
+
+```json
+"action": "mailto:team@example.com?subject={{swResult||^.*$||First line\nSecond line}}"
+```
+
+In a URL regex replacement value, an actual line feed is a line break. The URL
+editor shows a line feed inside the replacement portion of a complete,
+supported placeholder inline as `\n` in the URL field, but retains the real
+line feed in the value it saves. It displays literal backslash-n as `\\n` so
+the two stored values are visually distinct. The replacement inspector remains
+multiline: Return or the typed `\n` shortcut there inserts a real line feed.
+In the URL field and replacement inspector, an existing literal backslash-n in
+a regex replacement is displayed as `\\n` (an extra visible backslash) so it is
+distinct from a real line feed; loading it does not change its value, and it
+remains literal until that sequence is deliberately edited. Typing `\n` in the
+main URL field leaves those characters as configured text. The inspector
+shortcut is an input convenience, not URL runtime decoding: URL configuration
+parsing and execution do not turn a literal backslash-n into a line break. At
+runtime, Foundation's
+regex replacement parser consumes that backslash and produces `n`. In the
+multiline inspector, a real line feed appears as an actual line break, while
+the escaped `\\n` display continues to represent a stored literal backslash-n.
+
+The URL field remains visually on one line. Return inside the replacement part
+of a complete, supported placeholder inserts a real line feed shown inline as
+`\n`; Return elsewhere is blocked. Line breaks in static URL text, an
+incomplete placeholder, or a placeholder position the editor cannot represent
+safely are shown as errors and block saving until deliberately repaired. The
+editor preserves the original text rather than stripping or rewriting it.
+When the configuration file is serialized, a saved line feed is represented
+using the standard JSON escape `\n`.
 
 Version 1 and 2 files retain their historical behavior through the compatibility
 loader. Migrating to version 3 rewrites ambiguous Insert newline spellings to

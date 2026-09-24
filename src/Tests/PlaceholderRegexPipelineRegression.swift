@@ -457,6 +457,47 @@ private func runPlaceholderRegexPipelineRegressionTests() {
             "URL expansion preserves configured percent escapes and encodes only resolved placeholder values"
         )
 
+        let urlRegexNewline = processAllPlaceholders(
+            action: "myapp://search?q=already%20encoded&term={{swResult||middle||\n}}",
+            metaJson: ["llmResult": "leftmiddleright"],
+            actionType: .url
+        ).text
+        assertEqual(
+            urlRegexNewline,
+            "myapp://search?q=already%20encoded&term=left%0Aright",
+            "URL regex replacement encodes a real LF after replacement and preserves static percent escapes"
+        )
+
+        let urlRegexNewlineJSON = #"{"action":"myapp://search?q=already%20encoded&term={{swResult||middle||\n}}"}"#
+        let urlRegexNewlineObject = try! JSONSerialization.jsonObject(
+            with: Data(urlRegexNewlineJSON.utf8)
+        ) as! [String: String]
+        let urlRegexNewlineFromJSON = processAllPlaceholders(
+            action: urlRegexNewlineObject["action"]!,
+            metaJson: ["llmResult": "leftmiddleright"],
+            actionType: .url
+        ).text
+        assertEqual(
+            urlRegexNewlineFromJSON,
+            "myapp://search?q=already%20encoded&term=left%0Aright",
+            "JSON-decoded single escaped newline in URL regex replacement is percent-encoded"
+        )
+
+        let urlLiteralBackslashNJSON = #"{"action":"myapp://search?q=already%20encoded&term={{swResult||middle||\\n}}"}"#
+        let urlLiteralBackslashNObject = try! JSONSerialization.jsonObject(
+            with: Data(urlLiteralBackslashNJSON.utf8)
+        ) as! [String: String]
+        let urlLiteralBackslashN = processAllPlaceholders(
+            action: urlLiteralBackslashNObject["action"]!,
+            metaJson: ["llmResult": "leftmiddleright"],
+            actionType: .url
+        ).text
+        assertEqual(
+            urlLiteralBackslashN,
+            "myapp://search?q=already%20encoded&term=leftnright",
+            "URL literal backslash+n replacement retains current Foundation template semantics, distinct from a real LF"
+        )
+
         let xmlMultiple = processAllPlaceholders(
             action: "{{xml:tag::uppercase}}/{{xml:tag||second||last}}",
             metaJson: ["llmResult": "<tag>first</tag>\n<tag>second</tag>"],

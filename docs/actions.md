@@ -162,7 +162,7 @@ Extra URL-only fields:
 
 | Field | Type | Typical values | Notes |
 | --- | --- | --- | --- |
-| `action` | string | `"https://...{{swResult}}"`, `".none"` | The URL or template to open. |
+| `action` | string | `"https://...{{swResult}}"`, `".none"` | The complete address or template to open. |
 | `openWith` | string/null | `"Safari"`, `"com.google.Chrome"` | Passed to `open -a`. |
 | `openBackground` | bool/null | `true`, `false`, `null` | `true` opens in the background. |
 
@@ -173,8 +173,14 @@ URL-encodes each resolved placeholder value after transforms and regex
 replacements; it does not URL-encode the surrounding template text. For
 example, a static `already%20encoded` stays that way while a dynamic value
 `a b/c` expands to `a%20b%2Fc`. `raw:` bypasses that placeholder encoding and
-can produce an invalid URL if the value is not safe for its position. URL
-actions may use app schemes as well as web addresses.
+can produce an invalid URL if the value is not safe for its position.
+
+The editor labels the payload choices **Open a URL** and **Do nothing**. Enter
+the complete address, not just a path or query. A web address commonly starts
+with `https://`, but the editor does not require `://` or reject non-web
+schemes; `mailto:`, `tel:`, and app-specific schemes are also valid. Placeholder
+newlines and URL replacement behavior are described in [Placeholders and
+context](placeholders-and-context.md#escapes-and-replacement-line-breaks).
 
 Examples:
 

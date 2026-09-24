@@ -162,10 +162,22 @@ or expand placeholders against private runtime context.
   their exact saved value until deliberate exceptional recovery.
 - Create and edit a URL action, including its name, URL template, `openWith`,
   `openBackground`, triggers, eligible conditions, overrides, and chain. Confirm
+  the payload choices read **Open a URL** and **Do nothing**, and the field
+  accepts a complete address. A website can use `https://`; `://` is not
+  required, and `mailto:`, `tel:`, or app-specific schemes are accepted. Confirm
   static URL text and percent escapes survive placeholder expansion, while
-  resolved values are encoded after transforms and replacements. A literal
-  carriage return or line feed in the template must remain visible and block
-  saving until deliberately repaired; it must never be silently stripped.
+  resolved values are encoded after transforms and replacements. A real line
+  feed in a supported complete placeholder replacement appears inline as `\n`
+  in the one-line URL field but saves as a real line feed; a stored literal
+  backslash-n in that replacement appears as `\\n` in the URL field and
+  replacement inspector and
+  stays literal until deliberately edited. Return in the URL field inserts a
+  line feed only inside that supported replacement; Return in static text is
+  blocked. In both Insert and URL replacement inspectors, typing `\n` inserts
+  a real line feed immediately and leaves the caret after it. Static,
+  incomplete-placeholder, and unsafe line breaks must stay visible as errors
+  and block saving until deliberately repaired; they must never be silently
+  stripped.
   Switch to `.none` and confirm the payload, `inputCondition`, `simEsc`, and
   `restoreClipboard` controls become unavailable while stored values remain;
   triggers, delay, `nextAction`, and `moveTo` can still apply.
