@@ -350,8 +350,9 @@ complete replacement is accepted and written using the canonical `\n` token.
 The version 2 to 3 migration preserves existing action results while rewriting
 replacement newline spellings to the v3 form. With automatic migration off,
 the same conversion runs in memory, leaving the version 2 file unchanged.
-An already-version-3 file with a JSON `\n` replacement is also normalized in
-memory, without changing its disk bytes until the next save.
+An already-version-3 file keeps its action text on load. Editing a replacement
+writes the canonical spelling; saving an unrelated setting leaves other
+actions alone.
 
 ### Prompt template for AI help
 

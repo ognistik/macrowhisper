@@ -1416,7 +1416,12 @@ class ConfigurationManager {
             insert.action = canonicalizeMacrowhisperInsertAction(insert.action)
             configuration.inserts[name] = insert
         }
-        _ = Self.canonicalizeNonInsertReplacements(&configuration, legacy: false)
+        // Canonicalize only payloads changed in this transaction. A write to
+        // Defaults or another action must not silently rewrite existing v3
+        // URL or script text.
+        if requestedPath == configPath {
+            _ = Self.canonicalizeNonInsertReplacements(&configuration, legacy: false, changedFrom: _config)
+        }
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -2946,10 +2951,6 @@ class ConfigurationManager {
             _ = canonicalizeNonInsertReplacements(&config, legacy: true)
             version = 3
         }
-        // Early v3 files can still contain JSON-decoded control newlines in
-        // replacement arguments. Show the canonical token in the editor and
-        // execute it identically, without rewriting the active file on load.
-        _ = canonicalizeNonInsertReplacements(&config, legacy: false)
         if (config.configVersion ?? 1) < AppConfiguration.currentConfigVersion {
             config.configVersion = AppConfiguration.currentConfigVersion
         }
@@ -2973,26 +2974,34 @@ class ConfigurationManager {
         return changed
     }
 
-    private static func canonicalizeNonInsertReplacements(_ config: inout AppConfiguration, legacy: Bool) -> Bool {
+    private static func canonicalizeNonInsertReplacements(
+        _ config: inout AppConfiguration,
+        legacy: Bool,
+        changedFrom original: AppConfiguration? = nil
+    ) -> Bool {
         var changed = false
 
         for name in config.urls.keys {
             guard var action = config.urls[name] else { continue }
+            if let original, action.action == original.urls[name]?.action { continue }
             let canonical = canonicalizePlaceholderReplacementNewlines(action.action, legacy: legacy)
             if canonical != action.action { action.action = canonical; config.urls[name] = action; changed = true }
         }
         for name in config.shortcuts.keys {
             guard var action = config.shortcuts[name] else { continue }
+            if let original, action.action == original.shortcuts[name]?.action { continue }
             let canonical = canonicalizePlaceholderReplacementNewlines(action.action, legacy: legacy)
             if canonical != action.action { action.action = canonical; config.shortcuts[name] = action; changed = true }
         }
         for name in config.scriptsShell.keys {
             guard var action = config.scriptsShell[name] else { continue }
+            if let original, action.action == original.scriptsShell[name]?.action { continue }
             let canonical = canonicalizePlaceholderReplacementNewlines(action.action, legacy: legacy)
             if canonical != action.action { action.action = canonical; config.scriptsShell[name] = action; changed = true }
         }
         for name in config.scriptsAS.keys {
             guard var action = config.scriptsAS[name] else { continue }
+            if let original, action.action == original.scriptsAS[name]?.action { continue }
             let canonical = canonicalizePlaceholderReplacementNewlines(action.action, legacy: legacy)
             if canonical != action.action { action.action = canonical; config.scriptsAS[name] = action; changed = true }
         }

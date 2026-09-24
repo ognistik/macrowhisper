@@ -131,6 +131,51 @@ func canonicalizeLegacyMacrowhisperInsertAction(_ value: String) -> String {
 func canonicalizePlaceholderReplacementNewlines(_ action: String, legacy: Bool) -> String {
     let characters = Array(action)
 
+    func validPlaceholderHead(_ head: String) -> Bool {
+        var remaining = head
+        if remaining.hasPrefix("json:") {
+            remaining.removeFirst("json:".count)
+        } else if remaining.hasPrefix("raw:") {
+            remaining.removeFirst("raw:".count)
+        }
+        // Chained prefixes and case-variant XML namespaces are reserved or
+        // interpreted differently by the runtime parser. Leave them exact.
+        if remaining.hasPrefix("json:") || remaining.hasPrefix("raw:") ||
+            (remaining.lowercased().hasPrefix("xml:") && !remaining.hasPrefix("xml:")) {
+            return false
+        }
+
+        if remaining.hasPrefix("xml:") {
+            remaining.removeFirst("xml:".count)
+            let tagEnd = remaining.firstIndex(where: { character in
+                guard let ascii = character.asciiValue else { return true }
+                return !((65...90).contains(ascii) || (97...122).contains(ascii) || (48...57).contains(ascii) || ascii == 95)
+            }) ?? remaining.endIndex
+            guard tagEnd > remaining.startIndex else { return false }
+            remaining = String(remaining[tagEnd...])
+            if remaining.hasPrefix("::") {
+                remaining.removeFirst(2)
+                return !remaining.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            return remaining.isEmpty
+        }
+
+        let keyEnd = remaining.firstIndex(where: { character in
+            !(character.isLetter || character.isNumber || character == "_" || character == ".")
+        }) ?? remaining.endIndex
+        guard keyEnd > remaining.startIndex else { return false }
+        remaining = String(remaining[keyEnd...])
+        if remaining.hasPrefix(":") && !remaining.hasPrefix("::") {
+            remaining.removeFirst()
+            if let transformStart = remaining.range(of: "::") {
+                remaining = String(remaining[transformStart.lowerBound...])
+            } else {
+                return true
+            }
+        }
+        return remaining.isEmpty || remaining.hasPrefix("::")
+    }
+
     func escaped(at index: Int) -> Bool {
         var slashCount = 0
         var cursor = index - 1
@@ -150,11 +195,10 @@ func canonicalizePlaceholderReplacementNewlines(_ action: String, legacy: Bool) 
                 let start = index
                 while index < input.count, input[index] == "\\" { index += 1 }
                 let slashCount = index - start
-                if index < input.count, input[index] == "\r" || input[index] == "\n" {
+                if index < input.count, input[index] == "\n" {
                     // A run of literal slashes before a real newline must
                     // survive the v3 decoder as the same number of slashes.
                     output += String(repeating: "\\", count: slashCount * 2 + 1) + "n"
-                    if input[index] == "\r", index + 1 < input.count, input[index + 1] == "\n" { index += 1 }
                     index += 1
                 } else if legacy, index < input.count, input[index] == "n" {
                     // Foundation emitted one literal slash for each pair in
@@ -167,9 +211,8 @@ func canonicalizePlaceholderReplacementNewlines(_ action: String, legacy: Bool) 
                 }
                 continue
             }
-            if input[index] == "\r" || input[index] == "\n" {
+            if input[index] == "\n" {
                 output += "\\n"
-                if input[index] == "\r", index + 1 < input.count, input[index + 1] == "\n" { index += 1 }
             } else {
                 output.append(input[index])
             }
@@ -199,6 +242,17 @@ func canonicalizePlaceholderReplacementNewlines(_ action: String, legacy: Bool) 
         }
         guard !parts.isEmpty else { return content }
         parts.append(String(input[start..<input.count]))
+        // Only rewrite a complete, supported replacement expression. A
+        // malformed placeholder is literal action text at runtime, so
+        // changing its bytes would change URL or script behavior.
+        guard parts.count >= 3, validPlaceholderHead(parts[0]) else {
+            return content
+        }
+        let xmlHead = parts[0].hasPrefix("xml:") ||
+            parts[0].hasPrefix("json:xml:") || parts[0].hasPrefix("raw:xml:")
+        // XML rejects an unmatched final stage; dynamic placeholders ignore
+        // it but still run their earlier complete replacement pairs.
+        if xmlHead && parts.count.isMultiple(of: 2) { return content }
         // The first part contains the key/format/transform; complete stages
         // then alternate pattern and replacement.
         for partIndex in parts.indices where partIndex > 0 && partIndex.isMultiple(of: 2) {

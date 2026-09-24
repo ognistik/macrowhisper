@@ -205,9 +205,9 @@ literal meaning. A single Macrowhisper `\n` in a replacement means a line
 break, and doubled `\\n` requests the literal characters `\n`. The migration
 preserves the previous output of version 2 actions. See
 [Placeholders and context](placeholders-and-context.md#escapes-and-replacement-line-breaks).
-Already-version-3 files with JSON `\n` in a replacement are normalized in
-memory when loaded; opening them does not rewrite the file. The next editor
-save writes the canonical spelling.
+Already-version-3 files keep their existing action text on load. Editing a
+replacement writes its canonical spelling; saving an unrelated setting does
+not rewrite other actions.
 
 ---
 

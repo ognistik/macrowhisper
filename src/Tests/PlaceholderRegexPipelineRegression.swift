@@ -516,6 +516,13 @@ private func runPlaceholderRegexPipelineRegressionTests() {
         ).text
         assertEqual(xmlURLNewline, "myapp://search?term=left%0Aright", "XML URL replacements use the same v3 newline token")
 
+        let malformedShellPlaceholder = "{{bad-key||x||y\n}}"
+        assertEqual(
+            processAllPlaceholders(action: malformedShellPlaceholder, metaJson: ["llmResult": "x"], actionType: .shell).text,
+            malformedShellPlaceholder,
+            "invalid Shell placeholder text and its line break remain literal"
+        )
+
         for actionType: ActionType in [.shortcut, .shell, .appleScript] {
             let expanded = processAllPlaceholders(
                 action: #"static\n|{{raw:swResult||middle||\n}}|{{raw:swResult||middle||\\n}}"#,

@@ -679,7 +679,8 @@ private func runConfigurationTransactionRegressionTests() throws {
     let v3OriginalBytes = try Data(contentsOf: v3RawPath)
     let v3RawManager = ConfigurationManager(configPath: v3RawPath.path)
     let v3CanonicalURL = "myapp://open?q={{swResult||x||before\\nafter}}"
-    assertEqual(v3RawManager.config.urls["olderSpelling"]?.action, v3CanonicalURL, "current v3 URL LF is canonicalized in memory")
+    let v3OlderURL = "myapp://open?q={{swResult||x||before\nafter}}"
+    assertEqual(v3RawManager.config.urls["olderSpelling"]?.action, v3OlderURL, "current v3 URL LF is unchanged in memory")
     assertEqual(v3RawManager.config.urls["canonicalSpelling"]?.action, v3CanonicalURL, "current v3 URL token remains canonical")
     assertEqual(try Data(contentsOf: v3RawPath), v3OriginalBytes, "current v3 load does not rewrite the file")
     try v3RawManager.mutateConfiguration { candidate in
@@ -687,7 +688,36 @@ private func runConfigurationTransactionRegressionTests() throws {
     }
     let v3RawMigrated = try readConfig(at: v3RawPath)
     assertEqual(v3RawMigrated.inserts["autoPaste"]?.action, "before\\nafter", "v3 writes canonical syntax for raw control newlines")
-    assertEqual(v3RawMigrated.urls["olderSpelling"]?.action, v3CanonicalURL, "next v3 write saves canonical URL replacement syntax")
+    assertEqual(v3RawMigrated.urls["olderSpelling"]?.action, v3OlderURL, "unrelated v3 write leaves older URL spelling alone")
+    assertEqual(
+        canonicalizePlaceholderReplacementNewlines("{{bad-key||x||y\n}}", legacy: false),
+        "{{bad-key||x||y\n}}",
+        "invalid placeholders stay literal during v3 writes"
+    )
+    assertEqual(
+        canonicalizePlaceholderReplacementNewlines("{{bad-key||x||y\n}}", legacy: true),
+        "{{bad-key||x||y\n}}",
+        "invalid placeholders stay literal during v2 migration"
+    )
+    assertEqual(
+        canonicalizePlaceholderReplacementNewlines("{{json:raw:xml:tag||x||y\n}}", legacy: false),
+        "{{json:raw:xml:tag||x||y\n}}",
+        "reserved XML prefix chains stay exact"
+    )
+    assertEqual(
+        canonicalizePlaceholderReplacementNewlines("{{xml:tag||x||y\n}}", legacy: false),
+        "{{xml:tag||x||y\\n}}",
+        "supported XML replacements use canonical v3 newlines"
+    )
+    assertEqual(
+        canonicalizePlaceholderReplacementNewlines("{{swResult||x||y\n||ignored}}", legacy: false),
+        "{{swResult||x||y\\n||ignored}}",
+        "dynamic replacements keep their complete stages when a trailing stage is ignored"
+    )
+    let urlCRLFReplacement = "{{swResult||x||before\r\nafter\r}}"
+    let canonicalCRLFReplacement = canonicalizePlaceholderReplacementNewlines(urlCRLFReplacement, legacy: false)
+    assertEqual(canonicalCRLFReplacement, urlCRLFReplacement, "CRLF and standalone CR stay unchanged")
+    assertEqual(decodeMacrowhisperNewlineEscapes(canonicalCRLFReplacement), urlCRLFReplacement, "v3 decoder restores the original replacement control bytes")
     let v3RawBytes = String(decoding: try Data(contentsOf: v3RawPath), as: UTF8.self)
     assertTrue(v3RawBytes.contains(#""action" : "before\\nafter""#) || v3RawBytes.contains(#""action": "before\\nafter""#), "v3 JSON writes a double escaped newline token")
 
