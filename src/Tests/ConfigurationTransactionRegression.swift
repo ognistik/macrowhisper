@@ -238,6 +238,18 @@ private func runConfigurationTransactionRegressionTests() throws {
     assertEqual(urlNoopSaved.config.urls["search"]?.inputCondition, "!action", "URL no-op retains stored conditions for later custom payload")
     assertEqual(try readConfig(at: urlPath).urls["search"]?.action, ".none", "URL no-op sentinel round trips through JSON")
 
+    let urlWithRawReplacementLineBreak = "myapp://open?static=\\n&q={{swResult||x||before\nafter}}"
+    let urlNewlineWrite = urlManager.applyConfigurationEdits(
+        [ConfigurationEdit(path: ["urls", "search", "action"], operation: .set, value: .string(urlWithRawReplacementLineBreak))],
+        expectedRevision: urlNoopSaved.revision
+    )
+    guard case .committed(let urlNewlineSaved) = urlNewlineWrite else {
+        fail("URL replacement newline edit commits", details: String(describing: rejectionCode(urlNewlineWrite)))
+    }
+    let canonicalURL = "myapp://open?static=\\n&q={{swResult||x||before\\nafter}}"
+    assertEqual(urlNewlineSaved.config.urls["search"]?.action, canonicalURL, "v3 URL write canonicalizes only placeholder replacement LF")
+    assertEqual(try readConfig(at: urlPath).urls["search"]?.action, canonicalURL, "v3 URL replacement token round trips through JSON")
+
     // A write failure occurs before the temporary file is published. Runtime,
     // revision, bytes, and callbacks must all remain unchanged.
 #if CONFIGURATION_TRANSACTION_TESTING
@@ -602,6 +614,20 @@ private func runConfigurationTransactionRegressionTests() throws {
       "inserts": {
         "autoPaste": { "action": "v2\nnext" },
         "literal": { "action": "left\\\\nright" }
+      },
+      "urls": {
+        "newline": { "action": "myapp://open?q={{swResult||x||before\nafter}}" },
+        "legacySlash": { "action": "myapp://open?q={{swResult||x||before\\n after}}" },
+        "legacyLiteral": { "action": "myapp://open?q={{swResult||x||before\\\\n after}}" }
+      },
+      "shortcuts": {
+        "legacyShortcut": { "action": "static\\n{{raw:swResult||x||before\nafter}}" }
+      },
+      "scriptsShell": {
+        "legacyShell": { "action": "static\\n{{raw:swResult||x||before\nafter}}" }
+      },
+      "scriptsAS": {
+        "legacyAppleScript": { "action": "static\\n{{raw:swResult||x||before\nafter}}" }
       }
     }
     """#, to: v2Path)
@@ -616,12 +642,25 @@ private func runConfigurationTransactionRegressionTests() throws {
         "left\\\\\\nright",
         "v2 legacy escaped backslash+n preserves observed runtime semantics"
     )
+    assertEqual(v2Manager.config.urls["newline"]?.action, "myapp://open?q={{swResult||x||before\\nafter}}", "v2 URL newline replacement uses v3 token in memory")
+    assertEqual(v2Manager.config.urls["legacySlash"]?.action, "myapp://open?q={{swResult||x||beforen after}}", "v2 URL literal slash+n retains its previous Foundation result")
+    assertEqual(v2Manager.config.urls["legacyLiteral"]?.action, "myapp://open?q={{swResult||x||before\\\\n after}}", "v2 doubled slash+n preserves its literal backslash")
+    for action in [
+        v2Manager.config.shortcuts["legacyShortcut"]?.action,
+        v2Manager.config.scriptsShell["legacyShell"]?.action,
+        v2Manager.config.scriptsAS["legacyAppleScript"]?.action
+    ] {
+        assertEqual(action, "static\\n{{raw:swResult||x||before\\nafter}}", "v2 migration changes only replacement newlines")
+    }
     assertTrue(v2Manager.hasLegacyConfigOnDisk, "v2 remains legacy on disk when auto-update is disabled")
     assertEqual(v2Manager.migrateConfigurationIfNeeded(), .migrated, "v2 update migrates to v3")
     let v2Migrated = try readConfig(at: v2Path)
     assertEqual(v2Migrated.configVersion, 3, "v2 migration lands on v3")
     assertEqual(v2Migrated.inserts["autoPaste"]?.action, "v2\\nnext", "v2 migration writes canonical raw newline syntax")
     assertEqual(v2Migrated.inserts["literal"]?.action, "left\\\\\\nright", "v2 migration preserves escaped newline behavior")
+    assertEqual(v2Migrated.urls["newline"]?.action, "myapp://open?q={{swResult||x||before\\nafter}}", "v2 migration writes canonical URL replacement syntax")
+    assertEqual(v2Migrated.urls["legacySlash"]?.action, "myapp://open?q={{swResult||x||beforen after}}", "v2 migration retains prior URL output")
+    assertEqual(v2Migrated.urls["legacyLiteral"]?.action, "myapp://open?q={{swResult||x||before\\\\n after}}", "v2 migration retains prior literal backslash+n")
     assertTrue(FileManager.default.fileExists(atPath: v2Path.path + ".backup.pre-v3"), "v2 migration keeps its versioned backup")
     assertTrue(!FileManager.default.fileExists(atPath: v2Path.path + ".macrowhisper-backup"), "v2 migration creates no rolling backup")
 
@@ -630,15 +669,25 @@ private func runConfigurationTransactionRegressionTests() throws {
     {
       "configVersion": 3,
       "defaults": { "watch": "/tmp/v3-raw-watch", "activeAction": "autoPaste" },
-      "inserts": { "autoPaste": { "action": "before\\nafter" } }
+      "inserts": { "autoPaste": { "action": "before\\nafter" } },
+      "urls": {
+        "olderSpelling": { "action": "myapp://open?q={{swResult||x||before\\nafter}}" },
+        "canonicalSpelling": { "action": "myapp://open?q={{swResult||x||before\\\\nafter}}" }
+      }
     }
     """, to: v3RawPath)
+    let v3OriginalBytes = try Data(contentsOf: v3RawPath)
     let v3RawManager = ConfigurationManager(configPath: v3RawPath.path)
+    let v3CanonicalURL = "myapp://open?q={{swResult||x||before\\nafter}}"
+    assertEqual(v3RawManager.config.urls["olderSpelling"]?.action, v3CanonicalURL, "current v3 URL LF is canonicalized in memory")
+    assertEqual(v3RawManager.config.urls["canonicalSpelling"]?.action, v3CanonicalURL, "current v3 URL token remains canonical")
+    assertEqual(try Data(contentsOf: v3RawPath), v3OriginalBytes, "current v3 load does not rewrite the file")
     try v3RawManager.mutateConfiguration { candidate in
         candidate.inserts["autoPaste"]?.action = "before\nafter"
     }
     let v3RawMigrated = try readConfig(at: v3RawPath)
     assertEqual(v3RawMigrated.inserts["autoPaste"]?.action, "before\\nafter", "v3 writes canonical syntax for raw control newlines")
+    assertEqual(v3RawMigrated.urls["olderSpelling"]?.action, v3CanonicalURL, "next v3 write saves canonical URL replacement syntax")
     let v3RawBytes = String(decoding: try Data(contentsOf: v3RawPath), as: UTF8.self)
     assertTrue(v3RawBytes.contains(#""action" : "before\\nafter""#) || v3RawBytes.contains(#""action": "before\\nafter""#), "v3 JSON writes a double escaped newline token")
 

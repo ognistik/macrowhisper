@@ -1216,10 +1216,16 @@ private func finalizeXMLPlaceholderValue(
         )
     }
     if !expression.regexReplacements.isEmpty {
+        // Inserts decode their whole action before parsing placeholders. For
+        // other actions, decode only replacement arguments so literal URL,
+        // Shortcut, and script text keeps its existing meaning.
+        let replacements = actionType == .insert || actionType == nil
+            ? expression.regexReplacements
+            : expression.regexReplacements.map { (regex: $0.regex, replacement: decodeMacrowhisperNewlineEscapes($0.replacement)) }
         value = applyRegexReplacements(
             to: value,
-            replacements: expression.regexReplacements,
-            preserveLiteralBackslashN: actionType == .insert
+            replacements: replacements,
+            preserveLiteralBackslashN: actionType != nil
         )
     }
 
@@ -1335,7 +1341,7 @@ func processDynamicPlaceholders(
     decodeInsertEscapes: Bool = true
 ) -> PlaceholderProcessingResult {
     var result = actionType == .insert && decodeInsertEscapes
-        ? decodeMacrowhisperInsertEscapes(action)
+        ? decodeMacrowhisperNewlineEscapes(action)
         : action
     var resolvedFolderPathCache: [Int: String?] = [:]
     let placeholderSegments = extractPlaceholderSegments(from: result)
@@ -1380,10 +1386,13 @@ func processDynamicPlaceholders(
                 }
 
                 if !regexReplacements.isEmpty {
+                    let replacements = actionType == .insert
+                        ? regexReplacements
+                        : regexReplacements.map { (regex: $0.regex, replacement: decodeMacrowhisperNewlineEscapes($0.replacement)) }
                     value = applyRegexReplacements(
                         to: value,
-                        replacements: regexReplacements,
-                        preserveLiteralBackslashN: actionType == .insert
+                        replacements: replacements,
+                        preserveLiteralBackslashN: true
                     )
                 }
 
@@ -1937,7 +1946,7 @@ func processAllPlaceholders(action: String, metaJson: [String: Any], actionType:
     // Decode only the action template, never metadata values, so a literal
     // backslash+n returned by a placeholder remains literal content.
     var result = actionType == .insert
-        ? decodeMacrowhisperInsertEscapes(action)
+        ? decodeMacrowhisperNewlineEscapes(action)
         : action
     var updatedMetaJson = metaJson
     var extractedXMLTags: [String: String] = [:]

@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://github.com/oristarium/macrowhisper-cli/blob/main/macrowhisper-schema.json",
   "title": "Macrowhisper Configuration",
-  "description": "Configuration schema for Macrowhisper. In configVersion 3, action-level null means inherit defaults and empty string means explicit empty value (for supported string fields), ESC simulation is controlled by simEsc (true simulates ESC), and Insert escape sequences are represented independently from JSON escaping. At defaults level, nullable scalar fields can use null to fall back to built-in Macrowhisper defaults.",
+  "description": "Configuration schema for Macrowhisper. In configVersion 3, action-level null means inherit defaults and empty string means explicit empty value (for supported string fields), ESC simulation is controlled by simEsc (true simulates ESC), and action newline escapes are represented independently from JSON escaping. At defaults level, nullable scalar fields can use null to fall back to built-in Macrowhisper defaults.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -11,7 +11,7 @@
     },
     "configVersion": {
       "type": "integer",
-      "description": "Configuration semantics version. Version 1 is legacy behavior. Version 2 introduced explicit empty semantics and simEsc-based ESC control. Version 3 makes Insert escaping unambiguous: Macrowhisper \\n means a line break and \\\\n means a literal backslash followed by n (written as \\\\n and \\\\\\\\n respectively in JSON source).",
+      "description": "Configuration semantics version. Version 1 is legacy behavior. Version 2 introduced explicit empty semantics and simEsc-based ESC control. Version 3 makes Insert text and placeholder replacement newline escaping unambiguous: Macrowhisper \\n means a line break and \\\\n means a literal backslash followed by n (written as \\\\n and \\\\\\\\n respectively in JSON source).",
       "enum": [1, 2, 3],
       "default": 3
     },
@@ -417,7 +417,7 @@
             "action": {
               "type": "string",
               "title": "URL to Open",
-              "description": "URL with placeholder support (including {{appVocabulary}} and other dynamic placeholders). Empty string skips URL payload. '.none' applies no-op template behavior (different from empty string).",
+              "description": "URL with placeholder support (including {{appVocabulary}} and other dynamic placeholders). In version 3, placeholder regex replacements use Macrowhisper \\n for a line break (JSON source \\\\n); static URL text remains literal. Empty string skips URL payload. '.none' applies no-op template behavior (different from empty string).",
               "examples": [
                 "https://google.com/search?q={{result}}",
                 "https://www.google.com/search?q={{appVocabulary}}",

@@ -1408,15 +1408,15 @@ class ConfigurationManager {
             configuration.schema = schemaReference
         }
 
-        // v3 stores Insert newline tokens as the two-character sequence
-        // backslash+n.  Canonicalize raw control newlines at the persistence
-        // boundary so editor, CLI, and watcher writes all produce identical
-        // JSON regardless of which caller supplied the candidate model.
+        // v3 writes raw control newlines in action replacements using the
+        // same backslash+n token as Inserts. Static URL and script text is
+        // deliberately outside this normalization.
         for name in configuration.inserts.keys {
             guard var insert = configuration.inserts[name] else { continue }
             insert.action = canonicalizeMacrowhisperInsertAction(insert.action)
             configuration.inserts[name] = insert
         }
+        _ = Self.canonicalizeNonInsertReplacements(&configuration, legacy: false)
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -2928,6 +2928,9 @@ class ConfigurationManager {
                 changed = true
             }
         }
+        if Self.canonicalizeNonInsertReplacements(&config, legacy: true) {
+            changed = true
+        }
         return changed
     }
 
@@ -2940,8 +2943,13 @@ class ConfigurationManager {
         }
         if version < 3 {
             _ = migrateLegacyInsertActionsForRuntime(&config)
+            _ = canonicalizeNonInsertReplacements(&config, legacy: true)
             version = 3
         }
+        // Early v3 files can still contain JSON-decoded control newlines in
+        // replacement arguments. Show the canonical token in the editor and
+        // execute it identically, without rewriting the active file on load.
+        _ = canonicalizeNonInsertReplacements(&config, legacy: false)
         if (config.configVersion ?? 1) < AppConfiguration.currentConfigVersion {
             config.configVersion = AppConfiguration.currentConfigVersion
         }
@@ -2961,6 +2969,32 @@ class ConfigurationManager {
                 config.inserts[name] = insert
                 changed = true
             }
+        }
+        return changed
+    }
+
+    private static func canonicalizeNonInsertReplacements(_ config: inout AppConfiguration, legacy: Bool) -> Bool {
+        var changed = false
+
+        for name in config.urls.keys {
+            guard var action = config.urls[name] else { continue }
+            let canonical = canonicalizePlaceholderReplacementNewlines(action.action, legacy: legacy)
+            if canonical != action.action { action.action = canonical; config.urls[name] = action; changed = true }
+        }
+        for name in config.shortcuts.keys {
+            guard var action = config.shortcuts[name] else { continue }
+            let canonical = canonicalizePlaceholderReplacementNewlines(action.action, legacy: legacy)
+            if canonical != action.action { action.action = canonical; config.shortcuts[name] = action; changed = true }
+        }
+        for name in config.scriptsShell.keys {
+            guard var action = config.scriptsShell[name] else { continue }
+            let canonical = canonicalizePlaceholderReplacementNewlines(action.action, legacy: legacy)
+            if canonical != action.action { action.action = canonical; config.scriptsShell[name] = action; changed = true }
+        }
+        for name in config.scriptsAS.keys {
+            guard var action = config.scriptsAS[name] else { continue }
+            let canonical = canonicalizePlaceholderReplacementNewlines(action.action, legacy: legacy)
+            if canonical != action.action { action.action = canonical; config.scriptsAS[name] = action; changed = true }
         }
         return changed
     }

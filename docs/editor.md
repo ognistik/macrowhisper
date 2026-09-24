@@ -91,32 +91,27 @@ and percent signs are preserved; only resolved placeholder values receive the
 action's default URL encoding. The later URL opening path may parse or normalize
 the completed address.
 
-The URL field stays visually on one line. Pressing Return inside the replacement
-portion of a complete, supported placeholder inserts a real line feed; the
-field displays it inline as `\n`. Return in static text or an unsupported
-placeholder position is blocked, and pasted or loaded line breaks in those
-positions remain visible with an error. The inline `\n` marker is presentation
-only: the editor saves a real line feed, represented as JSON `\n`.
+Long addresses wrap across visual lines in the URL field without adding line
+breaks to the template. Pressing Return inside the replacement portion of a
+complete, supported placeholder inserts a line break; the field displays
+it inline as `\n`. Return in static text or an unsupported placeholder position
+is blocked, and pasted or loaded line breaks in those positions remain visible
+with an error. The editor saves a replacement line break using the v3 `\n`
+token, written as `\\n` in JSON.
 
 The replacement inspector is multiline. Return inserts a real line feed there.
 In both Insert and URL replacement inspectors, typing the two characters `\n`
 immediately inserts a real line feed and leaves the caret after it. In a URL
-inspector this is an input shortcut, not URL runtime decoding: a literal
-backslash-n already in a URL regex replacement remains unchanged until
-deliberately edited, and appears as `\\n` in both the URL field and replacement
-inspector.
-The shortcut applies in the replacement inspector; typing `\n` in the main URL
-field leaves those characters as configured text. In a URL regex replacement,
-Foundation's replacement parser consumes a literal backslash-n and emits `n`;
-it does not create a line break. See [Placeholders and context](placeholders-and-context.md#escapes-and-replacement-line-breaks)
-for the separate Insert and URL serialization rules.
+inspector, the same v3 replacement syntax as Inserts applies: a stored `\n`
+token means a line break, while `\\n` means a literal backslash+n. The latter
+appears as `\\n` in the URL field and replacement inspector. Typing `\n` in
+static URL text leaves those characters unchanged. See [Placeholders and context](placeholders-and-context.md#escapes-and-replacement-line-breaks).
 
 A line break in static URL text, an incomplete placeholder, or a placeholder
 position the editor cannot represent safely shows an inline error and blocks
 the save. Existing text remains available for deliberate repair; the editor
-does not silently strip or rewrite line breaks. URL action strings do not use
-Insert's Macrowhisper backslash-n decoder. Use a real line feed when the
-replacement should contain a line break.
+does not silently strip or rewrite line breaks. Only placeholder replacement
+text uses the v3 newline tokens in URL actions; static URL text remains literal.
 
 At runtime, Macrowhisper applies the URL action's escaping to resolved
 placeholder values after their transforms and regex replacements. For example,
@@ -478,9 +473,8 @@ then saves it as `\n` and collapses that placeholder back to one line. An
 unfinished placeholder remains ordinary multiline text until its closing
 braces are present. When the configuration is saved, JSON adds its own
 escaping automatically; users never need to type JSON's extra backslashes into
-the editor. URL replacement inspectors share the typed `\n` input shortcut,
-but URL configuration and runtime semantics differ from Insert's; see [URL
-replacement line breaks](placeholders-and-context.md#escapes-and-replacement-line-breaks).
+the editor. URL replacement inspectors use the same newline syntax; see
+[replacement line breaks](placeholders-and-context.md#escapes-and-replacement-line-breaks).
 The inspector source selector uses the same built-in and direct Date choices as
 the insertion menu. Custom metadata keys, dot paths, and XML tags appear as
 fixed source identities: changing the source remains a deliberate raw-text

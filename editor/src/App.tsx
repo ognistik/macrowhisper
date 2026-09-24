@@ -443,12 +443,6 @@ function parseMacrowhisperReplacement(value: string): string {
   return parsed.replace(/\r\n?/g, '\n')
 }
 
-/** URL replacements are plain replacement strings: a real Return is semantic,
- * while the two literal characters `\\n` stay literal as the URL is opened. */
-function parseUrlReplacement(value: string): string {
-  return value
-}
-
 /** Serialize the replacement helper back to canonical Macrowhisper syntax. */
 function serializeMacrowhisperReplacement(value: string): string {
   const normalized = value.replace(/\r\n?/g, '\n')
@@ -487,150 +481,13 @@ function serializeMacrowhisperReplacement(value: string): string {
   return serialized
 }
 
-/** Keep Returns as actual URL payload bytes; URL actions do not decode Insert's `\\n` token. */
+/** URL replacements use the same v3 helper spelling as Insert replacements. */
+function parseUrlReplacement(value: string): string {
+  return parseMacrowhisperReplacement(value)
+}
+
 function serializeUrlReplacement(value: string): string {
-  return value
-}
-
-function presentUrlReplacement(value: string): string {
-  let presented = ''
-  let cursor = 0
-  while (cursor < value.length) {
-    if (value[cursor] === '\r') {
-      presented += '\n'
-      cursor += value[cursor + 1] === '\n' ? 2 : 1
-      continue
-    }
-    if (value[cursor] === '\n') {
-      presented += '\n'
-      cursor += 1
-      continue
-    }
-    if (value[cursor] === '\\') {
-      let runEnd = cursor
-      while (runEnd < value.length && value[runEnd] === '\\') runEnd += 1
-      if (value[runEnd] === 'n') {
-        const slashCount = runEnd - cursor
-        presented += `${'\\'.repeat(slashCount + 1)}n`
-        cursor = runEnd + 1
-        continue
-      }
-    }
-    presented += value[cursor]
-    cursor += 1
-  }
-  return presented
-}
-
-function urlReplacementRawOffsetForVisibleIndex(value: string, visibleIndex: number): number {
-  let rawOffset = 0
-  let visibleOffset = 0
-  while (rawOffset < value.length) {
-    let rawEnd = rawOffset + 1
-    let visibleText = value[rawOffset]
-    if (value[rawOffset] === '\r') {
-      rawEnd = rawOffset + (value[rawOffset + 1] === '\n' ? 2 : 1)
-      visibleText = '\n'
-    } else if (value[rawOffset] === '\\') {
-      let runEnd = rawOffset
-      while (runEnd < value.length && value[runEnd] === '\\') runEnd += 1
-      if (value[runEnd] === 'n') {
-        rawEnd = runEnd + 1
-        visibleText = `${'\\'.repeat(runEnd - rawOffset + 1)}n`
-      }
-    }
-    if (visibleIndex < visibleOffset + visibleText.length) return rawOffset
-    if (visibleIndex === visibleOffset + visibleText.length) return rawEnd
-    visibleOffset += visibleText.length
-    rawOffset = rawEnd
-  }
-  return value.length
-}
-
-function urlReplacementVisibleOffsetForRawIndex(value: string, rawIndex: number): number {
-  let rawOffset = 0
-  let visibleOffset = 0
-  while (rawOffset < value.length) {
-    let rawEnd = rawOffset + 1
-    let visibleText = value[rawOffset]
-    if (value[rawOffset] === '\r') {
-      rawEnd = rawOffset + (value[rawOffset + 1] === '\n' ? 2 : 1)
-      visibleText = '\n'
-    } else if (value[rawOffset] === '\\') {
-      let runEnd = rawOffset
-      while (runEnd < value.length && value[runEnd] === '\\') runEnd += 1
-      if (value[runEnd] === 'n') {
-        rawEnd = runEnd + 1
-        visibleText = `${'\\'.repeat(runEnd - rawOffset + 1)}n`
-      }
-    }
-    if (rawIndex <= rawOffset) return visibleOffset
-    if (rawIndex < rawEnd) return visibleOffset
-    visibleOffset += visibleText.length
-    rawOffset = rawEnd
-  }
-  return visibleOffset
-}
-
-function parseTypedUrlReplacement(value: string): string {
-  const normalized = value.replace(/\r\n?/g, '\n')
-  let parsed = ''
-  let cursor = 0
-  while (cursor < normalized.length) {
-    if (normalized[cursor] !== '\\') {
-      parsed += normalized[cursor]
-      cursor += 1
-      continue
-    }
-    let runEnd = cursor
-    while (runEnd < normalized.length && normalized[runEnd] === '\\') runEnd += 1
-    const slashCount = runEnd - cursor
-    if (normalized[runEnd] === 'n') {
-      parsed += slashCount === 1 ? '\n' : `${'\\'.repeat(slashCount - 1)}n`
-      cursor = runEnd + 1
-    } else {
-      parsed += '\\'.repeat(slashCount)
-      cursor = runEnd
-    }
-  }
-  return parsed
-}
-
-function editUrlReplacement(original: string, nextVisible: string, visibleCaret: number): { value: string; caret: number } {
-  const previousVisible = presentUrlReplacement(original)
-  let prefix = 0
-  while (prefix < previousVisible.length && prefix < nextVisible.length && previousVisible[prefix] === nextVisible[prefix]) prefix += 1
-  let suffix = 0
-  while (suffix < previousVisible.length - prefix && suffix < nextVisible.length - prefix
-    && previousVisible[previousVisible.length - 1 - suffix] === nextVisible[nextVisible.length - 1 - suffix]) suffix += 1
-  const oldSuffixStart = previousVisible.length - suffix
-  const newSuffixStart = nextVisible.length - suffix
-  // When a user types a shorthand one character at a time, the `n` arrives
-  // as the changed range while its preceding slash is common text. Fold that
-  // slash run back into the edited range. Saved literal `\\n` tokens are
-  // displayed with an extra slash, so their even-length visible run remains
-  // distinguishable from the odd run produced by newly typed shorthand.
-  if (nextVisible[prefix] === 'n' && prefix > 0) {
-    let slashStart = prefix
-    while (slashStart > 0 && previousVisible[slashStart - 1] === '\\') slashStart -= 1
-    if (slashStart < prefix) prefix = slashStart
-  }
-  const rawStart = urlReplacementRawOffsetForVisibleIndex(original, prefix)
-  const rawEnd = urlReplacementRawOffsetForVisibleIndex(original, oldSuffixStart)
-  const inserted = nextVisible.slice(prefix, newSuffixStart)
-  const parsedInserted = parseTypedUrlReplacement(inserted)
-  const value = `${original.slice(0, rawStart)}${parsedInserted}${original.slice(rawEnd)}`
-  let caret: number
-  if (visibleCaret <= prefix) {
-    caret = urlReplacementRawOffsetForVisibleIndex(original, visibleCaret)
-  } else if (visibleCaret >= newSuffixStart) {
-    const suffixVisibleIndex = oldSuffixStart + visibleCaret - newSuffixStart
-    caret = rawStart + parsedInserted.length + urlReplacementRawOffsetForVisibleIndex(original.slice(rawEnd), suffixVisibleIndex - oldSuffixStart)
-  } else {
-    const typedPrefix = inserted.slice(0, visibleCaret - prefix)
-    caret = rawStart + parseTypedUrlReplacement(typedPrefix).length
-  }
-  return { value, caret: urlReplacementVisibleOffsetForRawIndex(value, caret) }
+  return serializeMacrowhisperReplacement(value)
 }
 
 /**
@@ -1014,7 +871,7 @@ function urlPayloadChunks(value: string): UrlPayloadChunk[] {
       while (runEnd < value.length && value[runEnd] === '\\' && runEnd < replacement.end) runEnd += 1
       if (runEnd < replacement.end && value[runEnd] === 'n') {
         const slashCount = runEnd - cursor
-        chunks.push({ rawStart: cursor, rawEnd: runEnd + 1, visible: `${'\\'.repeat(slashCount + 1)}n` })
+        chunks.push({ rawStart: cursor, rawEnd: runEnd + 1, visible: `${'\\'.repeat(slashCount)}n` })
         cursor = runEnd + 1
         continue
       }
@@ -3589,14 +3446,14 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
           </div>
           {payloadMode === 'url' ? <div className="payload-boundary url-payload-boundary" ref={boundaryRef} onBlur={onUrlPayloadBlur}>
             <div className="payload-toolbar"><span>URL template</span><div className="payload-toolbar-actions"><a className="syntax-guide-link" href="https://github.com/ognistik/macrowhisper/blob/main/docs/placeholders-and-context.md" target="_blank" rel="noreferrer">Placeholder syntax <OpenInNewWindowIcon aria-hidden="true" /></a><div className="placeholder-menu"><button type="button" className="toolbar-button" aria-haspopup="menu" aria-expanded={placeholderOpen} aria-controls="url-placeholder-menu" onMouseDown={(event) => event.preventDefault()} onClick={() => { rememberSelection(); setPlaceholderOpen((open) => !open) }}><PlusIcon aria-hidden="true" /> Insert placeholder <ChevronDownIcon aria-hidden="true" /></button>{placeholderOpen && <div id="url-placeholder-menu"><PlaceholderMenu onInsert={insertExpression} onKeyDown={onPlaceholderKey} /></div>}</div></div></div>
-            <textarea ref={textareaRef} className="url-template-input" value={visibleUrlPayload(payload)} aria-label="URL to open" aria-describedby={urlPayloadError || payloadEntry?.error ? fieldErrorId(payloadPath) : undefined} aria-invalid={Boolean(urlPayloadError || payloadEntry?.error)} rows={Math.max(1, visibleUrlPayload(payload).split('\n').length)} onChange={(event) => changeUrlPayload(event.target.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)} onKeyDown={(event) => { if (event.key === 'Enter' && !isInsideUrlRegexReplacement(payload, event.currentTarget.selectionStart)) event.preventDefault() }} onSelect={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onKeyUp={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onFocus={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onPaste={(event) => { const text = event.clipboardData.getData('text/plain'); if (text !== '') { event.preventDefault(); insertUrlClipboardText(text, event.currentTarget.selectionStart, event.currentTarget.selectionEnd) } }} placeholder="https://example.com/?q={{swResult}}" />
+            <textarea ref={textareaRef} className="url-template-input" value={visibleUrlPayload(payload)} aria-label="URL to open" aria-describedby={urlPayloadError || payloadEntry?.error ? fieldErrorId(payloadPath) : undefined} aria-invalid={Boolean(urlPayloadError || payloadEntry?.error)} rows={Math.max(8, visibleUrlPayload(payload).split('\n').length)} onChange={(event) => changeUrlPayload(event.target.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)} onKeyDown={(event) => { if (event.key === 'Enter' && !isInsideUrlRegexReplacement(payload, event.currentTarget.selectionStart)) event.preventDefault() }} onSelect={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onKeyUp={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onFocus={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onPaste={(event) => { const text = event.clipboardData.getData('text/plain'); if (text !== '') { event.preventDefault(); insertUrlClipboardText(text, event.currentTarget.selectionStart, event.currentTarget.selectionEnd) } }} placeholder="https://example.com/?q={{swResult}}" />
             {(urlPayloadError || payloadEntry?.error) && <div id={fieldErrorId(payloadPath)} className="field-error url-payload-error" role="alert">{urlPayloadError || payloadEntry?.error}</div>}
             {urlSchemeHint && <small className="url-scheme-hint" role="status">{urlSchemeHint}</small>}
             <PlaceholderReview occurrences={occurrences} open={openDisclosure === 'placeholders'} selectedIndex={selectedPlaceholderIndex} onToggle={(open) => setDisclosureOpen('placeholders', open)} onSelect={selectPlaceholder} surfaceName="the URL template" />
             {openDisclosure === 'placeholders' && activeOccurrence && (inspectedPlaceholder
               ? <PlaceholderInspector placeholder={inspectedPlaceholder} onChange={updatePlaceholder} isUrl checkRegex={checkRegex} />
               : <RawPlaceholderInspector occurrence={activeOccurrence} surfaceName="the URL template" />)}
-            <div className="url-template-note">Enter the full address, including its scheme (for example, <code>https:</code>, <code>mailto:</code>, or <code>tel:</code>) and any placeholder parts. Placeholder values are URL-encoded after transforms and replacements. A <code>raw:</code> value skips encoding and can produce an invalid URL. In regex replacements, an actual line break appears as <code>\n</code>; literal <code>\\n</code> stays literal.</div>
+            <div className="url-template-note">Enter the full URL; placeholder values are URL-encoded.</div>
             <div className="payload-footer"><span>{payload.length} characters</span><FieldState entry={payloadEntry} onRevert={() => revertField(payloadPath)} onRetry={() => retryField(payloadPath)} onResync={() => resyncField(payloadPath)} errorId={fieldErrorId(payloadPath)} showError={false} /></div>
           </div> : <div className="payload-template-summary"><div><strong>Do nothing</strong><span>This URL action has no payload or input conditions. Triggers, delays, chaining, and recording-folder handling can still apply.</span></div></div>}
         </section> : <section className="editor-section payload-section insert-card">
@@ -3896,7 +3753,7 @@ function PlaceholderInspector({ placeholder, onChange, isUrl = false, checkRegex
         const feedback = regexFeedback(stage.find)
         const note = !stage.find ? 'Add a find pattern to use this replacement.' : feedback?.message
         const noteId = `replacement-pattern-status-${placeholder.start}-${index}`
-        const replacementValue = isUrl ? presentUrlReplacement(stage.replace) : stage.replace
+        const replacementValue = stage.replace
         const replacementHint = isUrl
           ? <>Type <code>\n</code> for a line break. Type <code>\\n</code> for a literal backslash+n.</>
           : <>Use <code>{'${1}'}</code> for a capture group, or <code>{'${1::titleCase}'}</code> to transform it. Type <code>\n</code> for a line break.</>
@@ -3904,16 +3761,10 @@ function PlaceholderInspector({ placeholder, onChange, isUrl = false, checkRegex
           const element = event.currentTarget
           const input = element.value
           const inputCaret = element.selectionStart
-          if (isUrl) {
-            const edited = editUrlReplacement(stage.replace, input, inputCaret)
-            pendingSelectionRef.current = { index, caret: edited.caret }
-            updateStage(index, { ...stage, replace: edited.value })
-          } else {
-            const parsed = parseMacrowhisperReplacement(input)
-            const caret = parseMacrowhisperReplacement(input.slice(0, inputCaret)).length
-            pendingSelectionRef.current = { index, caret }
-            updateStage(index, { ...stage, replace: parsed })
-          }
+          const parsed = parseMacrowhisperReplacement(input)
+          const caret = parseMacrowhisperReplacement(input.slice(0, inputCaret)).length
+          pendingSelectionRef.current = { index, caret }
+          updateStage(index, { ...stage, replace: parsed })
         }} rows={3} placeholder="Leave empty to remove matches" /><small>{replacementHint}</small></label></div></div>
       })}
     </div>

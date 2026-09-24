@@ -1,13 +1,14 @@
 import Foundation
 
-/// Decodes the v3 Insert action escape syntax at runtime.
+/// Decodes the v3 newline escape syntax at runtime. Inserts apply it to their
+/// whole action; other action groups apply it only to placeholder replacements.
 ///
 /// A single (odd) backslash before `n` is Macrowhisper's newline token.  An
 /// even run preserves its paired backslashes, so `\\n` in the decoded action
 /// remains a literal backslash followed by `n`.  Keeping this parser outside
 /// of JSON decoding is important: JSON escaping and Macrowhisper escaping are
 /// two separate layers.
-func decodeMacrowhisperInsertEscapes(_ value: String) -> String {
+func decodeMacrowhisperNewlineEscapes(_ value: String) -> String {
     let characters = Array(value)
     var result = String()
     result.reserveCapacity(value.count)
@@ -120,6 +121,126 @@ func canonicalizeLegacyMacrowhisperInsertAction(_ value: String) -> String {
     return result
 }
 
+/// Canonicalizes only the replacement operands of complete placeholders.
+/// Other action groups may contain literal URL, script, or Shortcut text that
+/// must not acquire Insert's whole-action escape layer.
+///
+/// During v2 migration, Foundation consumed one backslash from a replacement
+/// run immediately before `n`. Convert that result to v3's explicit spelling.
+/// On ordinary v3 writes, only raw control newlines need canonicalization.
+func canonicalizePlaceholderReplacementNewlines(_ action: String, legacy: Bool) -> String {
+    let characters = Array(action)
+
+    func escaped(at index: Int) -> Bool {
+        var slashCount = 0
+        var cursor = index - 1
+        while cursor >= 0, characters[cursor] == "\\" {
+            slashCount += 1
+            cursor -= 1
+        }
+        return !slashCount.isMultiple(of: 2)
+    }
+
+    func rewriteReplacement(_ value: String) -> String {
+        let input = Array(value)
+        var output = String()
+        var index = 0
+        while index < input.count {
+            if input[index] == "\\" {
+                let start = index
+                while index < input.count, input[index] == "\\" { index += 1 }
+                let slashCount = index - start
+                if index < input.count, input[index] == "\r" || input[index] == "\n" {
+                    // A run of literal slashes before a real newline must
+                    // survive the v3 decoder as the same number of slashes.
+                    output += String(repeating: "\\", count: slashCount * 2 + 1) + "n"
+                    if input[index] == "\r", index + 1 < input.count, input[index + 1] == "\n" { index += 1 }
+                    index += 1
+                } else if legacy, index < input.count, input[index] == "n" {
+                    // Foundation emitted one literal slash for each pair in
+                    // the old run. Encode exactly that many under v3's
+                    // odd/even decoder, without invoking a newline token.
+                    output += String(repeating: "\\", count: (slashCount / 2) * 2) + "n"
+                    index += 1
+                } else {
+                    output += String(repeating: "\\", count: slashCount)
+                }
+                continue
+            }
+            if input[index] == "\r" || input[index] == "\n" {
+                output += "\\n"
+                if input[index] == "\r", index + 1 < input.count, input[index + 1] == "\n" { index += 1 }
+            } else {
+                output.append(input[index])
+            }
+            index += 1
+        }
+        return output
+    }
+
+    func rewriteContent(_ content: String) -> String {
+        let input = Array(content)
+        var parts: [String] = []
+        var start = 0
+        var index = 0
+        while index + 1 < input.count {
+            if input[index] == "|", input[index + 1] == "|" {
+                var slashCount = 0
+                var cursor = index - 1
+                while cursor >= 0, input[cursor] == "\\" { slashCount += 1; cursor -= 1 }
+                if slashCount.isMultiple(of: 2) {
+                    parts.append(String(input[start..<index]))
+                    start = index + 2
+                    index += 2
+                    continue
+                }
+            }
+            index += 1
+        }
+        guard !parts.isEmpty else { return content }
+        parts.append(String(input[start..<input.count]))
+        // The first part contains the key/format/transform; complete stages
+        // then alternate pattern and replacement.
+        for partIndex in parts.indices where partIndex > 0 && partIndex.isMultiple(of: 2) {
+            parts[partIndex] = rewriteReplacement(parts[partIndex])
+        }
+        return parts.joined(separator: "||")
+    }
+
+    var output = String()
+    var cursor = 0
+    while cursor < characters.count {
+        guard cursor + 1 < characters.count,
+              characters[cursor] == "{", characters[cursor + 1] == "{",
+              !escaped(at: cursor) else {
+            output.append(characters[cursor])
+            cursor += 1
+            continue
+        }
+        var close = cursor + 2
+        while close + 1 < characters.count {
+            if characters[close] == "}", characters[close + 1] == "}", !escaped(at: close) {
+                // Keep `${1}` and similar tokens inside the placeholder.
+                if close + 2 < characters.count, characters[close + 2] == "}" {
+                    close += 1
+                    continue
+                }
+                break
+            }
+            close += 1
+        }
+        guard close + 1 < characters.count,
+              characters[close] == "}", characters[close + 1] == "}" else {
+            output.append(characters[cursor])
+            cursor += 1
+            continue
+        }
+        output += "{{" + rewriteContent(String(characters[(cursor + 2)..<close])) + "}}"
+        cursor = close + 2
+    }
+    return output
+}
+
 protocol ClipboardStackingConfigurable {
     var clipboardStacking: Bool? { get }
 }
@@ -152,7 +273,7 @@ struct AppConfiguration: Codable {
     // Configuration semantics version
     // v1: legacy empty-string fallback behavior for some action-level string fields
     // v2: explicit empty-string semantics (null=inherits, ""=explicit empty)
-    // v3: Insert action newline escape semantics.
+    // v3: Insert action and cross-action placeholder replacement newline escapes.
     // An odd run before the letter n is an LF token; an even run leaves a
     // literal backslash followed by n.
     var configVersion: Int?

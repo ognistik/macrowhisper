@@ -483,7 +483,22 @@ private func runPlaceholderRegexPipelineRegressionTests() {
             "JSON-decoded single escaped newline in URL regex replacement is percent-encoded"
         )
 
-        let urlLiteralBackslashNJSON = #"{"action":"myapp://search?q=already%20encoded&term={{swResult||middle||\\n}}"}"#
+        let urlNewlineTokenJSON = #"{"action":"myapp://search?q=already%20encoded&term={{swResult||middle||\\n}}"}"#
+        let urlNewlineTokenObject = try! JSONSerialization.jsonObject(
+            with: Data(urlNewlineTokenJSON.utf8)
+        ) as! [String: String]
+        let urlNewlineToken = processAllPlaceholders(
+            action: urlNewlineTokenObject["action"]!,
+            metaJson: ["llmResult": "leftmiddleright"],
+            actionType: .url
+        ).text
+        assertEqual(
+            urlNewlineToken,
+            "myapp://search?q=already%20encoded&term=left%0Aright",
+            "v3 URL replacement newline token follows the same JSON spelling as Inserts"
+        )
+
+        let urlLiteralBackslashNJSON = #"{"action":"myapp://search?term={{swResult||middle||\\\\n}}"}"#
         let urlLiteralBackslashNObject = try! JSONSerialization.jsonObject(
             with: Data(urlLiteralBackslashNJSON.utf8)
         ) as! [String: String]
@@ -492,11 +507,27 @@ private func runPlaceholderRegexPipelineRegressionTests() {
             metaJson: ["llmResult": "leftmiddleright"],
             actionType: .url
         ).text
-        assertEqual(
-            urlLiteralBackslashN,
-            "myapp://search?q=already%20encoded&term=leftnright",
-            "URL literal backslash+n replacement retains current Foundation template semantics, distinct from a real LF"
-        )
+        assertEqual(urlLiteralBackslashN, "myapp://search?term=left%5Cnright", "doubled v3 token preserves literal backslash+n")
+
+        let xmlURLNewline = processAllPlaceholders(
+            action: #"myapp://search?term={{xml:tag||middle||\n}}"#,
+            metaJson: ["llmResult": "<tag>leftmiddleright</tag>"],
+            actionType: .url
+        ).text
+        assertEqual(xmlURLNewline, "myapp://search?term=left%0Aright", "XML URL replacements use the same v3 newline token")
+
+        for actionType: ActionType in [.shortcut, .shell, .appleScript] {
+            let expanded = processAllPlaceholders(
+                action: #"static\n|{{raw:swResult||middle||\n}}|{{raw:swResult||middle||\\n}}"#,
+                metaJson: ["llmResult": "leftmiddleright"],
+                actionType: actionType
+            ).text
+            assertEqual(
+                expanded,
+                "static\\n|left\nright|left\\nright",
+                "\(actionType) decodes replacement tokens without changing static action text"
+            )
+        }
 
         let xmlMultiple = processAllPlaceholders(
             action: "{{xml:tag::uppercase}}/{{xml:tag||second||last}}",

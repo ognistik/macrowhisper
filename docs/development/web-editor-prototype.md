@@ -168,10 +168,9 @@ or expand placeholders against private runtime context.
   static URL text and percent escapes survive placeholder expansion, while
   resolved values are encoded after transforms and replacements. A real line
   feed in a supported complete placeholder replacement appears inline as `\n`
-  in the one-line URL field but saves as a real line feed; a stored literal
-  backslash-n in that replacement appears as `\\n` in the URL field and
-  replacement inspector and
-  stays literal until deliberately edited. Return in the URL field inserts a
+  in the URL field but saves as the v3 `\n` token (JSON source `\\n`); a stored
+  literal backslash-n appears as `\\n` in the URL field and replacement
+  inspector and stays literal until deliberately edited. Return in the URL field inserts a
   line feed only inside that supported replacement; Return in static text is
   blocked. In both Insert and URL replacement inspectors, typing `\n` inserts
   a real line feed immediately and leaves the caret after it. Static,

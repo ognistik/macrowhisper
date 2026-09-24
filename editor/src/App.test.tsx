@@ -2944,7 +2944,10 @@ describe('configuration editor interactions', () => {
 
     await waitFor(() => expect(store.getSnapshot().urls.searchDocs?.action).toBe(payloadValue))
     expect(screen.getByRole('heading', { name: 'searchDocs', level: 1 })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: /URL to open/ })).toHaveValue(payloadValue)
+    const urlTemplate = screen.getByRole('textbox', { name: /URL to open/ })
+    expect(urlTemplate).toHaveValue(payloadValue)
+    expect(urlTemplate).toHaveAttribute('rows', '8')
+    expect(screen.getByText('Enter the full URL; placeholder values are URL-encoded.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /1 placeholder found/ })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'More actions for searchDocs' }))
@@ -3054,14 +3057,14 @@ describe('configuration editor interactions', () => {
     fireEvent.change(findPattern, { target: { value: 'center' } })
     expect(payload).toHaveValue('https://example.test/search?q={{swResult||center||line one\\nline two}}')
     await user.click(screen.getByText('URL settings', { selector: 'strong' }).closest('summary')!)
-    await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||center||line one\nline two}}'))
+    await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||center||line one\\nline two}}'))
     expect(payload).toHaveValue('https://example.test/search?q={{swResult||center||line one\\nline two}}')
     expect(payload.value).not.toContain('\n')
   })
 
   it('keeps saved URL literal backslash+n distinct through unrelated inspector edits', async () => {
     const user = userEvent.setup()
-    const original = 'https://example.test/search?q={{swResult||middle||literal\\n}}'
+    const original = 'https://example.test/search?q={{swResult||middle||literal\\\\n}}'
     const store = new FixtureStore('populated')
     store.externalChange({ path: ['urls', 'search', 'action'], operation: 'set', value: original })
     render(<App store={store} />)
@@ -3079,7 +3082,7 @@ describe('configuration editor interactions', () => {
     expect(replacement).toHaveValue('literal\\\\n')
     fireEvent.change(screen.getByRole('textbox', { name: 'Find pattern 1' }), { target: { value: 'center' } })
     await user.click(screen.getByText('URL settings', { selector: 'strong' }).closest('summary')!)
-    await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||center||literal\\n}}'))
+    await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||center||literal\\\\n}}'))
     expect(payload).toHaveValue('https://example.test/search?q={{swResult||center||literal\\\\n}}')
   })
 
@@ -3125,7 +3128,7 @@ describe('configuration editor interactions', () => {
     expect(payload.value).not.toContain('\n')
 
     await user.click(screen.getByText('URL settings', { selector: 'strong' }).closest('summary')!)
-    await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||middle||before\nafter}}'))
+    await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||middle||before\\nafter}}'))
   })
 
   it('exposes URL settings and shared controls while keeping Insert controls out of URL actions', async () => {

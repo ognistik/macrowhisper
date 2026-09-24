@@ -700,7 +700,7 @@ export const urlSchema = {
   "action": {
     "type": "string",
     "title": "URL to Open",
-    "description": "URL with placeholder support (including {{appVocabulary}} and other dynamic placeholders). Empty string skips URL payload. '.none' applies no-op template behavior (different from empty string).",
+    "description": "URL with placeholder support (including {{appVocabulary}} and other dynamic placeholders). In version 3, placeholder regex replacements use Macrowhisper \\n for a line break (JSON source \\\\n); static URL text remains literal. Empty string skips URL payload. '.none' applies no-op template behavior (different from empty string).",
     "examples": [
       "https://google.com/search?q={{result}}",
       "https://www.google.com/search?q={{appVocabulary}}",

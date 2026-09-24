@@ -3,7 +3,7 @@ import Cocoa
 
 // Minimal stubs for compiling Placeholders.swift in isolation for regression tests.
 
-func decodeMacrowhisperInsertEscapes(_ value: String) -> String {
+func decodeMacrowhisperNewlineEscapes(_ value: String) -> String {
     let characters = Array(value)
     var result = String()
     var index = 0

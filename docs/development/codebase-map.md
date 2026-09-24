@@ -13,7 +13,7 @@ document's location.
 ### Core Functionality
 - **Recording watcher pipeline**: monitors Superwhisper recordings, validates `meta.json`, and handles burst/cancel/recovery scenarios
 - **Unified action system**: insert, URL, shortcut, shell, and AppleScript actions share chaining, triggering, placeholder expansion, and clipboard semantics
-- **Config version 3 semantics**: version 2 inheritance and explicit-empty rules remain, while Insert escapes are decoded independently from JSON serialization; reserved templates like `.none`, `.autoPaste`, and `.run` retain dedicated runtime behavior
+- **Config version 3 semantics**: version 2 inheritance and explicit-empty rules remain, while Insert text and cross-action placeholder replacement escapes are decoded independently from JSON serialization; reserved templates like `.none`, `.autoPaste`, and `.run` retain dedicated runtime behavior
 - **Clipboard/session coordination**: captures selected text and clipboard context early, freezes context for execution, and avoids Superwhisper sync contamination; optional attachment handoff remains separate from the string placeholder and original-clipboard snapshot
 - **CLI/runtime parity**: socket-backed commands reuse the same action resolution rules as the live watcher
 - **JSON schema + config validation**: local schema management, semantic validation, and auto-migration/update support

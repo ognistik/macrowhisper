@@ -183,27 +183,31 @@ Versioning notes:
 - legacy files may use `noUpdates`, `noNoti`, `noEsc`, and `pressReturn`; Macrowhisper reads these aliases and maps them to the current setting names
 - version 2 introduced explicit empty values: use `""` for an explicit empty `icon` or `moveTo` value because `.none` is reserved for action templates
 
-### Insert escaping in version 3
+### Action newline escaping in version 3
 
-There are two separate layers when an Insert action is stored in the JSON
-configuration:
+There are two escape layers when an action is stored in the JSON configuration:
 
-| Meaning | Macrowhisper Insert syntax | JSON source |
+| Meaning | Macrowhisper action syntax | JSON source |
 | --- | --- | --- |
 | Line break | `\n` | `\\n` |
 | Literal backslash followed by `n` | `\\n` | `\\\\n` |
 | Regex word boundary | `\b` | `\\b` |
 
-This is ordinary JSON behavior followed by Macrowhisper Insert parsing.
+This is ordinary JSON behavior followed by Macrowhisper newline parsing.
 For example, JSON `"\b"` is valid but decodes to the backspace control character;
 it is not a regex word boundary. Write `"\\b"` in JSON when the regex engine
 needs `\b`.
 
 The version 3 migration canonicalizes newline spellings throughout Insert action
-text, including placeholder regex arguments. This matches the scope of the old
-Insert compatibility behavior while making its result explicit. After migration,
-a single Macrowhisper `\n` means a line break and doubled `\\n` is how you
-request the literal characters `\n`.
+text. In URL, Shortcut, Shell, and AppleScript actions, it canonicalizes only
+placeholder regex replacement text; ordinary URL and script text keeps its
+literal meaning. A single Macrowhisper `\n` in a replacement means a line
+break, and doubled `\\n` requests the literal characters `\n`. The migration
+preserves the previous output of version 2 actions. See
+[Placeholders and context](placeholders-and-context.md#escapes-and-replacement-line-breaks).
+Already-version-3 files with JSON `\n` in a replacement are normalized in
+memory when loaded; opening them does not rewrite the file. The next editor
+save writes the canonical spelling.
 
 ---
 
