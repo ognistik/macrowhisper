@@ -14,6 +14,7 @@ import type {
   ReadOnlyField,
   Revision,
   StoreListener,
+  UrlConfig,
 } from '../model/types'
 import { EditorStoreError } from '../model/types'
 
@@ -249,7 +250,7 @@ export function mapConfigurationSnapshot(payload: unknown): ConfigSnapshot {
     path: payload.configPath,
     defaults: mapDefaults(config),
     inserts: mapActionGroup(config, 'inserts') as Record<string, InsertConfig>,
-    urls: mapActionGroup(config, 'urls'),
+    urls: mapActionGroup(config, 'urls') as Record<string, UrlConfig>,
     shortcuts: mapActionGroup(config, 'shortcuts'),
     scriptsShell: mapActionGroup(config, 'scriptsShell'),
     scriptsAS: mapActionGroup(config, 'scriptsAS'),
@@ -631,6 +632,90 @@ export class ApiStore implements EditorStore {
       edits.push({ path: ['defaults', 'nextAction'], operation: 'set', value: '' })
     }
     edits.push({ path: ['inserts', name], operation: 'remove' })
+    return this.mutate(this.request(edits))
+  }
+
+  createUrl(name: string, action: UrlConfig): Promise<MutationResult> {
+    const cleanName = name.trim()
+    if (!cleanName) return Promise.reject(new EditorStoreError('validation', 'Give the URL a name.', ['urls']))
+    if (this.hasActionName(cleanName)) {
+      return Promise.reject(new EditorStoreError('validation', 'Action names must be unique across every action group.', ['urls', cleanName]))
+    }
+    return this.mutate(this.request([
+      { path: ['urls', cleanName], operation: 'set', value: cloneValue(action) as unknown as JsonValue },
+    ]))
+  }
+
+  duplicateUrl(sourceName: string, targetName: string): Promise<MutationResult> {
+    const cleanName = targetName.trim()
+    const source = this.snapshot.urls[sourceName]
+    if (!source) return Promise.reject(new EditorStoreError('validation', 'The source URL is unavailable.', ['urls', sourceName]))
+    if (!cleanName) return Promise.reject(new EditorStoreError('validation', 'Give the duplicate a name.', ['urls']))
+    if (this.hasActionName(cleanName)) {
+      return Promise.reject(new EditorStoreError('validation', 'Action names must be unique across every action group.', ['urls', cleanName]))
+    }
+    return this.mutate(this.request([
+      { path: ['urls', cleanName], operation: 'set', value: cloneValue(source) as unknown as JsonValue },
+    ]))
+  }
+
+  renameUrl(sourceName: string, targetName: string): Promise<MutationResult> {
+    const cleanName = targetName.trim()
+    const source = this.snapshot.urls[sourceName]
+    if (!source) return Promise.reject(new EditorStoreError('validation', 'The source URL is unavailable.', ['urls', sourceName]))
+    if (!cleanName) return Promise.reject(new EditorStoreError('validation', 'Give the URL a name.', ['urls', sourceName]))
+    if (sourceName === cleanName) {
+      return Promise.resolve({
+        snapshot: this.getSnapshot(),
+        request: { expectedRevision: cloneValue(this.snapshot.revision), edits: [] },
+      })
+    }
+    if (this.hasActionName(cleanName)) {
+      return Promise.reject(new EditorStoreError('validation', 'Action names must be unique across every action group.', ['urls', cleanName]))
+    }
+
+    const edits: Edit[] = [{
+      path: ['urls', cleanName],
+      operation: 'set',
+      value: cloneValue(source) as unknown as JsonValue,
+    }]
+    for (const group of actionGroups) {
+      for (const name of Object.keys(this.snapshot[group])) {
+        const action = this.snapshot[group][name]
+        if (!isRecord(action) || typeof action.nextAction !== 'string' || action.nextAction.trim() !== sourceName) continue
+        const destinationName = group === 'urls' && name === sourceName ? cleanName : name
+        edits.push({ path: [group, destinationName, 'nextAction'], operation: 'set', value: cleanName })
+      }
+    }
+    if (typeof this.snapshot.defaults.activeAction === 'string' && this.snapshot.defaults.activeAction.trim() === sourceName) {
+      edits.push({ path: ['defaults', 'activeAction'], operation: 'set', value: cleanName })
+    }
+    if (typeof this.snapshot.defaults.nextAction === 'string' && this.snapshot.defaults.nextAction.trim() === sourceName) {
+      edits.push({ path: ['defaults', 'nextAction'], operation: 'set', value: cleanName })
+    }
+    edits.push({ path: ['urls', sourceName], operation: 'remove' })
+    return this.mutate(this.request(edits))
+  }
+
+  deleteUrl(name: string): Promise<MutationResult> {
+    if (!this.snapshot.urls[name]) {
+      return Promise.reject(new EditorStoreError('validation', 'The URL is no longer available.', ['urls', name]))
+    }
+    const edits: Edit[] = []
+    for (const group of actionGroups) {
+      for (const actionName of Object.keys(this.snapshot[group])) {
+        const action = this.snapshot[group][actionName]
+        if (!isRecord(action) || typeof action.nextAction !== 'string' || action.nextAction.trim() !== name) continue
+        edits.push({ path: [group, actionName, 'nextAction'], operation: 'set', value: '' })
+      }
+    }
+    if (typeof this.snapshot.defaults.activeAction === 'string' && this.snapshot.defaults.activeAction.trim() === name) {
+      edits.push({ path: ['defaults', 'activeAction'], operation: 'set', value: '' })
+    }
+    if (typeof this.snapshot.defaults.nextAction === 'string' && this.snapshot.defaults.nextAction.trim() === name) {
+      edits.push({ path: ['defaults', 'nextAction'], operation: 'set', value: '' })
+    }
+    edits.push({ path: ['urls', name], operation: 'remove' })
     return this.mutate(this.request(edits))
   }
 

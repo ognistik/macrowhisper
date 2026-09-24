@@ -122,6 +122,8 @@ fails, use `--editor url` and paste that fresh URL into a browser.
 `--editor url` writes only the URL to standard output; failures go to
 standard error and return a nonzero status. Both commands require a reachable
 daemon; they do not start one automatically.
+If the editor page or a referenced built asset is missing, both commands fail
+with the missing resource named on standard error instead of returning a link.
 Use one editor opening command per invocation. `--editor` may be combined with
 `--verbose`; `--editor url` rejects extra arguments to keep its output
 URL-only.
@@ -161,10 +163,9 @@ the old listener and preference remain. An old tab may disconnect, so keep it
 open until any unsaved drafts are copied or reapplied after opening the current
 address with `-e` or `--editor url`.
 
-The connected editor currently writes Defaults and Inserts only. URL, Shortcut,
-Shell, and AppleScript names come from its live snapshot, but their
-type-specific screens remain read-only. The standalone Vite preview is the
-fixture-backed mode. See the
+The connected editor writes Defaults, Inserts, and URLs. Shortcut, Shell, and
+AppleScript names come from its live snapshot, but their type-specific screens
+remain read-only. The standalone Vite preview is the fixture-backed mode. See the
 [local configuration editor guide](editor.md) for the controls, inheritance,
 save timing, conflict handling, invalid-file behavior, and resource layout.
 

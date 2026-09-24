@@ -409,6 +409,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .create-panel label, .trigger-field label, .chain-field label, .rename-row > label { display: grid; gap: 5px; color: var(--text-soft); font-size: 13px; font-weight: 650; }
 .create-panel input, .create-panel textarea { border-color: var(--border); background: var(--surface); font-size: 13px; }
 .create-panel textarea { min-height: 64px; }
+.create-panel textarea.url-create-payload { min-height: 42px; resize: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .panel-actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 3px; }
 .panel-error, .inline-field-error { display: flex; align-items: flex-start; gap: 6px; color: var(--danger); font-size: 13px; line-height: 1.4; }
 .panel-error svg, .inline-field-error svg { width: 13px; height: 13px; }
@@ -516,6 +517,10 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .placeholder-popover small { color: var(--text-muted); font-size: 12px; line-height: 1.35; }
 .payload-boundary > textarea { display: block; min-height: 173px; border: 0; border-radius: 0; outline: 0; background: transparent; box-shadow: none; }
 .payload-boundary > textarea:focus-visible { outline: none; }
+.payload-boundary > textarea.url-template-input { min-height: 0; padding: 10px 12px; resize: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.url-template-note { padding: 10px 13px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+.url-template-note code { color: var(--text-soft); }
+.url-payload-error { display: block; padding: 0 13px 10px; }
 .placeholder-review { border-top: 1px solid var(--border); }
 .placeholder-review-toggle { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; width: 100%; gap: 10px; padding: 11px 12px; border: 0; background: var(--surface-muted); color: var(--text); text-align: left; }
 .placeholder-review-toggle:not(:disabled):hover { background: var(--surface-selected); }

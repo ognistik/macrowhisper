@@ -332,6 +332,65 @@ describe('ApiStore', () => {
     store.dispose()
   })
 
+  it('creates a URL without changing static percent escapes or placeholder syntax', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload()))
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload({ revision: { ...revision, version: 4 } })))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
+    await store.start()
+
+    const action = { action: 'myapp://search?q=already%20encoded&term={{swResult}}', openWith: '', openBackground: false }
+    await store.createUrl('search', action)
+    const body = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { edits: Edit[] }
+    expect(body.edits).toEqual([{ path: ['urls', 'search'], operation: 'set', value: action }])
+    store.dispose()
+  })
+
+  it('renames a URL and all inbound references in one atomic request', async () => {
+    const payload = snapshotPayload()
+    const config = payload.config as Record<string, Record<string, unknown>>
+    const inserts = config.inserts as Record<string, Record<string, unknown>>
+    inserts.other.nextAction = 'open'
+    config.defaults.activeAction = 'open'
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(payload))
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload({ revision: { ...revision, version: 4 } })))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
+    await store.start()
+
+    await store.renameUrl('open', 'renamed')
+    const body = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { edits: Edit[] }
+    expect(body.edits).toEqual([
+      { path: ['urls', 'renamed'], operation: 'set', value: { action: 'https://example.test', nextAction: 'oldName' } },
+      { path: ['inserts', 'other', 'nextAction'], operation: 'set', value: 'renamed' },
+      { path: ['defaults', 'activeAction'], operation: 'set', value: 'renamed' },
+      { path: ['urls', 'open'], operation: 'remove' },
+    ])
+    store.dispose()
+  })
+
+  it('clears inbound references and deletes a URL in one atomic request', async () => {
+    const payload = snapshotPayload()
+    const config = payload.config as Record<string, Record<string, unknown>>
+    const inserts = config.inserts as Record<string, Record<string, unknown>>
+    inserts.other.nextAction = 'open'
+    config.defaults.activeAction = 'open'
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(payload))
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload({ revision: { ...revision, version: 4 } })))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
+    await store.start()
+
+    await store.deleteUrl('open')
+    const body = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { edits: Edit[] }
+    expect(body.edits).toEqual([
+      { path: ['inserts', 'other', 'nextAction'], operation: 'set', value: '' },
+      { path: ['defaults', 'activeAction'], operation: 'set', value: '' },
+      { path: ['urls', 'open'], operation: 'remove' },
+    ])
+    store.dispose()
+  })
+
   it('reveals only the daemon-selected configuration through the authenticated bridge', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(snapshotPayload()))

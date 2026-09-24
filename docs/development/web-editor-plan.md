@@ -2,7 +2,7 @@
 
 [Documentation index](../README.md) · [Development guide](README.md)
 
-Status: connected Defaults/Insert implementation on `feat/web-config-editor`.
+Status: connected Defaults/Insert/URL implementation on `feat/web-config-editor`.
 Fresh signed-build and connected runtime verification remain gates before
 publication.
 
@@ -23,7 +23,7 @@ tab or daemon restart requires a fresh editor link. API reads and writes
 require the bearer and exact loopback Origin/Host checks.
 
 The JSON configuration remains canonical. The connected writable scope is
-Defaults and Inserts; URLs, Shortcuts, Shell, and AppleScript are present for
+Defaults, Inserts, and URLs; Shortcuts, Shell, and AppleScript are present for
 cross-action context but remain live-snapshot-backed/read-only until their
 type-specific editors are implemented. Choices save immediately. Text inputs,
 textareas, numeric text, and composite placeholder editing save on blur; there is
@@ -64,7 +64,8 @@ new, unauthenticated tab obtains another link through one of those commands.
 The editor has no browser-initiated approval endpoint or persistent browser
 credential. A browser that restores an existing tab may also restore its
 session; browser restart is not a guaranteed sign-out.
-`--editor port` (`-ep`) is an informational command for advanced use.
+`--editor port` (`-ep`) reports the preferred and actual bound port;
+`--editor port <port>` and `--editor port reset` change the saved preference.
 
 The same-user Unix socket checks the peer UID before issuing a short-lived
 bootstrap token. The browser exchanges it for a bearer held in that tab's
@@ -124,7 +125,7 @@ The brief establishes these decisions:
 
 The first implementation should establish a polished Defaults screen and a complete Insert editing flow. Building all five action editors at once would make the foundational interactions harder to review.
 
-## Findings from the current repository
+## Initial repository findings
 
 | Existing foundation | Consequence for the implementation |
 | --- | --- |
@@ -157,7 +158,7 @@ The requested taste skill is primarily a marketing-page skill and explicitly exc
 
 ### Layout and hierarchy
 
-On desktop, use one quiet contextual left rail beside one editing pane. Its root shows Defaults and the action groups. Root search finds actions across all five groups. Opening a group changes the rail to that group's list and a group-scoped search filters only its actions; keep the group heading and Back control visible while filtering. **New Insert** appears when the group search is empty; once the user types, a quiet divider replaces it above the results. Keep the search query and results visible after an action is selected. Selecting a pinned action or search result from the root keeps the root rail open; selecting a result from a group keeps that group's list open. An empty Inserts search offers **Create Insert “<query>”** when the name is unused across all groups. It opens the existing creation form with the name prefilled and waits for the user to complete and submit it. Other groups remain read-only and have no create CTA. Browsing a group does not replace the current main panel. Only choosing a concrete action navigates away from the open Defaults or action editor. Action overflow triggers display only an ellipsis and retain an accessible label. This keeps quick cross-group browsing without spending width on a second permanent sidebar. Keep a compact page title and save state in a stable location. A compact sidebar status opens secondary editor details for the selected configuration filename, bounded Copy/Reveal actions, and Appearance; the full path stays accessible without becoming permanent copy. Connection and save failures become prominent and offer copyable diagnostics containing schema and revision metadata without exposing those internals in the healthy panel.
+On desktop, use one quiet contextual left rail beside one editing pane. Its root shows Defaults and the action groups. Root search finds actions across all five groups. Opening a group changes the rail to that group's list and a group-scoped search filters only its actions; keep the group heading and Back control visible while filtering. **New Insert** and **New URL** appear when their group search is empty; once the user types, a quiet divider replaces the creation control above the results. Keep the search query and results visible after an action is selected. Selecting a pinned action or search result from the root keeps the root rail open; selecting a result from a group keeps that group's list open. An unmatched Inserts or URLs search offers **Create Insert “<query>”** or **Create URL “<query>”** when the name is unused across all groups. It opens the existing creation form with the name prefilled and waits for the user to complete and submit it. Shortcut, Shell, and AppleScript remain read-only and have no create CTA. Browsing a group does not replace the current main panel. Only choosing a concrete action navigates away from the open Defaults or action editor. Action overflow triggers display only an ellipsis and retain an accessible label. This keeps quick cross-group browsing without spending width on a second permanent sidebar. Keep a compact page title and save state in a stable location. A compact sidebar status opens secondary editor details for the selected configuration filename, bounded Copy/Reveal actions, and Appearance; the full path stays accessible without becoming permanent copy. Connection and save failures become prominent and offer copyable diagnostics containing schema and revision metadata without exposing those internals in the healthy panel.
 
 Defaults should group fields by purpose: general behavior, insertion, clipboard, recordings, chains/scripts, and advanced settings. Keep these areas sectional, open one at a time, and make each collapsed summary describe its effective behavior rather than expose an implementation-oriented field count. Start with the overview fully collapsed whenever the user enters Defaults; disclosure state is temporary presentation state and is not stored in the browser. Insert editing uses the same centered card/disclosure rhythm: one overview surface keeps the stored action name primary, shows **Auto-paste** or **Do nothing** as template detail when applicable, and keeps Rename visible beside an overflow menu whose trigger is an ellipsis with an accessible label, and whose actions are Pin/Unpin, Duplicate, and Delete. Pins are editor preferences outside `macrowhisper.json`, scoped to the selected configuration. Payload follows as the primary card, then the overrides, conditions, triggers, and chaining that are actually configured. Empty sections offer an explicit Add control instead of rendering every possible schema field. Conditions first show any saved rule, including an inert one, and Add condition offers only Payload plus eligible settings that the action explicitly configures; omit the control when no target is available. Search should reveal a matching field inside a collapsed group.
 
@@ -184,7 +185,9 @@ Browsing an action group changes only the contextual rail and does not run the d
 | Inheritable boolean | `Use Defaults (On)` / `On` / `Off`. The Defaults choice writes inheritance, not the displayed effective value. An accessible description names the Defaults field. |
 | Inheritable number | `Use Defaults (0.3 s)` or an explicit numeric value with its unit. Empty typing is a draft, not zero or an implicit reset. |
 | Root default | Show the resolved shipped value with a subdued `Built-in` marker and field-specific `Use built-in` behavior. For ordinary numeric Defaults, blank commits `null`/the shipped value while explicit `0` remains distinct; preserve special nullable meanings such as history retention. Do not give root defaults an action-style parent inheritance control. |
-| Action payload | One plain-language mode control chooses Custom text, Auto-paste dictation, or Do nothing without exposing serialized sentinels. `action` is required and has no Defaults payload to inherit. Empty text and `.none` remain separate choices. Replacing non-empty Custom text retains the exact value in tab-scoped editing state and offers an explicit Restore action; this recovery follows navigation and rename but is not written to configuration or browser-local storage. |
+| Insert payload | One plain-language mode control chooses Custom text, Auto-paste dictation, or Do nothing without exposing serialized sentinels. `action` is required and has no Defaults payload to inherit. Empty text and `.none` remain separate choices. Replacing non-empty Custom text retains the exact value in tab-scoped editing state and offers an explicit Restore action; this recovery follows navigation and rename but is not written to configuration or browser-local storage. |
+| URL payload | Use a one-line value-preserving field. Block Return and reject existing or pasted CR/LF with an inline error before save; leave the exact value visible for deliberate repair. Preserve static template text during placeholder expansion and URL-encode only resolved placeholder values after transforms and regex replacements. `raw:` bypasses that encoding and can produce an invalid URL; `json:` keeps its documented meaning. App schemes remain valid URL templates. |
+| URL opening | Offer `openWith` and `openBackground` only for URL actions. They control how a configured payload opens and have no effect without a payload. |
 | Built-in templates | Show `.autoPaste` and `.none` as named modes with their actual effective settings. Template-owned controls and Conditions are unavailable while the mode is active. Preserve their stored sibling values and conditions; template behavior governs while active, and the stored values resume when custom text returns. `.autoPaste` remains deletable, with normal fallback and chain-reference cleanup. |
 | `nextAction` | Search all five action groups. Include `Use Defaults` and explicit `Stop chain`; exclude the current action and disable choices that would create a loop. The compact state row names the effective action when this is the first step and notes that inherited chaining stops on later steps. An explicit action that matches Defaults is marked `(current Default)` but remains explicit. Preserve invalid saved links for deliberate repair. Server validation remains authoritative. |
 | `defaults.activeAction` | Search existing actions, with a clear `None` option. Label it as the fallback action, not the next step. |
@@ -201,9 +204,40 @@ Existing input-condition strings can contain repeated or conflicting tokens; val
 
 ### Insert action lifecycle
 
-Include creating, duplicating, renaming, and deleting Inserts before calling the first Insert editor complete. Creation uses a local draft until name and required payload are valid, then creates the whole action in one transaction. Keep Rename visible on the action surface; its overflow menu contains Pin/Unpin, Duplicate, and Delete. Pinning is an editor preference outside `macrowhisper.json`, keyed to the selected configuration. Show **New Insert** when the Inserts group search is empty, then replace it with a divider while filtering. When an Inserts search has no matches and the name is unused across groups, offer **Create Insert “<query>”** to open the existing creation form with the name prefilled; do not create an action until the user completes and submits the form. Keep the other action groups read-only and omit create controls from them. An explicit Create action is compatible with avoiding a global Save button.
+Include creating, duplicating, renaming, and deleting Inserts before calling the first Insert editor complete. Creation uses a local draft until name and required payload are valid, then creates the whole action in one transaction. Keep Rename visible on the action surface; its overflow menu contains Pin/Unpin, Duplicate, and Delete. Pinning is an editor preference outside `macrowhisper.json`, keyed to the selected configuration. Show **New Insert** when the Inserts group search is empty, then replace it with a divider while filtering. When an Inserts search has no matches and the name is unused across groups, offer **Create Insert “<query>”** to open the existing creation form with the name prefilled; do not create an action until the user completes and submits the form. Keep Shortcut, Shell, and AppleScript read-only and omit create controls from those groups. An explicit Create action is compatible with avoiding a global Save button.
 
 Names are globally unique across all action types. Action rows keep the stored name primary and show Auto-paste or Do nothing only as template detail. Rename must update relevant `activeAction` and `nextAction` references atomically across the configuration. Deletion, including for `.autoPaste`, identifies inbound references in its confirmation, then clears them and removes the Insert in one transaction: action-level and Default `nextAction` links become explicit stops, and `defaults.activeAction` becomes no fallback action. The UI confirms the concrete deletion and its affected settings. Empty Inserts lists offer **Create Insert**; an unmatched Inserts search offers **Create Insert “<query>”** only when the name is unused, and opens the form with that name prefilled without automatically creating the action.
+
+### URL action lifecycle
+
+URL actions support create, duplicate, rename, and delete through the same
+revision-checked editor transactions. Names remain unique across all five action
+groups. Renaming updates inbound `activeAction` and `nextAction` references;
+deleting an action identifies and clears its inbound links in the same
+transaction. New URLs start in a local form and are added only after the user
+provides a unique name and submits it; an empty custom payload remains valid.
+The contextual rail offers
+**New URL** and an unmatched-search **Create URL “<query>”** path.
+
+The URL editor reuses the structured trigger, condition, override, and chain
+controls but exposes only fields supported for URL actions. `openWith` and
+`openBackground` are URL-specific choices. Conditions can target Payload and
+only eligible settings the action explicitly configures; Insert-only controls
+remain absent. The URL template is saved as entered, including static percent
+escapes. Macrowhisper's placeholder expansion preserves that static text and
+applies URL encoding only to resolved placeholder values after transforms and
+regex replacements. `raw:` bypasses placeholder encoding and can yield an
+invalid URL; `json:` retains its documented behavior. URL opening may parse or
+normalize the completed address.
+
+The template field is a one-line writing surface. It blocks literal Return and
+rejects pasted or existing CR/LF with an inline error before save, while keeping
+the original text visible for deliberate repair. The editor does not apply
+Insert's newline presentation. Selecting `.none` disables the payload,
+`inputCondition`, `simEsc`, and `restoreClipboard` controls, retaining their
+stored values until a custom payload is restored. URL opening choices have no
+effect without a payload, while triggers, delays, `nextAction`, and `moveTo`
+can still apply. Empty custom text remains different from `.none`.
 
 ## Backend architecture
 
@@ -279,9 +313,9 @@ Typed re-encoding may normalize null/omitted fields and formatting. Preserve the
 
 The initial API should expose an authenticated configuration snapshot, schema/UI metadata, validated mutations, and change notifications. Return stable errors with field path segments and a readable message. Distinguish validation failure, stale revision, authentication expiry, invalid disk state, resource mismatch, and persistence failure.
 
-Keep schema-provided types, descriptions, constraints, and examples separate from a thin UI metadata map that supplies labels, groups, control choices, and special semantics. Generate frontend types where practical; do not hand-maintain a second copy of every configuration field. Add coverage that every editable Defaults and Insert field has metadata or a deliberate read-only explanation. Use stable identifiers and backend path mapping for errors, rather than parsing English validation messages.
+Keep schema-provided types, descriptions, constraints, and examples separate from a thin UI metadata map that supplies labels, groups, control choices, and special semantics. Generate frontend types where practical; do not hand-maintain a second copy of every configuration field. Add coverage that every editable Defaults, Insert, and URL field has metadata or a deliberate read-only explanation. Use stable identifiers and backend path mapping for errors, rather than parsing English validation messages.
 
-Prefer SSE for revision notifications if the resolved server supports cancellable bounded streams. With bearer authentication, use a fetch-based stream or choose bounded polling; native EventSource cannot simply be assumed to send an Authorization header. First prove stream cleanup, sleeping/waking browsers, and reconnect behavior. Notifications announce revision/validity, then the browser fetches a fresh snapshot; missed events are harmless after resynchronization.
+The connected editor uses bounded polling to detect revision changes, then fetches a fresh snapshot. The browser must resynchronize after sleeping, reconnecting, or missing a poll; revision notifications are not the configuration itself.
 
 Clean fields update on external changes. Dirty fields retain their base value and draft; conflicting writes receive a conflict response rather than silently replacing newer data. Initially offer compare/reload/reapply with explicit user choice instead of an automatic merge. Config-path changes cancel pending writes and require resynchronization. Invalid external JSON displays a blocking file error and identifies runtime fallback separately. The editor must never turn fallback defaults into an automatic replacement for the user's broken file.
 
@@ -310,18 +344,53 @@ Test both Apple Silicon and Intel prefix layouts, executable symlinks, paths con
 
 Read the [release guide](releasing.md) before changing release tooling. Testing package construction does not require publishing a release, changing the live Homebrew tap, installing over the user's binary, or modifying launchd. Existing release versions and credentials remain outside this feature's work.
 
-As implementation lands, update root setup/basic usage, CLI help and [CLI reference](../cli-reference.md), relevant configuration/action topics, [codebase map](codebase-map.md), development/resource build instructions, release packaging instructions, and the documentation index. Add a dedicated editor user page when real editor behavior exists; do not document proposed commands as already available.
+The root setup/basic usage, CLI help and [CLI reference](../cli-reference.md), relevant configuration/action topics, [codebase map](codebase-map.md), development/resource build instructions, release packaging instructions, documentation index, and dedicated [editor user page](../editor.md) now describe the connected Defaults/Insert/URL slice. Keep them aligned as the remaining action editors and release verification proceed.
 
 ## Implementation sequence and completion gates
 
 | Milestone | Work and evidence needed to finish |
 | --- | --- |
-| Design the working controls | Complete for the fixture-backed React shell, Defaults and Insert screens, both themes, inheritance controls, placeholder insertion, blur saving, and error/conflict states. Continue the browser accessibility audit before release. |
+| Design the working controls | Complete for the fixture-backed React shell, Defaults, Insert, and URL screens, both themes, inheritance controls, placeholder insertion, blur saving, and error/conflict states. Continue the browser accessibility audit before release. |
 | Establish safe transactions | Implemented the manager-owned revision/disk transaction and focused regression seams. Keep valid/invalid/stale edits, failed writes, symlinks, unknown fields, and interleaved CLI/watcher/editor updates covered. |
 | Prove local access | Implemented loopback lifecycle, bounded resources, same-user bootstrap, auth/session handling, CLI opening commands, and a saved editor off switch. Signed runtime verification of bind addresses, port fallback, `-e`/`-eu` opening, disabling and re-enabling while running, tab recovery, and failure states remains a release gate. |
-| Connect the useful slice | Complete for the connected Defaults/Insert controls, Insert lifecycle, live synchronization, drafts, recovery, and actual canonical JSON changes. URL, Shortcut, Shell, and AppleScript actions are browsable through the same contextual rail and concrete selections open read-only panels; their type-specific editors remain future work. The Vite preview remains fixture-backed. |
+| Connect the useful slice | Complete for the connected Defaults/Insert/URL controls and action lifecycles, live synchronization, drafts, recovery, and actual canonical JSON changes. Shortcut, Shell, and AppleScript actions are browsable through the same contextual rail and concrete selections open read-only panels; their type-specific editors remain future work. The Vite preview remains fixture-backed. |
 | Package and verify | Release and install scripts now build frontend assets first and package/validate the binary, schema, and editor tree. Build and verify a signed manual-test binary and exercise offline resource layouts and installer fixtures before publication. |
-| Expand action coverage | Reuse the proven architecture for URLs, Shortcuts, Shell, and AppleScript. Shell and AppleScript need code-oriented multiline editors that show decoded program text exactly: real source lines remain real lines, while language escapes such as `\n`, quotes, regexes, and backslashes remain code. Insert's hybrid newline presentation must not be applied to script source. Keep JSON serialization behind the backend boundary, preserve static source exactly, and apply action-type escaping only to resolved placeholder values. Add round-trip coverage before optional advanced builders or execution previews. |
+| Expand action coverage | Reuse the proven architecture for Shortcuts, Shell, and AppleScript. Shell and AppleScript need code-oriented multiline editors that show decoded program text exactly: real source lines remain real lines, while language escapes such as `\n`, quotes, regexes, and backslashes remain code. Insert's hybrid newline presentation must not be applied to script source. Keep JSON serialization behind the backend boundary, preserve static source exactly, and apply action-type escaping only to resolved placeholder values. Add round-trip coverage before optional advanced builders or execution previews. |
+
+### Connected URL editor contract
+
+- The connected URL editor reuses the revisioned save flow, action lifecycle,
+  triggers, structured conditions, overrides, and chaining. It exposes only
+  fields supported for URL actions, including the URL-specific `openWith` and
+  `openBackground` choices. Conditions offer Payload and eligible settings that
+  the action explicitly configures; Insert-only controls stay out of URL edits.
+  Keep the Trigger editor and its parsing/serialization reusable for the later
+  writable action groups without building a generic framework across all
+  action settings.
+- The editor stores the URL template exactly as typed. Its one-line field blocks
+  Return and rejects pasted or existing literal CR/LF with an inline error
+  before saving, while keeping the original value visible for deliberate repair.
+  It does not use Insert's newline decoding or automatically encode static
+  template text. App schemes remain valid URL templates. During placeholder
+  expansion, Macrowhisper URL-encodes only resolved values after transforms and
+  regex replacements; later URL opening may parse or normalize the result.
+  `raw:` bypasses placeholder encoding and can produce an invalid URL; `json:`
+  keeps its documented meaning.
+- Selecting `.none` disables editing of the payload, `inputCondition`, `simEsc`,
+  and `restoreClipboard`, retaining those stored values for when a custom
+  payload is restored. URL opening choices have no effect without a payload,
+  while triggers, delays, chaining, and recording-folder behavior can still
+  apply. Empty custom payload remains distinct from `.none`.
+- Cover creation, duplication, rename, deletion, cross-group references,
+  allowed overrides and conditions, trigger editing, templates, and exact
+  round trips for static URL text, placeholders, percent signs, CR/LF recovery,
+  `null`, empty strings, and explicit `false`. Production placeholder coverage
+  checks that a static `already%20encoded` segment survives while dynamic
+  `a b/c` becomes `a%20b%2Fc`.
+
+For later Shell and AppleScript editors, include quotes, backslashes, real
+newlines, `\\n` versus `\\\\n`, regex escapes, and templates containing JSON
+in the source round-trip tests.
 
 Frontend design work and backend transaction work can proceed independently with a shared contract and synthetic fixtures. Delegate bounded tasks with explicit file ownership; integrate and review before parallelizing further. Keep changes small enough to review as coherent commits. Periodically bring main-branch changes into the experimental branch; do not merge or publish the editor until its release gates pass.
 
@@ -338,7 +407,7 @@ Frontend design work and backend transaction work can proceed independently with
 - Complete real-browser flows in Safari and a Chromium browser, both themes, keyboard-only navigation, screen-reader labels, 200% zoom, and narrow windows. Verify error contrast and disabled/inherited controls remain readable.
 - Run daemon/watch-folder/CLI integration using the signed workflow in an explicitly isolated test setup. The existing `--config` option persists selection and communicates with the running daemon; a worktree alone does not isolate runtime state. Design the test harness before invoking service-affecting commands.
 
-## Remaining decisions to resolve during implementation
+## Resolved implementation decisions and next scope
 
 The engineering choices are now explicit: the default preferred port is `49172`
 with an OS-selected loopback fallback; sessions are bearer tokens in tab-scoped
@@ -347,8 +416,8 @@ restart or listener port change;
 the browser uses bounded polling; and the compatible resource layout is
 `bin/macrowhisper` plus `share/macrowhisper/macrowhisper-schema.json` and
 `share/macrowhisper/editor/{index.html,assets/...}`. The remaining product scope
-decision is intentional: type-specific editing for URLs, Shortcuts, Shell, and
-AppleScript follows the connected Defaults/Insert slice. Unsupported fields stay
+decision is intentional: type-specific editing for Shortcuts, Shell, and
+AppleScript follows the connected Defaults/Insert/URL slice. Unsupported fields stay
 visible/read-only rather than being silently rewritten. Unsupported condition
 expressions retain their exact saved value and expose only an exceptional visual
 recovery action, not a permanent raw editor.

@@ -47,6 +47,10 @@ function liveLikeStore(fixture = new FixtureStore('populated', { writeDelayMs: 3
     duplicateInsert: (sourceName, targetName) => fixture.duplicateInsert(sourceName, targetName),
     renameInsert: (sourceName, targetName) => fixture.renameInsert(sourceName, targetName),
     deleteInsert: (name) => fixture.deleteInsert(name),
+    createUrl: (name, action) => fixture.createUrl(name, action),
+    duplicateUrl: (sourceName, targetName) => fixture.duplicateUrl(sourceName, targetName),
+    renameUrl: (sourceName, targetName) => fixture.renameUrl(sourceName, targetName),
+    deleteUrl: (name) => fixture.deleteUrl(name),
   }
 }
 
@@ -69,6 +73,10 @@ function switchablePinStore(initialPins: Record<string, PinnedActionRef[]> = {})
     duplicateInsert: (sourceName, targetName) => fixture.duplicateInsert(sourceName, targetName),
     renameInsert: (sourceName, targetName) => fixture.renameInsert(sourceName, targetName),
     deleteInsert: (name) => fixture.deleteInsert(name),
+    createUrl: (name, action) => fixture.createUrl(name, action),
+    duplicateUrl: (sourceName, targetName) => fixture.duplicateUrl(sourceName, targetName),
+    renameUrl: (sourceName, targetName) => fixture.renameUrl(sourceName, targetName),
+    deleteUrl: (name) => fixture.deleteUrl(name),
     getPinnedActions,
     setPinnedActions,
   }
@@ -2891,5 +2899,235 @@ describe('configuration editor interactions', () => {
     await waitFor(() => expect(store.getSnapshot().inserts.quickReply.action).toBe(desired), { timeout: 1500 })
     await waitForSaved()
     expect(payload).toHaveValue(desired)
+  })
+
+  it('creates, duplicates, renames, and deletes URL actions in the editor', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^URLs/ }))
+    const actionList = screen.getByRole('navigation', { name: 'URL actions' })
+    await user.click(within(actionList).getByRole('button', { name: 'New URL' }))
+
+    const payloadValue = 'https://example.test/search?q=hello world+plus&prompt={{swResult}}'
+    await user.type(within(actionList).getByRole('textbox', { name: 'Name' }), 'searchDocs')
+    fireEvent.change(within(actionList).getByRole('textbox', { name: /URL payload/ }), { target: { value: payloadValue } })
+    await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
+
+    await waitFor(() => expect(store.getSnapshot().urls.searchDocs?.action).toBe(payloadValue))
+    expect(screen.getByRole('heading', { name: 'searchDocs', level: 1 })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: /URL payload/ })).toHaveValue(payloadValue)
+    expect(screen.getByRole('button', { name: /1 placeholder found/ })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'More actions for searchDocs' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Duplicate' }))
+    await user.clear(within(actionList).getByRole('textbox', { name: 'Name' }))
+    await user.type(within(actionList).getByRole('textbox', { name: 'Name' }), 'searchDocsCopy')
+    await user.click(within(actionList).getByRole('button', { name: 'Duplicate' }))
+    await waitFor(() => expect(store.getSnapshot().urls.searchDocsCopy?.action).toBe(payloadValue))
+
+    await user.click(screen.getByRole('button', { name: 'Rename' }))
+    const rename = screen.getByRole('textbox', { name: 'Action name' })
+    await user.clear(rename)
+    await user.type(rename, 'researchLookup')
+    await user.click(screen.getByRole('button', { name: 'Save name' }))
+    await waitFor(() => expect(store.getSnapshot().urls.researchLookup?.action).toBe(payloadValue))
+    expect(store.getSnapshot().urls.searchDocsCopy).toBeUndefined()
+
+    await user.click(screen.getByRole('button', { name: 'More actions for researchLookup' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const dialog = screen.getByRole('dialog', { name: /Delete/ })
+    await user.click(within(dialog).getByRole('button', { name: 'Delete URL' }))
+    await waitFor(() => expect(store.getSnapshot().urls.researchLookup).toBeUndefined())
+    expect(screen.queryByRole('dialog', { name: /Delete/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps multiline URL drafts intact and blocks saving them until they are repaired', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^URLs/ }))
+    const actionList = screen.getByRole('navigation', { name: 'URL actions' })
+    await user.click(within(actionList).getByRole('button', { name: 'New URL' }))
+
+    await user.type(within(actionList).getByRole('textbox', { name: 'Name' }), 'lineBreakTest')
+    const payload = within(actionList).getByRole('textbox', { name: /URL payload/ }) as HTMLTextAreaElement
+    const multiline = 'https://example.test/search?q=first\r\nsecond'
+    fireEvent.change(payload, { target: { value: multiline } })
+    expect(payload.value.split(/\r\n|\r|\n/)).toEqual(['https://example.test/search?q=first', 'second'])
+
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    fireEvent(payload, enter)
+    expect(enter.defaultPrevented).toBe(true)
+    expect(payload.value.split(/\r\n|\r|\n/)).toEqual(['https://example.test/search?q=first', 'second'])
+
+    await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
+    expect(screen.getAllByText(/URL templates must be one line/).length).toBeGreaterThan(0)
+    expect(payload.value.split(/\r\n|\r|\n/)).toEqual(['https://example.test/search?q=first', 'second'])
+    expect(store.getSnapshot().urls.lineBreakTest).toBeUndefined()
+
+    fireEvent.change(payload, { target: { value: 'https://example.test/search?q={{swResult}}' } })
+    await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
+    await waitFor(() => expect(store.getSnapshot().urls.lineBreakTest?.action).toBe('https://example.test/search?q={{swResult}}'))
+  })
+
+  it('preserves saved URL CRLF bytes and keeps an invalid pasted edit recoverable', async () => {
+    const user = userEvent.setup()
+    const original = 'https://example.test/search?q=first\r\nsecond'
+    const store = new FixtureStore('populated')
+    store.externalChange({ path: ['urls', 'search', 'action'], operation: 'set', value: original })
+    render(<App store={store} />)
+    expect(store.getSnapshot().urls.search.action).toBe(original)
+
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^URLs/ }))
+    const actionList = screen.getByRole('navigation', { name: 'URL actions' })
+    await user.click(within(actionList).getByRole('option', { name: /search/ }))
+    const payload = screen.getByRole('textbox', { name: /URL payload/ }) as HTMLTextAreaElement
+    expect(payload.value.split(/\r\n|\r|\n/)).toEqual(['https://example.test/search?q=first', 'second'])
+
+    const pasted = 'https://example.test/search?q=edited\r\nsecond'
+    fireEvent.change(payload, { target: { value: pasted } })
+    fireEvent.blur(payload)
+    expect(await screen.findByRole('alert')).toHaveTextContent('URL templates must be one line')
+    expect(payload.value.split(/\r\n|\r|\n/)).toEqual(['https://example.test/search?q=edited', 'second'])
+    expect(store.getSnapshot().urls.search.action).toBe(original)
+
+    const repaired = 'https://example.test/search?q=edited&text={{swResult}}'
+    fireEvent.change(payload, { target: { value: repaired } })
+    fireEvent.blur(payload)
+    await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe(repaired))
+    expect(screen.queryByText('URL templates must be one line')).not.toBeInTheDocument()
+  })
+
+  it('exposes URL settings and shared controls while keeping Insert controls out of URL actions', async () => {
+    const user = userEvent.setup()
+    const store = new FixtureStore('populated')
+    store.externalChange((snapshot) => {
+      Object.assign(snapshot.urls.search, {
+        actionDelay: 0.2,
+        restoreClipboard: true,
+        restoreClipboardDelay: 0.3,
+        simEsc: false,
+        moveTo: '',
+        openWith: 'Safari',
+        openBackground: true,
+        inputCondition: 'simEsc',
+      })
+    })
+    render(<App store={store} />)
+
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^URLs/ }))
+    await user.click(within(screen.getByRole('navigation', { name: 'URL actions' })).getByRole('option', { name: /search/ }))
+
+    const mode = screen.getByRole('combobox', { name: 'URL payload mode' })
+    expect(mode).toHaveValue('url')
+    expect(within(mode).getByRole('option', { name: 'URL template' })).toBeInTheDocument()
+    expect(within(mode).getByRole('option', { name: 'Do nothing' })).toBeInTheDocument()
+
+    const settingsHeading = screen.getByText('URL settings', { selector: 'strong' })
+    await user.click(settingsHeading)
+    const settings = settingsHeading.closest('details') as HTMLDetailsElement
+    expect(within(settings).getByRole('textbox', { name: 'Open with' })).toHaveValue('Safari')
+    expect(within(settings).getByRole('combobox', { name: 'Open in background' })).toHaveValue('on')
+    expect(within(settings).getByRole('textbox', { name: 'Action delay' })).toHaveValue('0.2')
+    expect(within(settings).getByRole('combobox', { name: 'Move recording mode' })).toBeInTheDocument()
+    expect(within(settings).getByRole('combobox', { name: 'Restore clipboard' })).toHaveValue('on')
+    for (const label of ['Type instead of paste', 'Smart casing', 'Smart punctuation', 'Smart spacing', 'Press Return after insert']) {
+      expect(screen.queryByRole('combobox', { name: label })).not.toBeInTheDocument()
+    }
+    expect(screen.queryByRole('textbox', { name: 'Insert payload' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Payload mode' })).not.toBeInTheDocument()
+
+    await user.selectOptions(mode, 'none')
+    await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('.none'))
+    expect(within(settings).getByRole('textbox', { name: 'Open with' })).toBeDisabled()
+    expect(within(settings).getByRole('combobox', { name: 'Open in background' })).toBeDisabled()
+    expect(within(settings).getByRole('combobox', { name: 'Simulate Escape' })).toBeDisabled()
+    expect(within(settings).getByRole('combobox', { name: 'Restore clipboard' })).toBeDisabled()
+
+    const conditionsHeading = screen.getByText('Conditions', { selector: 'strong' })
+    await user.click(conditionsHeading)
+    const conditions = conditionsHeading.closest('details') as HTMLDetailsElement
+    expect(within(conditions).getByText('Managed by Do nothing')).toBeInTheDocument()
+    expect(within(conditions).queryByRole('combobox', { name: 'Add condition' })).not.toBeInTheDocument()
+    expect(store.getSnapshot().urls.search.inputCondition).toBe('simEsc')
+
+    await user.selectOptions(mode, 'url')
+    await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://www.google.com/search?q={{swResult}}'))
+    expect(within(settings).getByRole('textbox', { name: 'Open with' })).toHaveValue('Safari')
+  })
+
+  it('offers URL-eligible conditions, editable triggers, and cross-group chain references', async () => {
+    const user = userEvent.setup()
+    const store = new FixtureStore('populated')
+    store.externalChange((snapshot) => {
+      Object.assign(snapshot.urls.search, {
+        actionDelay: 0.1,
+        restoreClipboard: true,
+        restoreClipboardDelay: 0.2,
+        simEsc: false,
+        moveTo: '',
+        nextAction: '',
+      })
+      snapshot.defaults.nextAction = 'search'
+      snapshot.inserts.quickReply.nextAction = 'search'
+    })
+    render(<App store={store} />)
+
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^URLs/ }))
+    const actionList = screen.getByRole('navigation', { name: 'URL actions' })
+    await user.click(within(actionList).getByRole('option', { name: /search/ }))
+
+    const conditionsHeading = screen.getByText('Conditions', { selector: 'strong' })
+    await user.click(conditionsHeading)
+    const conditions = conditionsHeading.closest('details') as HTMLDetailsElement
+    const addCondition = within(conditions).getByRole('combobox', { name: 'Add condition' })
+    expect(within(addCondition).getAllByRole('option').slice(1).map((option) => option.textContent)).toEqual([
+      'Action delay',
+      'Clipboard restore delay',
+      'Move recording',
+      'Next action',
+      'Restore clipboard',
+      'Simulate Escape',
+      'URL',
+    ])
+    for (const excluded of ['Press Return after insert', 'Type instead of paste', 'Smart casing', 'Open with', 'Open in background']) {
+      expect(within(addCondition).queryByRole('option', { name: excluded })).not.toBeInTheDocument()
+    }
+    await user.selectOptions(addCondition, 'actionDelay')
+    await user.selectOptions(within(conditions).getByRole('combobox', { name: 'Condition for actionDelay' }), 'inside')
+    await waitFor(() => expect(store.getSnapshot().urls.search.inputCondition).toBe('actionDelay'))
+
+    const triggersHeading = screen.getByText('Triggers', { selector: 'strong' })
+    await user.click(triggersHeading)
+    const addTrigger = screen.getByRole('combobox', { name: 'Add trigger' })
+    expect(within(addTrigger).getByRole('option', { name: 'Browser URLs' })).toBeInTheDocument()
+    await user.selectOptions(addTrigger, 'triggerUrls')
+    const browserUrl = screen.getByRole('textbox', { name: 'browser URL 1' })
+    await user.type(browserUrl, 'docs.example.test')
+    fireEvent.blur(browserUrl)
+    await waitFor(() => expect(store.getSnapshot().urls.search.triggerUrls).toBe('docs.example.test'))
+
+    const chainingHeading = screen.getByText('Chaining', { selector: 'strong' })
+    await user.click(chainingHeading)
+    const nextAction = screen.getByRole('combobox', { name: 'Next action' })
+    await user.click(nextAction)
+    const choices = screen.getByRole('listbox', { name: 'Next action choices' })
+    await user.click(within(choices).getByRole('option', { name: /dailyNotes/ }))
+    await waitFor(() => expect(store.getSnapshot().urls.search.nextAction).toBe('dailyNotes'))
+
+    await user.click(screen.getByRole('button', { name: 'More actions for search' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    const dialog = screen.getByRole('dialog', { name: /Delete/ })
+    expect(within(dialog).getByText('Used in 2 places. Deleting it will clear those links.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Defaults › Default next action')).toBeInTheDocument()
+    expect(within(dialog).getByText('Inserts › quickReply › Next action')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Clear links and delete' }))
+    await waitFor(() => expect(store.getSnapshot().urls.search).toBeUndefined())
+    expect(store.getSnapshot().defaults.nextAction).toBe('')
+    expect(store.getSnapshot().inserts.quickReply.nextAction).toBe('')
   })
 })

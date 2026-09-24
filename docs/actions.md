@@ -23,7 +23,11 @@ Important: action names must be unique across all five groups.
 | `.autoPaste` | Insert actions only | Use Superwhisper-like auto-paste behavior |
 | `.run` | Shortcut actions only | Run the Shortcut with no input |
 
-`.none` clears this action's payload, input condition, ESC simulation, and clipboard restoration. Its delay, Return, chain, and recording-folder settings can still apply.
+`.none` clears this action's payload, input condition, ESC simulation, and
+clipboard restoration. Triggers can still select the action, and its delay,
+chain, and recording-folder settings can still apply. Insert actions' Return
+behavior can also apply. For URL actions, `openWith` and `openBackground` have
+no effect without a URL payload.
 
 ### Fields used by actions
 
@@ -163,6 +167,14 @@ Extra URL-only fields:
 | `openBackground` | bool/null | `true`, `false`, `null` | `true` opens in the background. |
 
 An empty or `null` `openWith` uses the system default application. `false` or `null` `openBackground` keeps the normal foreground behavior.
+
+Placeholder expansion preserves the static URL template as written. Macrowhisper
+URL-encodes each resolved placeholder value after transforms and regex
+replacements; it does not URL-encode the surrounding template text. For
+example, a static `already%20encoded` stays that way while a dynamic value
+`a b/c` expands to `a%20b%2Fc`. `raw:` bypasses that placeholder encoding and
+can produce an invalid URL if the value is not safe for its position. URL
+actions may use app schemes as well as web addresses.
 
 Examples:
 

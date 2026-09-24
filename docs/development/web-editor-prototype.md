@@ -6,9 +6,10 @@ This branch has two editor modes. The connected mode is served by the running
 Macrowhisper daemon after `macrowhisper --editor` (or `-e`) opens a one-use
 authenticated loopback URL. It reads and writes the canonical JSON file through
 the manager's revision-checked transaction API. The connected editing scope is
-Defaults and Inserts. URL, Shortcut, Shell, and AppleScript names and counts
+Defaults, Inserts, and URLs. Shortcut, Shell, and AppleScript names and counts
 come from the live snapshot for cross-action context, but their type-specific
-panels remain read-only. In the Vite preview, all configuration data is fixture-backed.
+panels remain read-only. In the Vite preview, all configuration data is
+fixture-backed.
 
 Vite development mode remains fixture-backed on any available port, even if an
 old live-editor credential exists in browser storage. Packaged builds use the
@@ -146,7 +147,7 @@ or expand placeholders against private runtime context.
 - Field save acknowledgement is intentionally brief: the live editor keeps `Saving…` while a write is pending and clears `Saved` after roughly two seconds; the fixture preview uses `Updating preview…` and `Updated in preview` instead. Errors persist until resolved. Descriptions use a protected reading measure so long copy wraps before entering the utility rail's visual territory. Status and `Use built-in` occupy a stable, right-aligned trailing rail beside the field label; it is optically aligned with the corresponding desktop control, moves to the lower input baseline when a custom two-control editor is open, and remains visually empty when idle so routine state changes do not resize the row. Revert suppresses the field's blur commit and restores the last accepted value without issuing a write. Save activity is not folded into a section's effective-behavior summary.
 - Clearing an ordinary numeric Default and leaving the field—or pressing Enter—saves `null` to use the shipped value. An explicit `0` remains distinct, History keeps its blank `Keep forever` meaning while displaying `days` beside numeric values, and nonempty invalid or negative values continue to surface validation errors.
 - The sidebar ends with one compact status control. Healthy state stays quiet; saving, failure, fallback, and disconnection remain explicit. Its popover shows the selected configuration filename, bounded Copy/Reveal actions, and Appearance. The full path stays available through the filename tooltip and Copy path. Failure, fallback, and disconnection add explanatory copy plus a Copy diagnostics action containing the path, schema, revision, generation, fingerprint, and disk state; raw technical metadata is absent from the healthy panel and primary page chrome.
-- Start with Defaults, then select an Insert. Open Editor details to compare System, Light, and Dark.
+- Start with Defaults, then select an Insert and a URL action. Open Editor details to compare System, Light, and Dark.
 - Change a discrete choice and observe its pending acknowledgement. Type into
   a text control and leave it to commit; there is no global Save button.
 - Add and remove an action override, and compare an intentionally empty payload
@@ -159,6 +160,15 @@ or expand placeholders against private runtime context.
   an unmet Payload rule skips the payload. Confirm inert saved rules remain
   visible with a route to configure their target, and unusual expressions keep
   their exact saved value until deliberate exceptional recovery.
+- Create and edit a URL action, including its name, URL template, `openWith`,
+  `openBackground`, triggers, eligible conditions, overrides, and chain. Confirm
+  static URL text and percent escapes survive placeholder expansion, while
+  resolved values are encoded after transforms and replacements. A literal
+  carriage return or line feed in the template must remain visible and block
+  saving until deliberately repaired; it must never be silently stripped.
+  Switch to `.none` and confirm the payload, `inputCondition`, `simEsc`, and
+  `restoreClipboard` controls become unavailable while stored values remain;
+  triggers, delay, `nextAction`, and `moveTo` can still apply.
 - Insert a placeholder source at the caret, then put the caret inside it to edit
   its transform and regex replacements in the inline inspector. The toolbar,
   textarea, and inspector form one editing boundary.
@@ -188,10 +198,13 @@ unusual-expression, and built-in-retention states without exposing raw syntax in
 the normal path. Triggers were checked as a full-width configured list, including
 visible voice Beginning/End placement, contextual row actions, persistent Except
 badges, heterogeneous phrase/regex editing, pending-row cleanup, separator
-cleanup on deliberate edit, unreadable-value recovery, and invalid logic repair. Automated
-UI coverage exercises the same save and conflict state transitions, condition
-and trigger recovery, and checks that Defaults and Insert field metadata stays
-in step with the generated schema projection.
+cleanup on deliberate edit, unreadable-value recovery, and invalid logic repair.
+Automated UI coverage exercises the same save and conflict state transitions,
+condition and trigger recovery, and checks that Defaults and Insert field
+metadata stays in step with the generated schema projection. The generated
+projection also includes URL editor fields. A production placeholder regression
+keeps a static `already%20encoded` segment intact while encoding a dynamic
+`a b/c` value as `a%20b%2Fc`.
 
 This pass did not complete a Safari, VoiceOver, or 200% browser-zoom audit.
 Those remain required before the connected editor is release-ready.

@@ -97,11 +97,11 @@ the command reports failure and leaves hosting enabled so drafts remain
 recoverable. While disabled, `-e` and `-eu` report that editor hosting is
 disabled.
 
-The editor is bound to `127.0.0.1` when enabled and currently writes only
-Defaults and Inserts. In connected mode, URL, Shortcut, Shell, and AppleScript
-names come from the live snapshot but their type-specific panels remain
-read-only; use the canonical JSON file or the CLI for those action types. The
-separate Vite preview is fixture-backed throughout.
+The editor is bound to `127.0.0.1` when enabled and writes Defaults, Inserts,
+and URLs. In connected mode, Shortcut, Shell, and AppleScript names come from
+the live snapshot but their type-specific panels remain read-only; use the
+canonical JSON file or the CLI for those action types. The separate Vite
+preview remains fixture-backed throughout.
 See the [local configuration editor guide](docs/editor.md) for sessions,
 conflicts, invalid files, the complete scope, and advanced port commands.
 A new browser tab needs a fresh `-e` or `-eu` link. `-e` aliases `--editor`;
@@ -221,8 +221,8 @@ macrowhisper --mute-triggers 10m     # mute triggers temporarily
 `--exec-action`, `--run-auto`, and `--copy-action` use the latest valid result by default. Use `--meta` to target a recording folder, folder path, or compatible JSON file; the [CLI reference](docs/cli-reference.md) covers those forms and the full command set.
 
 The local configuration editor connects to the running daemon through a fresh
-same-user authenticated link. Defaults and Inserts are connected and writable;
-URLs, Shortcuts, Shell, and AppleScript are live-snapshot-backed but their
+same-user authenticated link. Defaults, Inserts, and URLs are connected and
+writable; Shortcuts, Shell, and AppleScript are live-snapshot-backed but their
 type-specific panels remain read-only. See the [editor guide](docs/editor.md) for the live workflow
 and the [prototype guide](docs/development/web-editor-prototype.md) to review
 the synthetic fixtures without a daemon.

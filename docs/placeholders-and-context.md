@@ -385,7 +385,8 @@ Macrowhisper automatically escapes placeholder values differently depending on t
 
 - Insert: no escaping
 - Shortcut: no escaping
-- URL: URL-encode the final value
+- URL: percent-encode each resolved placeholder value after transforms and regex
+  replacements; preserve the surrounding static URL template during expansion
 - Shell: shell-safe escaping
 - AppleScript: AppleScript-safe escaping
 
@@ -398,6 +399,9 @@ Use `raw:` to disable escaping:
 ```
 
 Example use case: Superwhisper returns AppleScript that you want to run directly.
+In a URL action, `raw:` also bypasses placeholder percent-encoding, so the
+resolved value must already be suitable for its position in the URL or the
+result can be invalid.
 
 Use `json:` to force JSON string escaping:
 

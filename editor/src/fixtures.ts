@@ -6,6 +6,7 @@ import type {
   InsertConfig,
   ScenarioDefinition,
   StoreScenario,
+  UrlConfig,
 } from './model/types'
 
 const defaultDefaults: DefaultsConfig = {
@@ -162,7 +163,7 @@ const invalidInsert: InsertConfig = {
 
 const sharedOtherActions = {
   urls: {
-    search: { action: 'https://www.google.com/search?q={{swResult}}', triggerVoice: 'search|google', triggerLogic: 'or' } as ActionConfig,
+    search: { action: 'https://www.google.com/search?q={{swResult}}', triggerVoice: 'search|google', triggerLogic: 'or' } as UrlConfig,
   },
   shortcuts: {
     'Create task': { action: '{{swResult}}', triggerVoice: 'task', scriptAsync: null, scriptWaitTimeout: null, triggerLogic: 'or' } as ActionConfig,

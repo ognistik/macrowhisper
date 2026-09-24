@@ -48,7 +48,7 @@ with `swiftc` as listed below.
 The editor has two deliberately separate modes. A browser opened by
 `macrowhisper --editor` or by a URL printed with `--editor url` connects to the
 daemon and writes the canonical JSON file through authenticated, revision-checked transactions. The
-connected scope is Defaults and Inserts. URL, Shortcut, Shell, and AppleScript
+connected scope is Defaults, Inserts, and URLs. Shortcut, Shell, and AppleScript
 names come from the live snapshot, but their type-specific panels remain
 read-only; only the standalone Vite preview is fixture-backed. The [user editor guide](../editor.md)
 covers the workflow and [prototype guide](web-editor-prototype.md) covers the
@@ -83,6 +83,12 @@ Use `swift build --package-path src --scratch-path .build/swiftpm` to keep
 editor-branch compile products under the root `.build/` directory. Node is a
 build dependency only; the daemon serves the bundled output and does not run a
 Vite development server.
+
+The daemon checks `index.html` and its referenced built assets before starting
+the editor listener, and checks again before issuing a fresh CLI link. A missing
+resource is reported through the daemon log and `--editor`/`--editor url`; it
+does not stop recording automation. Rebuild the frontend, then use
+`--editor enable` or restart the service to retry the listener.
 
 ### Signed Xcode build for manual testing
 

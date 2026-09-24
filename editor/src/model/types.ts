@@ -100,6 +100,31 @@ export interface InsertConfig {
   [key: string]: JsonValue | undefined
 }
 
+/** Configuration fields accepted by URL actions. Insert and script-only
+ * settings are intentionally absent; the index signature keeps snapshots from
+ * newer schemas lossless until the editor supports those fields. */
+export interface UrlConfig {
+  action: string
+  icon?: string | null
+  moveTo?: string | null
+  simEsc?: boolean | null
+  actionDelay?: number | null
+  restoreClipboard?: boolean | null
+  restoreClipboardDelay?: number | null
+  clipboardStacking?: boolean | null
+  clipboardAttachments?: boolean | null
+  inputCondition?: string | null
+  nextAction?: string | null
+  triggerVoice?: string | null
+  triggerApps?: string | null
+  triggerModes?: string | null
+  triggerUrls?: string | null
+  triggerLogic?: string | null
+  openWith?: string | null
+  openBackground?: boolean | null
+  [key: string]: JsonValue | undefined
+}
+
 export type ActionConfig = InsertConfig
 
 export interface ConfigSnapshot {
@@ -108,7 +133,7 @@ export interface ConfigSnapshot {
   path: string
   defaults: DefaultsConfig
   inserts: Record<string, InsertConfig>
-  urls: Record<string, ActionConfig>
+  urls: Record<string, UrlConfig>
   shortcuts: Record<string, ActionConfig>
   scriptsShell: Record<string, ActionConfig>
   scriptsAS: Record<string, ActionConfig>
@@ -152,6 +177,10 @@ export interface EditorStore {
   duplicateInsert(sourceName: string, targetName: string): Promise<MutationResult>
   renameInsert(sourceName: string, targetName: string): Promise<MutationResult>
   deleteInsert(name: string): Promise<MutationResult>
+  createUrl(name: string, action: UrlConfig): Promise<MutationResult>
+  duplicateUrl(sourceName: string, targetName: string): Promise<MutationResult>
+  renameUrl(sourceName: string, targetName: string): Promise<MutationResult>
+  deleteUrl(name: string): Promise<MutationResult>
   /** Present the daemon-owned macOS directory picker when the live bridge is available. */
   chooseDirectory?(purpose: FolderPickerPurpose): Promise<string | null>
   /** Reveal the manager-selected configuration file without accepting a browser-provided path. */
@@ -218,7 +247,7 @@ export type FixtureExternalChange =
 export interface ActionListItem {
   name: string
   group: ActionGroup
-  action: InsertConfig
+  action: InsertConfig | UrlConfig
   source: 'custom' | 'inherited' | 'template' | 'invalid'
 }
 

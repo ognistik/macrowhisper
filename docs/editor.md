@@ -10,38 +10,41 @@ There is no second editor database.
 
 ## Current scope
 
-The connected, writable slice is deliberately small and complete:
+The connected, writable slice covers Defaults, Inserts, and URLs:
 
 | Area | Connected behavior |
 | --- | --- |
 | Defaults | Review shared behavior in concise section summaries, then open one area at a time to change paths, timing, clipboard, recording, and chain controls. Defaults starts fully collapsed whenever you enter it. |
 | Inserts | Create, duplicate, rename, edit, and delete Insert actions; add only the overrides, triggers, conditions, and links that differ from normal behavior. Conditions use plain-language inside/outside choices and can target Payload or an eligible setting that the action explicitly configures. |
-| URLs, Shortcuts, Shell, AppleScript | Names and counts come from the authenticated live snapshot, but the type-specific panels remain read-only until their editor slice is implemented. In the standalone Vite preview, these values are fixtures. |
+| URLs | Create, duplicate, rename, edit, and delete URL actions. Edit the URL template, URL opening choices, configured overrides, conditions, triggers, and chain links. Literal CR/LF in a template is shown for repair and rejected before save rather than silently removed. |
+| Shortcuts, Shell, AppleScript | Names and counts come from the authenticated live snapshot, but the type-specific panels remain read-only until their editor slices are implemented. In the standalone Vite preview, these values are fixtures. |
 
-Names from every action group can still appear in the Defaults and Insert
+Names from every action group can still appear in the Defaults, Insert, and URL
 pickers. In the sidebar root, action search finds names across all five groups.
 Inside a group, search filters only that group's actions while keeping its
-heading and Back control visible. **New Insert** is available before searching;
-once a query is entered, a divider takes its place above the results. The query
+heading and Back control visible. **New Insert** and **New URL** are available
+before searching in their respective groups; once a query is entered, a divider
+takes the creation control's place above the results. The query
 and results remain visible after selecting an action. Selecting a pinned action
 or root search result keeps the root sidebar open; selecting a group result
-keeps that group list open. Leaving a group clears its search query. When an
-Inserts search has no matches and the name is unused in other groups, **Create Insert
-“<query>”** opens the existing creation form with the name prefilled; the Insert
-is created only after the form is completed and submitted. The read-only action
-groups have no create control. The Defaults and Insert pickers keep the
+keeps that group list open. Leaving a group clears its search query. An
+unmatched Inserts or URLs search can offer **Create Insert “<query>”** or
+**Create URL “<query>”** when the name is unused across all groups; the creation
+form opens with the name prefilled, and the action is created only after the
+form is completed and submitted. The read-only action groups have no create
+control. Defaults and action pickers keep the
 no-action/inheritance choices explicit and support arrow-key selection. In
 action rows, the stored action name is always primary. An action's overflow
 trigger displays only an ellipsis and retains an accessible label. For Insert
 actions,
 **Auto-paste** or **Do nothing** appears as secondary template detail when the
 stored payload uses `.autoPaste` or `.none`; the detail never replaces the
-stored name. Long secondary descriptions stay on one truncated line when the
-row is hovered or reached by keyboard focus; the full text is available as a
-tooltip. This lets an Insert link to an existing action without pretending
-that the type-specific editor is finished. The runtime action behavior itself
-is unchanged. Manual JSON editing and the existing CLI remain available for
-URL, Shortcut, Shell, and AppleScript actions.
+stored name. URL actions also show **Do nothing** as secondary template detail
+when the stored payload uses `.none`. Long secondary descriptions stay on one
+truncated line when the row is hovered or reached by keyboard focus; the full
+text is available as a tooltip. Cross-group pickers can link to actions whose type-specific editor is
+still read-only. Manual JSON editing and the existing CLI remain available for
+Shortcut, Shell, and AppleScript actions.
 
 Voice triggers use one ordered list that can mix **Phrase** and **Regular
 expression** rows. Phrase rows can match at the **Beginning** or **End** of a
@@ -72,6 +75,40 @@ trigger choices stay available in a compact footer.
 Short info notes below a group explain contextual consequences without adding
 another setting: regex matches stay in the dictation, while an exception-only
 group matches when none of its values match.
+
+### URL payloads and templates
+
+The connected URL editor supports the URL action lifecycle and its URL-specific
+`openWith` and `openBackground` choices. It stores the template string exactly
+as entered. During Macrowhisper placeholder expansion, static characters such
+as schemes, query separators, and percent signs are preserved; only resolved
+placeholder values receive the action's default URL encoding. The later URL
+opening path may parse or normalize the completed address. URL actions can use
+app schemes as well as web addresses. Insert-only controls are not shown.
+
+The payload is a one-line field. Pressing Return does not insert a line break;
+pasting or loading a template containing a literal carriage return or line feed
+shows an inline error and blocks the save. The editor keeps the original text
+visible so you can repair it deliberately; it never strips or rewrites those
+characters to make the value fit. URL templates do not use Insert's `\\n`
+newline display rules.
+
+At runtime, Macrowhisper applies the URL action's escaping to resolved
+placeholder values after their transforms and regex replacements. Literal URL
+text stays as written during placeholder expansion. For example, in
+`https://example.com/search?q={{result}}`, spaces or other reserved characters
+in the resolved `result` value are encoded, while the static URL syntax is
+preserved during expansion. The later URL opening path may parse or normalize
+the completed address. `raw:` bypasses that placeholder
+encoding and can produce an invalid URL if the value is not safe for its
+position. `json:` keeps its documented JSON-escaping meaning.
+
+Choosing `.none` disables the payload, `inputCondition`, `simEsc`, and
+`restoreClipboard` controls for that URL action. Their saved values are retained
+and become available again if you restore a custom payload. The URL opening
+choices have no effect without a payload. Triggers, action delay, `nextAction`,
+and `moveTo` can still apply. An empty custom payload (`""`) remains distinct
+from `.none`.
 
 ## Open the editor
 
@@ -127,8 +164,16 @@ If no daemon can provide a URL, start the service and try again. If editor
 hosting is disabled, enable it before requesting a link. A failed editor
 listener does not stop the transcription daemon. Enabling starts the listener
 using the saved preferred port, with an OS-selected loopback port if that port
-is occupied. If the listener cannot be started, hosting remains disabled and
+is occupied. If enabling a disabled editor fails, hosting remains disabled and
 the command reports the error.
+
+If the bundled editor page or a script or stylesheet it references is missing,
+the listener cannot start or issue a fresh URL. The URL commands report the
+missing file instead of opening an unusable page. Restore the installed editor
+resources (or rebuild `.build/editor` for a developer build), then run
+`macrowhisper --editor enable`
+or restart the service. Recording automation continues while the editor is
+unavailable.
 
 ## Local authentication and sessions
 
@@ -282,8 +327,9 @@ values retain their JSON meaning:
   after visiting another action. Reloading the editor clears this temporary
   recovery value.
 
-Insert names are unique across all five action groups. Rename updates inbound
-`activeAction` and `nextAction` references in the same transaction. **Save name**
+Action names are unique across all five action groups. Insert rename updates
+inbound `activeAction` and `nextAction` references in the same transaction.
+**Save name**
 and navigation away from a renamed Insert wait for its pending field saves and
 resolve dirty drafts before sending the rename. A failed or conflicted field
 save leaves the draft available for Retry, Revert, or conflict review and holds
@@ -305,7 +351,12 @@ those fallback and chain links in the same transaction as the deletion.
 Affected chains stop at the referring action, the Default next action becomes
 **No next action**, and the Default fallback becomes **No fallback**.
 
-The action overview presents the configured behavior in an **Effective
+URL actions use the same globally unique names and cross-group reference rules.
+Rename updates inbound `activeAction` and `nextAction` links. Deleting a URL
+action confirms any affected settings, then clears those links and removes the
+action in one transaction.
+
+The Insert overview presents the configured behavior in an **Effective
 behavior** summary with five labeled segments: **Triggers**, **Payload**,
 **Insertion settings**, **Conditions**, and **Chain**. When insertion settings
 are inherited from Defaults, the title's source pill reads **Insertion settings:
@@ -484,7 +535,7 @@ installation.
 
 ## Limitations
 
-URL, Shortcut, Shell, and AppleScript type-specific editing is the next editor
+Shortcut, Shell, and AppleScript type-specific editing is the next editor
 slice. Until that work lands, use the [action reference](actions.md) and the
 canonical JSON file or CLI for those actions. The editor also does not execute
 actions, preview private runtime context, or replace manual validation and

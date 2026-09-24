@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createFixtureSnapshot } from '../fixtures'
-import type { Edit, InsertConfig, PinnedActionRef } from '../model/types'
+import { urlSchema } from '../generated/schema'
+import type { Edit, InsertConfig, PinnedActionRef, UrlConfig } from '../model/types'
 import { EditorStoreError, isEditorStoreError } from '../model/types'
 import { FixtureStore } from './fixtureStore'
 
@@ -138,6 +139,132 @@ describe('FixtureStore transactions', () => {
     expect(deleted.snapshot.inserts['notes.with.dots']).toBeUndefined()
   })
 
+  it('creates, duplicates, renames, and deletes URL actions with shared references', async () => {
+    const store = new FixtureStore()
+    const config: UrlConfig = {
+      action: 'https://example.test/search?q=a+b&text={{swResult}}',
+      openWith: 'Safari',
+      openBackground: false,
+      restoreClipboard: false,
+      simEsc: true,
+      triggerVoice: 'search this',
+    }
+
+    await store.createUrl('webSearch', config)
+    expect(store.getSnapshot().urls.webSearch).toEqual(config)
+
+    await store.duplicateUrl('webSearch', 'webSearchCopy')
+    expect(store.getSnapshot().urls.webSearchCopy).toEqual(config)
+    await store.mutate(store.request([edit(['urls', 'webSearchCopy', 'openWith'], 'Google Chrome')]))
+    expect(store.getSnapshot().urls.webSearch.openWith).toBe('Safari')
+
+    await store.mutate(store.request([
+      edit(['defaults', 'nextAction'], 'webSearch'),
+      edit(['inserts', 'quickReply', 'nextAction'], 'webSearch'),
+    ]))
+    const renamed = await store.renameUrl('webSearch', 'webSearchDocs')
+    expect(renamed.snapshot.urls.webSearchDocs).toEqual(config)
+    expect(renamed.snapshot.urls).not.toHaveProperty('webSearch')
+    expect(renamed.snapshot.defaults.nextAction).toBe('webSearchDocs')
+    expect(renamed.snapshot.inserts.quickReply.nextAction).toBe('webSearchDocs')
+
+    const deleted = await store.deleteUrl('webSearchDocs')
+    expect(deleted.snapshot.urls).not.toHaveProperty('webSearchDocs')
+    expect(deleted.snapshot.defaults.nextAction).toBe('')
+    expect(deleted.snapshot.inserts.quickReply.nextAction).toBe('')
+  })
+
+  it('preserves empty and .none URL payloads and nullable URL overrides', async () => {
+    const store = new FixtureStore()
+    await store.createUrl('emptyUrl', { action: '', openWith: '', openBackground: null })
+    await store.createUrl('noOpUrl', { action: '.none', openWith: null, openBackground: false })
+
+    expect(store.getSnapshot().urls.emptyUrl).toEqual({ action: '', openWith: '', openBackground: null })
+    expect(store.getSnapshot().urls.noOpUrl).toEqual({ action: '.none', openWith: null, openBackground: false })
+    await store.mutate(store.request([
+      edit(['urls', 'noOpUrl', 'openWith'], 'Safari'),
+      edit(['urls', 'noOpUrl', 'openBackground'], null),
+    ]))
+    expect(store.getSnapshot().urls.noOpUrl).toMatchObject({ action: '.none', openWith: 'Safari', openBackground: null })
+  })
+
+  it('supports only URL schema fields and URL-eligible condition tokens', async () => {
+    const store = new FixtureStore()
+    const eligible = 'restoreClipboard|restoreClipboardDelay|simEsc|nextAction|moveTo|action|actionDelay'
+    await store.mutate(store.request([edit(['urls', 'search', 'inputCondition'], eligible)]))
+    expect(store.getSnapshot().urls.search.inputCondition).toBe(eligible)
+
+    for (const token of ['simKeypress', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'simReturn', 'scriptAsync']) {
+      await expect(store.mutate(store.request([edit(['urls', 'search', 'inputCondition'], token)])))
+        .rejects.toMatchObject({ code: 'validation', path: ['urls', 'search', 'inputCondition'] })
+    }
+    for (const field of ['simKeypress', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'simReturn', 'scriptAsync']) {
+      await expect(store.mutate(store.request([edit(['urls', 'search', field], true)])))
+        .rejects.toMatchObject({ code: 'validation', path: ['urls', 'search', field] })
+    }
+    expect(store.getSnapshot().urls.search.inputCondition).toBe(eligible)
+  })
+
+  it('keeps URL fixture edits aligned with generated URL schema fields', async () => {
+    const store = new FixtureStore()
+    const schemaFields = Object.keys(urlSchema).sort()
+    expect(schemaFields).toEqual([
+      'action',
+      'actionDelay',
+      'clipboardAttachments',
+      'clipboardStacking',
+      'icon',
+      'inputCondition',
+      'moveTo',
+      'nextAction',
+      'openBackground',
+      'openWith',
+      'restoreClipboard',
+      'restoreClipboardDelay',
+      'simEsc',
+      'triggerApps',
+      'triggerLogic',
+      'triggerModes',
+      'triggerUrls',
+      'triggerVoice',
+    ])
+
+    for (const field of schemaFields) {
+      const definition = urlSchema[field as keyof typeof urlSchema]
+      const types = Array.isArray(definition.type) ? definition.type : [definition.type]
+      const kind = types.find((type) => type !== 'null')
+      const value = kind === 'boolean'
+        ? true
+        : kind === 'number' || kind === 'integer'
+          ? 0
+          : field === 'nextAction'
+            ? 'dailyNotes'
+            : field === 'inputCondition'
+              ? 'action'
+              : field === 'triggerLogic'
+                ? 'or'
+                : field === 'action'
+                  ? 'https://example.test/?q={{swResult}}'
+                  : 'fixture'
+
+      await expect(store.mutate(store.request([edit(['urls', 'search', field], value)]))).resolves.toBeDefined()
+    }
+
+    for (const excluded of ['simKeypress', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'simReturn']) {
+      expect(schemaFields).not.toContain(excluded)
+    }
+  })
+
+  it('updates defaults.activeAction when URL actions are renamed or deleted', async () => {
+    const store = new FixtureStore()
+    await store.mutate(store.request([edit(['defaults', 'activeAction'], 'search')]))
+
+    const renamed = await store.renameUrl('search', 'searchWeb')
+    expect(renamed.snapshot.defaults.activeAction).toBe('searchWeb')
+    const deleted = await store.deleteUrl('searchWeb')
+    expect(deleted.snapshot.defaults.activeAction).toBe('')
+  })
+
   it('serializes same-tab field writes but rejects writes after an external change', async () => {
     const store = new FixtureStore({ writeDelayMs: 1 })
     const first = store.mutate(store.request([edit(['defaults', 'actionDelay'], 0.1)]))
@@ -170,6 +297,23 @@ describe('FixtureStore transactions', () => {
     const result = await store.mutate(freshRequest)
     expect(result.snapshot.inserts.quickReply.action).toBe('My deliberate reply')
     expect(result.snapshot.revision.version).toBe(afterConflict.revision.version + 1)
+  })
+
+  it('injects a URL field conflict and requires a fresh revision before reapplying', async () => {
+    const store = new FixtureStore('conflict')
+    const before = store.getSnapshot()
+    const request = store.request([edit(['urls', 'search', 'action'], 'https://example.test/?q={{swResult}}')])
+
+    await expect(store.mutate(request)).rejects.toMatchObject({ code: 'conflict', path: ['urls'] })
+    const afterConflict = store.getSnapshot()
+    expect(afterConflict.revision.version).toBe(before.revision.version + 1)
+    expect(afterConflict.urls.search.action).toContain('[remote edit]')
+    await expect(store.mutate(request)).rejects.toMatchObject({ code: 'stale' })
+
+    const freshRequest = store.request([edit(['urls', 'search', 'action'], 'https://example.test/?q={{swResult}}')])
+    await expect(store.mutate(freshRequest)).resolves.toMatchObject({
+      snapshot: { urls: { search: { action: 'https://example.test/?q={{swResult}}' } } },
+    })
   })
 
   it('does not publish failed writes and can reconnect or retry', async () => {

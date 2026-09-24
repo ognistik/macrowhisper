@@ -43,7 +43,6 @@ import { FixtureStore } from './store/fixtureStore'
 import { createDefaultStore } from './store/defaultStore'
 import type {
   ActionGroup,
-  ActionConfig,
   ConfigSnapshot,
   Edit,
   EditorStore,
@@ -55,10 +54,13 @@ import type {
   Scalar,
   StoreScenario,
   ThemeChoice,
+  UrlConfig,
 } from './model/types'
 import { isEditorStoreError } from './model/types'
 
 type Screen = 'defaults' | ActionGroup
+type EditableActionGroup = 'inserts' | 'urls'
+type EditableActionConfig = InsertConfig | UrlConfig
 type FieldValue = Scalar | undefined
 type DraftStatus = 'dirty' | 'saving' | 'saved' | 'error'
 
@@ -99,6 +101,7 @@ const groups: GroupDefinition[] = [
 
 // Canonical Action override order, alphabetized by the labels users see.
 export const overrideFields = ['actionDelay', 'clipboardAttachments', 'restoreClipboardDelay', 'icon', 'moveTo', 'simReturn', 'restoreClipboard', 'simEsc', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'clipboardStacking', 'simKeypress']
+const urlOverrideFields = ['actionDelay', 'clipboardAttachments', 'openBackground', 'openWith', 'restoreClipboardDelay', 'icon', 'moveTo', 'restoreClipboard', 'simEsc', 'clipboardStacking']
 
 const groupById = new Map(groups.map((group) => [group.id, group]))
 
@@ -112,6 +115,7 @@ const booleanFields = new Set([
   'disableUpdateCheck',
   'muteNotifications',
   'simEsc',
+  'openBackground',
   'simKeypress',
   'smartCasing',
   'smartPunctuation',
@@ -132,6 +136,7 @@ const booleanFieldLabels: Record<string, BooleanFieldLabels> = {
   disableUpdateCheck: { on: 'Disable checks', off: 'Allow checks' },
   muteNotifications: { on: 'Mute notifications', off: 'Show notifications' },
   simEsc: { on: 'Simulate Escape', off: 'Skip Escape' },
+  openBackground: { on: 'Open in background', off: 'Open in foreground' },
   simKeypress: { on: 'Type characters', off: 'Paste text' },
   smartCasing: { on: 'Adjust casing', off: 'Keep casing' },
   smartPunctuation: { on: 'Adjust punctuation', off: 'Keep punctuation' },
@@ -259,6 +264,8 @@ const actionFieldLabels: Record<string, { label: string; description: string }> 
   icon: { label: 'Icon', description: 'Override the default action icon.' },
   moveTo: { label: 'Move recording', description: 'Override where this action moves its recording folder.' },
   simEsc: { label: 'Simulate Escape', description: 'Override the default Escape behavior for this action.' },
+  openWith: { label: 'Open with', description: 'Choose the app that opens this URL. Leave empty for the system default.' },
+  openBackground: { label: 'Open in background', description: 'Keep the chosen app in the background when opening this URL.' },
   simKeypress: { label: 'Type instead of paste', description: 'Use keystrokes for this Insert.' },
   smartCasing: { label: 'Smart casing', description: 'Adjust capitalization at insertion boundaries.' },
   smartPunctuation: { label: 'Smart punctuation', description: 'Remove conflicting punctuation at boundaries.' },
@@ -683,23 +690,24 @@ function cloneValue<T>(value: T): T {
   return structuredClone(value)
 }
 
-function sourceForAction(action: InsertConfig, snapshot: ConfigSnapshot): 'custom' | 'inherited' | 'template' | 'invalid' {
+function sourceForAction(action: EditableActionConfig, snapshot: ConfigSnapshot, group: EditableActionGroup = 'inserts'): 'custom' | 'inherited' | 'template' | 'invalid' {
   const nextAction = typeof action.nextAction === 'string' ? action.nextAction.trim() : ''
   if ((nextAction && !findAction(snapshot, nextAction)) || action.triggerLogic === 'xor') return 'invalid'
-  if (action.action === '.autoPaste' || action.action === '.none') return 'template'
-  if (overrideFields.every((field) => action[field] === null || action[field] === undefined)) return 'inherited'
+  if ((group === 'inserts' && action.action === '.autoPaste') || action.action === '.none') return 'template'
+  const fields = group === 'urls' ? urlOverrideFields : overrideFields
+  if (fields.every((field) => action[field] === null || action[field] === undefined)) return 'inherited'
   return 'custom'
 }
 
 /** Keep serialized sentinel names in the data model, but give them a human
  * label anywhere an action is presented as something a person can choose. */
-function actionDisplayName(name: string, action?: InsertConfig): string {
+function actionDisplayName(name: string, action?: EditableActionConfig): string {
   void action
   return name
 }
 
-function actionDisplayDetail(_name: string, action: InsertConfig): string {
-  if (action.action === '.autoPaste') return 'Auto-paste · Template'
+function actionDisplayDetail(_name: string, action: EditableActionConfig, group: ActionGroup = 'inserts'): string {
+  if (group === 'inserts' && action.action === '.autoPaste') return 'Auto-paste · Template'
   if (action.action === '.none') return 'Do nothing · Template'
   return action.action.replace(/\s+/g, ' ') || 'Empty payload'
 }
@@ -796,6 +804,51 @@ function displayValue(value: FieldValue): string {
   return String(value)
 }
 
+function visibleUrlPayload(value: string): string {
+  return value.replace(/\r\n?/g, '\n')
+}
+
+function rawUrlOffsetForVisibleIndex(value: string, visibleIndex: number): number {
+  let rawIndex = 0
+  let visibleIndexSeen = 0
+  while (rawIndex < value.length && visibleIndexSeen < visibleIndex) {
+    if (value[rawIndex] === '\r' && value[rawIndex + 1] === '\n') rawIndex += 2
+    else rawIndex += 1
+    visibleIndexSeen += 1
+  }
+  return rawIndex
+}
+
+function visibleUrlOffsetForRawIndex(value: string, rawIndex: number): number {
+  let cursor = 0
+  let visibleIndex = 0
+  const limit = Math.min(rawIndex, value.length)
+  while (cursor < limit) {
+    if (value[cursor] === '\r' && value[cursor + 1] === '\n') {
+      if (cursor + 1 >= limit) break
+      cursor += 2
+    } else {
+      cursor += 1
+    }
+    visibleIndex += 1
+  }
+  return visibleIndex
+}
+
+function preserveUrlLineEndingsAfterEdit(original: string, nextVisible: string): string {
+  const previousVisible = visibleUrlPayload(original)
+  if (previousVisible === nextVisible) return original
+  let prefix = 0
+  while (prefix < previousVisible.length && prefix < nextVisible.length && previousVisible[prefix] === nextVisible[prefix]) prefix += 1
+  let suffix = 0
+  while (suffix < previousVisible.length - prefix && suffix < nextVisible.length - prefix
+    && previousVisible[previousVisible.length - 1 - suffix] === nextVisible[nextVisible.length - 1 - suffix]) suffix += 1
+  const rawStart = rawUrlOffsetForVisibleIndex(original, prefix)
+  const rawEnd = rawUrlOffsetForVisibleIndex(original, previousVisible.length - suffix)
+  const inserted = nextVisible.slice(prefix, nextVisible.length - suffix)
+  return `${original.slice(0, rawStart)}${inserted}${original.slice(rawEnd)}`
+}
+
 function currentDefaultLabel(label: string, matches: boolean): string {
   return matches ? `${label} (current Default)` : label
 }
@@ -828,9 +881,9 @@ function actionOptions(snapshot: ConfigSnapshot, currentPath?: string[]): Select
     .filter((item) => !(currentPath && item.group === currentPath[0] && item.name === currentPath[1]))
     .sort((a, b) => a.name.localeCompare(b.name))
   for (const item of names) {
-    const action = (snapshot[item.group] as Record<string, InsertConfig>)[item.name]
+    const action = (snapshot[item.group] as Record<string, EditableActionConfig>)[item.name]
     const groupLabel = groupById.get(item.group)?.shortLabel ?? item.group
-    const templateDetail = action.action === '.autoPaste'
+    const templateDetail = item.group === 'inserts' && action.action === '.autoPaste'
       ? 'Auto-paste template'
       : action.action === '.none'
         ? 'Do nothing template'
@@ -847,7 +900,7 @@ function actionOptions(snapshot: ConfigSnapshot, currentPath?: string[]): Select
   return options
 }
 
-function findAction(snapshot: ConfigSnapshot, name: string): { group: ActionGroup; action: InsertConfig } | undefined {
+function findAction(snapshot: ConfigSnapshot, name: string): { group: ActionGroup; action: EditableActionConfig } | undefined {
   for (const group of groups) {
     const action = snapshot[group.id][name]
     if (action) return { group: group.id, action }
@@ -1195,13 +1248,13 @@ function FieldState({
   )
 }
 
-function EmptyState({ onCreate }: { onCreate: () => void }) {
+function EmptyState({ actionNoun = 'Insert', onCreate }: { actionNoun?: 'Insert' | 'URL'; onCreate: () => void }) {
   return (
     <div className="empty-state">
       <div className="empty-state-mark"><PlusIcon aria-hidden="true" /></div>
-      <h2>No Inserts yet</h2>
-      <p>Create a reusable text action for the app you’re working in. You can add placeholders after the action exists.</p>
-      <button type="button" className="primary-button" onClick={onCreate}><PlusIcon aria-hidden="true" /> Create Insert</button>
+      <h2>No {actionNoun === 'URL' ? 'URLs' : 'Inserts'} yet</h2>
+      <p>{actionNoun === 'URL' ? 'Create a reusable URL action. Static text stays as entered, and placeholder values are encoded when the action runs.' : 'Create a reusable text action for the app you’re working in. You can add placeholders after the action exists.'}</p>
+      <button type="button" className="primary-button" onClick={onCreate}><PlusIcon aria-hidden="true" /> Create {actionNoun}</button>
     </div>
   )
 }
@@ -1251,6 +1304,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const [drafts, setDrafts] = useState<Record<string, DraftEntry>>({})
   const [createOpen, setCreateOpen] = useState(false)
   const [duplicateOpen, setDuplicateOpen] = useState(false)
+  const [lifecycleGroup, setLifecycleGroup] = useState<EditableActionGroup>('inserts')
   const [createName, setCreateName] = useState('')
   const [createPayload, setCreatePayload] = useState('{{swResult}}')
   const [lifecycleError, setLifecycleError] = useState('')
@@ -1396,8 +1450,10 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   }, [theme])
 
   useEffect(() => {
-    if (screen === 'inserts' && selectedName && !snapshot.inserts[selectedName]) {
-      setSelectedName(Object.keys(snapshot.inserts)[0] ?? '')
+    if ((screen === 'inserts' || screen === 'urls') && selectedName && !snapshot[screen][selectedName]) {
+      const nextName = Object.keys(snapshot[screen])[0] ?? ''
+      setSelectedName(nextName)
+      setRenameValue(nextName)
     }
     const currentScenario = fixtureStore?.getScenario?.()
     if (currentScenario && scenario !== currentScenario) setScenario(currentScenario)
@@ -1484,6 +1540,29 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     const key = pathKey(path)
     let value = rawValue
     const field = path[path.length - 1]
+    if (path[0] === 'urls' && field === 'action' && typeof rawValue === 'string' && /[\r\n]/.test(rawValue)) {
+      updateDrafts((previous) => {
+        const existing = previous[key]
+        const preserveBaseline = existing && existing.status !== 'saved'
+        return {
+          ...previous,
+          [key]: {
+            value: rawValue,
+            path: existing?.path ?? path,
+            baseValue: preserveBaseline ? existing.baseValue : readPath(snapshotRef.current, path),
+            baseRevision: preserveBaseline ? existing.baseRevision : cloneValue(snapshotRef.current.revision),
+            status: 'error',
+            error: 'URL templates must be one line. Remove the line break before saving; the existing text is preserved.',
+            errorCode: 'invalid-url-linebreak',
+            request: undefined,
+            requestId: undefined,
+            version: preserveBaseline ? existing.version + 1 : (existing?.version ?? 0) + 1,
+            savedAt: undefined,
+          },
+        }
+      })
+      return false
+    }
     const numericField = field === 'actionDelay' || field === 'returnDelay' || field === 'restoreClipboardDelay' || field === 'scheduledActionTimeout' || field === 'scriptWaitTimeout' || field === 'clipboardBuffer' || field === 'history'
     if (numericField) {
       if (typeof rawValue === 'string' && rawValue.trim() !== '') {
@@ -1764,7 +1843,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     if (isActionGroup(target.screen)) {
       const nextName = target.name ?? ''
       setSelectedName(nextName)
-      if (target.screen === 'inserts') setRenameValue(nextName)
+      if (target.screen === 'inserts' || target.screen === 'urls') setRenameValue(nextName)
       if (!target.preserveRail) {
         setRailGroup(target.screen)
         updateSidebarSearch('')
@@ -1802,8 +1881,8 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
       if (target.preserveRail) setMobileNavOpen(false)
       return
     }
-    if (screen === 'inserts' && renameValue.trim() !== selectedName) {
-      const renamed = await renameInsert()
+    if ((screen === 'inserts' || screen === 'urls') && renameValue.trim() !== selectedName) {
+      const renamed = screen === 'urls' ? await renameUrl() : await renameInsert()
       if (!renamed) {
         setNavPrompt(target)
         return
@@ -1853,36 +1932,58 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     void requestNavigation({ screen: 'defaults', label: 'Defaults', scenario: next })
   }
 
-  const openCreate = (prefilledName = '') => {
+  const openCreate = (group: EditableActionGroup = 'inserts', prefilledName = '') => {
     if (isLegacySnapshot(snapshotRef.current)) return
-    if (railGroup !== 'inserts') updateSidebarSearch('')
-    setRailGroup('inserts')
+    if (railGroup !== group) updateSidebarSearch('')
+    setRailGroup(group)
     if (isNarrow) setMobileNavOpen(true)
+    setLifecycleGroup(group)
     setCreateOpen(true)
     setDuplicateOpen(false)
     setCreateName(prefilledName)
-    setCreatePayload('{{swResult}}')
+    setCreatePayload(group === 'inserts' ? '{{swResult}}' : '')
     setLifecycleError('')
   }
 
-  const createInsert = async (duplicate: boolean) => {
+  const openDuplicate = (group: EditableActionGroup) => {
+    if (isLegacySnapshot(snapshotRef.current)) return
+    if (railGroup !== group) updateSidebarSearch('')
+    setRailGroup(group)
+    if (isNarrow) setMobileNavOpen(true)
+    setLifecycleGroup(group)
+    setDuplicateOpen(true)
+    setCreateOpen(false)
+    setCreateName(`${selectedName} copy`)
+    setLifecycleError('')
+  }
+
+  const createAction = async (duplicate: boolean, group: EditableActionGroup = lifecycleGroup) => {
     if (isLegacySnapshot(snapshotRef.current)) return false
     if (lifecycleStatus === 'saving' || lifecyclePromiseRef.current) return false
     setLifecycleError('')
+    const noun = group === 'urls' ? 'URL' : 'Insert'
     if (!createName.trim()) {
-      setLifecycleError('Give the Insert a name.')
+      setLifecycleError(`Give the ${noun} a name.`)
       return false
     }
-    if (!duplicate && createPayload.trim() === '') {
+    if (group === 'urls' && !duplicate && /[\r\n]/.test(createPayload)) {
+      setLifecycleError('URL templates must be one line. Remove the line break before creating this URL; the text is unchanged.')
+      return false
+    }
+    if (group === 'inserts' && !duplicate && createPayload.trim() === '') {
       setLifecycleError('Add a payload before creating the Insert.')
       return false
     }
     setLifecycleStatus('saving')
     const operation = (async () => {
       try {
-        const result = duplicate
-          ? await store.duplicateInsert(selectedName, createName)
-          : await store.createInsert(createName, { action: createPayload, triggerLogic: 'or' })
+        const result = group === 'urls'
+          ? duplicate
+            ? await store.duplicateUrl(selectedName, createName)
+            : await store.createUrl(createName, { action: createPayload, triggerLogic: 'or' })
+          : duplicate
+            ? await store.duplicateInsert(selectedName, createName)
+            : await store.createInsert(createName, { action: createPayload, triggerLogic: 'or' })
         snapshotRef.current = result.snapshot
         setSnapshot(result.snapshot)
         const createdName = createName.trim()
@@ -1890,8 +1991,8 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         setDuplicateOpen(false)
         setCreateName('')
         setLifecycleStatus('saved')
-        setScreen('inserts')
-        setRailGroup('inserts')
+        setScreen(group)
+        setRailGroup(group)
         updateSidebarSearch('')
         setSelectedName(createdName)
         setRenameValue(createdName)
@@ -1899,7 +2000,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         return true
       } catch (error) {
         setLifecycleStatus('idle')
-        setLifecycleError(error instanceof Error ? error.message : 'The Insert could not be created.')
+        setLifecycleError(error instanceof Error ? error.message : `The ${noun} could not be created.`)
         return false
       }
     })()
@@ -1911,7 +2012,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     }
   }
 
-  const renameInsert = async (): Promise<boolean> => {
+  const renameAction = async (group: EditableActionGroup): Promise<boolean> => {
     if (isLegacySnapshot(snapshotRef.current)) return false
     if (lifecycleStatus === 'saving' || lifecyclePromiseRef.current) return false
     const clean = renameValue.trim()
@@ -1924,15 +2025,17 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     const operation = (async () => {
       if (!await flushDrafts()) {
         setLifecycleStatus('idle')
-        setLifecycleError('Save or resolve the pending field changes before renaming this Insert.')
+        setLifecycleError(`Save or resolve the pending field changes before renaming this ${group === 'urls' ? 'URL' : 'Insert'}.`)
         return false
       }
       try {
-        const result = await store.renameInsert(selectedName, clean)
+        const result = group === 'urls'
+          ? await store.renameUrl(selectedName, clean)
+          : await store.renameInsert(selectedName, clean)
         snapshotRef.current = result.snapshot
         setSnapshot(result.snapshot)
-        if (isPinned('inserts', selectedName)) {
-          persistPinnedActions(pinnedActions.map((pin) => pin.group === 'inserts' && pin.name === selectedName ? { ...pin, name: clean } : pin))
+        if (isPinned(group, selectedName)) {
+          persistPinnedActions(pinnedActions.map((pin) => pin.group === group && pin.name === selectedName ? { ...pin, name: clean } : pin))
         }
         setPayloadRecovery((current) => {
           if (!(selectedName in current)) return current
@@ -1948,7 +2051,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         return true
       } catch (error) {
         setLifecycleStatus('idle')
-        setLifecycleError(error instanceof Error ? error.message : 'The Insert could not be renamed.')
+        setLifecycleError(error instanceof Error ? error.message : `The ${group === 'urls' ? 'URL' : 'Insert'} could not be renamed.`)
         return false
       }
     })()
@@ -1960,18 +2063,23 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     }
   }
 
-  const deleteInsert = async () => {
+  const renameInsert = () => renameAction('inserts')
+  const renameUrl = () => renameAction('urls')
+
+  const deleteAction = async (group: EditableActionGroup) => {
     if (isLegacySnapshot(snapshotRef.current)) return false
     if (lifecycleStatus === 'saving' || lifecyclePromiseRef.current) return false
     setLifecycleError('')
     setLifecycleStatus('saving')
     const operation = (async () => {
       try {
-        const result = await store.deleteInsert(selectedName)
+        const result = group === 'urls'
+          ? await store.deleteUrl(selectedName)
+          : await store.deleteInsert(selectedName)
         snapshotRef.current = result.snapshot
         setSnapshot(result.snapshot)
-        if (isPinned('inserts', selectedName)) {
-          persistPinnedActions(pinnedActions.filter((pin) => !(pin.group === 'inserts' && pin.name === selectedName)))
+        if (isPinned(group, selectedName)) {
+          persistPinnedActions(pinnedActions.filter((pin) => !(pin.group === group && pin.name === selectedName)))
         }
         setPayloadRecovery((current) => {
           if (!(selectedName in current)) return current
@@ -1979,17 +2087,17 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
           delete next[selectedName]
           return next
         })
-        const next = Object.keys(result.snapshot.inserts)[0] ?? ''
+        const next = Object.keys(result.snapshot[group])[0] ?? ''
         setDeleteOpen(false)
         setSelectedName(next)
         setRenameValue(next)
-        setRailGroup('inserts')
+        setRailGroup(group)
         setLifecycleStatus('saved')
-        if (!next) setScreen('inserts')
+        if (!next) setScreen(group)
         return true
       } catch (error) {
         setLifecycleStatus('idle')
-        setLifecycleError(error instanceof Error ? error.message : 'The Insert could not be deleted.')
+        setLifecycleError(error instanceof Error ? error.message : `The ${group === 'urls' ? 'URL' : 'Insert'} could not be deleted.`)
         return false
       }
     })()
@@ -2050,15 +2158,15 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
             onSearchActiveIndexChange={setSearchActiveIndex}
             onBack={showSectionNavigation}
             onSelect={(name) => void handleSelectAction(browsedGroup.id, name)}
-            onCreate={() => openCreate()}
-            onCreateFromSearch={() => openCreate(globalSearch.trim())}
+            onCreate={() => openCreate(browsedGroup.id === 'urls' ? 'urls' : 'inserts')}
+            onCreateFromSearch={() => openCreate(browsedGroup.id === 'urls' ? 'urls' : 'inserts', globalSearch.trim())}
             createOpen={createOpen}
             duplicateOpen={duplicateOpen}
             createName={createName}
             createPayload={createPayload}
             setCreateName={setCreateName}
             setCreatePayload={setCreatePayload}
-            onSubmitCreate={() => void createInsert(duplicateOpen)}
+            onSubmitCreate={() => void createAction(duplicateOpen, lifecycleGroup)}
             onCancelCreate={() => { setCreateOpen(false); setDuplicateOpen(false); setLifecycleError('') }}
             lifecycleError={lifecycleError}
             lifecycleStatus={lifecycleStatus}
@@ -2117,10 +2225,11 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         <fieldset disabled={updateRequired} className="workspace-editing-disabled" aria-label={updateRequired ? 'Configuration editing disabled until migration' : undefined}>
           {screen === 'defaults' ? (
             <DefaultsScreen snapshot={snapshot} valueFor={valueFor} drafts={drafts} textHandlers={textHandlers} setDraftValue={setDraftValue} commitField={commitField} revertField={revertField} retryField={retryField} resyncField={resyncField} folderPickerPreview={Boolean(fixtureStore)} chooseDirectory={chooseDirectory} />
-          ) : screen === 'inserts' ? (
+          ) : screen === 'inserts' || screen === 'urls' ? (
             currentAction ? (
-              <InsertEditor
-                key={selectedName}
+              <ActionEditor
+                key={`${screen}:${selectedName}`}
+                groupId={screen}
                 snapshot={snapshot}
                 selectedName={selectedName}
                 action={currentAction}
@@ -2133,11 +2242,11 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
                 resyncField={resyncField}
                 renameValue={renameValue}
                 setRenameValue={setRenameValue}
-                onRename={renameInsert}
-                onDuplicate={() => { if (railGroup !== 'inserts') updateSidebarSearch(''); setRailGroup('inserts'); setDuplicateOpen(true); setCreateOpen(false); setCreateName(`${selectedName} copy`); setLifecycleError(''); if (isNarrow) setMobileNavOpen(true) }}
+                onRename={screen === 'urls' ? renameUrl : renameInsert}
+                onDuplicate={() => openDuplicate(screen)}
                 onDelete={() => setDeleteOpen(true)}
-                pinned={isPinned('inserts', selectedName)}
-                onTogglePin={() => togglePinnedAction('inserts', selectedName)}
+                pinned={isPinned(screen, selectedName)}
+                onTogglePin={() => togglePinnedAction(screen, selectedName)}
                 onBack={() => setMobileNavOpen(true)}
                 lifecycleError={lifecycleError}
                 lifecycleStatus={lifecycleStatus}
@@ -2155,7 +2264,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
                 checkRegex={checkRegex}
               />
             ) : (
-              <EmptyState onCreate={() => openCreate()} />
+              <EmptyState actionNoun={screen === 'urls' ? 'URL' : 'Insert'} onCreate={() => openCreate(screen)} />
             )
           ) : (
             <UnsupportedActionGroup group={currentGroup!} selectedName={selectedName} snapshot={snapshot} fixtureBacked={Boolean(fixtureStore)} pinned={Boolean(selectedName && isPinned(currentGroup!.id, selectedName))} onTogglePin={() => { if (selectedName) togglePinnedAction(currentGroup!.id, selectedName) }} />
@@ -2165,7 +2274,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
 
       {isNarrow && mobileNavOpen && <button type="button" className="mobile-nav-backdrop" tabIndex={-1} aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
 
-      {deleteOpen && <DeleteDialog name={actionDisplayName(selectedName, currentAction)} storedName={selectedName} fixtureBacked={Boolean(fixtureStore)} references={inboundReferences(snapshot, selectedName)} onClose={() => setDeleteOpen(false)} onDelete={() => void deleteInsert()} busy={lifecycleStatus === 'saving'} />}
+      {deleteOpen && <DeleteDialog actionNoun={screen === 'urls' ? 'URL' : 'Insert'} name={actionDisplayName(selectedName, currentAction)} storedName={selectedName} fixtureBacked={Boolean(fixtureStore)} references={inboundReferences(snapshot, selectedName)} onClose={() => setDeleteOpen(false)} onDelete={() => void deleteAction(screen === 'urls' ? 'urls' : 'inserts')} busy={lifecycleStatus === 'saving'} />}
       {navPrompt && <NavigationDialog target={navPrompt.label} onClose={() => setNavPrompt(null)} onDiscard={discardAndNavigate} />}
     </div>
     </PreviewModeContext.Provider>
@@ -2479,7 +2588,7 @@ interface SidebarActionResult {
   group: ActionGroup
   name: string
   groupDefinition: GroupDefinition
-  action: InsertConfig
+  action: EditableActionConfig
   rank: number
 }
 
@@ -2496,9 +2605,9 @@ interface SidebarActionSearchProps {
   inputRef: React.RefObject<HTMLInputElement | null>
 }
 
-function sidebarActionSearchRank(name: string, group: GroupDefinition, action: InsertConfig, query: string, scoped: boolean): number {
+function sidebarActionSearchRank(name: string, group: GroupDefinition, action: EditableActionConfig, query: string, scoped: boolean): number {
   const normalizedName = name.toLocaleLowerCase()
-  const template = action.action === '.autoPaste' ? 'auto-paste template' : action.action === '.none' ? 'do nothing template' : ''
+  const template = group.id === 'inserts' && action.action === '.autoPaste' ? 'auto-paste template' : action.action === '.none' ? 'do nothing template' : ''
   const words = `${name} ${scoped ? '' : `${group.label} ${group.shortLabel}`} ${template}`.toLocaleLowerCase()
   if (normalizedName === query) return 0
   if (normalizedName.startsWith(query)) return 1
@@ -2573,7 +2682,7 @@ function SidebarActionSearch({ scope, query, setQuery, results, activeIndex, set
     {normalized && !scope && <nav className="global-action-results action-list" aria-label="Action search results">
       <div className="action-list-heading global-search-heading"><div><h1>Search results</h1></div><span className="section-count">{results.length}</span></div>
       <div id={listboxId} className="action-items" role="listbox" aria-label="Matching actions" onKeyDown={onResultListKeyDown}>
-        {results.map((result, index) => <button id={`${listboxId}-${index}`} type="button" role="option" aria-selected={index === activeIndex} aria-current={screen === result.group && selectedName === result.name ? 'page' : undefined} className={`action-item${index === activeIndex ? ' is-keyboard-active' : ''}${screen === result.group && selectedName === result.name ? ' is-selected' : ''}`} key={`${result.group}:${result.name}`} onPointerMove={() => setActiveIndex(index)} onClick={() => choose(index)}><span className="action-item-icon">{result.action.icon || result.groupDefinition.icon}</span><span className="action-item-copy"><strong title={result.name}>{result.name}</strong><small>{result.groupDefinition.shortLabel}{result.action.action === '.autoPaste' ? ' · Auto-paste template' : result.action.action === '.none' ? ' · Do nothing template' : ''}</small></span></button>)}
+        {results.map((result, index) => <button id={`${listboxId}-${index}`} type="button" role="option" aria-selected={index === activeIndex} aria-current={screen === result.group && selectedName === result.name ? 'page' : undefined} className={`action-item${index === activeIndex ? ' is-keyboard-active' : ''}${screen === result.group && selectedName === result.name ? ' is-selected' : ''}`} key={`${result.group}:${result.name}`} onPointerMove={() => setActiveIndex(index)} onClick={() => choose(index)}><span className="action-item-icon">{result.action.icon || result.groupDefinition.icon}</span><span className="action-item-copy"><strong title={result.name}>{result.name}</strong><small>{result.groupDefinition.shortLabel}{result.group === 'inserts' && result.action.action === '.autoPaste' ? ' · Auto-paste template' : result.action.action === '.none' ? ' · Do nothing template' : ''}</small></span></button>)}
         {results.length === 0 && <div className="list-empty"><MagnifyingGlassIcon aria-hidden="true" /><span>No actions match “{query.trim()}”</span></div>}
       </div>
     </nav>}
@@ -2595,7 +2704,7 @@ function PinnedActionList({ pins, snapshot, screen, selectedName, onSelect }: {
   if (available.length === 0) return null
   return <>
     <div className="nav-label nav-label-spaced">Pinned</div>
-    {available.map((pin) => <button type="button" key={`${pin.group}:${pin.name}`} className={screen === pin.group && selectedName === pin.name ? 'nav-item pinned-nav-item is-active' : 'nav-item pinned-nav-item'} aria-current={screen === pin.group && selectedName === pin.name ? 'page' : undefined} onClick={() => onSelect(pin.group, pin.name)}>{pin.action.icon || pin.groupDefinition.icon}<span className="pinned-nav-copy"><strong>{pin.name}</strong><small>{pin.groupDefinition.shortLabel}{pin.action.action === '.autoPaste' ? ' · Auto-paste' : pin.action.action === '.none' ? ' · Do nothing' : ''}</small></span></button>)}
+    {available.map((pin) => <button type="button" key={`${pin.group}:${pin.name}`} className={screen === pin.group && selectedName === pin.name ? 'nav-item pinned-nav-item is-active' : 'nav-item pinned-nav-item'} aria-current={screen === pin.group && selectedName === pin.name ? 'page' : undefined} onClick={() => onSelect(pin.group, pin.name)}>{pin.action.icon || pin.groupDefinition.icon}<span className="pinned-nav-copy"><strong>{pin.name}</strong><small>{pin.groupDefinition.shortLabel}{pin.group === 'inserts' && pin.action.action === '.autoPaste' ? ' · Auto-paste' : pin.action.action === '.none' ? ' · Do nothing' : ''}</small></span></button>)}
   </>
 }
 
@@ -2625,13 +2734,18 @@ interface ActionListProps {
 }
 
 function ActionList({ group, snapshot, selectedName, query, matchedNames, activeSearchIndex, onSearchActiveIndexChange, onBack, onSelect, onCreate, onCreateFromSearch, createOpen, duplicateOpen, createName, createPayload, setCreateName, setCreatePayload, onSubmitCreate, onCancelCreate, lifecycleError, lifecycleStatus, readOnly = false }: ActionListProps) {
+  const urlCreatePayloadRef = useRef<HTMLTextAreaElement>(null)
   const actions = snapshot[group.id]
   const filtering = Boolean(query.trim())
   const names = filtering ? matchedNames : Object.keys(actions)
   const conflictingAction = filtering && names.length === 0
     ? getAllActionNames(snapshot).find((item) => item.name === query.trim())
     : undefined
-  const supportsLifecycle = group.id === 'inserts'
+  const supportsLifecycle = group.id === 'inserts' || group.id === 'urls'
+  const actionNoun = group.id === 'urls' ? 'URL' : 'Insert'
+  const payloadLineBreakError = group.id === 'urls' && /[\r\n]/.test(createPayload)
+    ? 'URL templates must be one line. Remove the line break before creating this URL; the text is unchanged.'
+    : ''
   const onListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
     const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'))
@@ -2653,12 +2767,12 @@ function ActionList({ group, snapshot, selectedName, query, matchedNames, active
       <button type="button" className="context-back-button" onClick={onBack}><ArrowLeftIcon aria-hidden="true" /> All sections</button>
       <div className="action-list-heading"><div><h1>{group.label}</h1></div><span className="section-count" aria-label={filtering ? `${names.length} of ${Object.keys(actions).length} actions match` : undefined}>{filtering ? `${names.length}/${Object.keys(actions).length}` : Object.keys(actions).length}</span></div>
       <p className="list-description">{group.description}</p>
-      {filtering ? <div className="action-list-search-divider" aria-hidden="true" /> : supportsLifecycle && <div className="action-list-tools"><div className="list-action-buttons"><button type="button" className="primary-button compact" onClick={onCreate} disabled={readOnly}><PlusIcon aria-hidden="true" /> New Insert</button></div></div>}
-      {supportsLifecycle && (createOpen || duplicateOpen) && <div className="create-panel"><strong className="create-panel-title">{duplicateOpen ? 'Duplicate Insert' : 'New Insert'}</strong><label>Name<input autoFocus value={createName} onChange={(event) => setCreateName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') onSubmitCreate() }} placeholder="e.g. meetingNotes" disabled={readOnly} /></label>{!duplicateOpen && <label>Payload<textarea value={createPayload} onChange={(event) => setCreatePayload(event.target.value)} rows={3} disabled={readOnly} /></label>}<div className="panel-actions"><button type="button" className="quiet-button" onClick={onCancelCreate}>Cancel</button><button type="button" className="primary-button compact" onClick={onSubmitCreate} disabled={readOnly || lifecycleStatus === 'saving'}>{lifecycleStatus === 'saving' ? 'Creating…' : duplicateOpen ? 'Duplicate' : 'Create Insert'}</button></div>{lifecycleError && <div className="panel-error" role="alert"><ExclamationTriangleIcon aria-hidden="true" />{lifecycleError}</div>}</div>}
+      {filtering ? <div className="action-list-search-divider" aria-hidden="true" /> : supportsLifecycle && <div className="action-list-tools"><div className="list-action-buttons"><button type="button" className="primary-button compact" onClick={onCreate} disabled={readOnly}><PlusIcon aria-hidden="true" /> New {actionNoun}</button></div></div>}
+      {supportsLifecycle && (createOpen || duplicateOpen) && <div className="create-panel"><strong className="create-panel-title">{duplicateOpen ? `Duplicate ${actionNoun}` : `New ${actionNoun}`}</strong><label>Name<input autoFocus value={createName} onChange={(event) => setCreateName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onSubmitCreate() } }} placeholder={group.id === 'urls' ? 'e.g. searchDocs' : 'e.g. meetingNotes'} disabled={readOnly} /></label>{!duplicateOpen && (group.id === 'urls' ? <label>URL payload<textarea ref={urlCreatePayloadRef} className="url-create-payload" value={visibleUrlPayload(createPayload)} onChange={(event) => setCreatePayload(preserveUrlLineEndingsAfterEdit(createPayload, event.target.value))} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault() }} onPaste={(event) => { const text = event.clipboardData.getData('text/plain'); if (text !== '') { event.preventDefault(); const element = event.currentTarget; const rawStart = rawUrlOffsetForVisibleIndex(createPayload, element.selectionStart); const rawEnd = rawUrlOffsetForVisibleIndex(createPayload, element.selectionEnd); const next = `${createPayload.slice(0, rawStart)}${text}${createPayload.slice(rawEnd)}`; setCreatePayload(next); requestAnimationFrame(() => { const caret = visibleUrlOffsetForRawIndex(next, rawStart + text.length); urlCreatePayloadRef.current?.setSelectionRange(caret, caret) }) } }} rows={Math.max(1, createPayload.split(/\r\n|\r|\n/).length)} placeholder="https://example.com/?q={{swResult}}" disabled={readOnly} /><small>Static URL text stays as entered. Placeholder values are URL-encoded when the action runs; raw: values can still make an invalid URL.</small>{payloadLineBreakError && <span className="field-error" role="alert">{payloadLineBreakError}</span>}</label> : <label>Payload<textarea value={createPayload} onChange={(event) => setCreatePayload(event.target.value)} rows={3} disabled={readOnly} /></label>)}<div className="panel-actions"><button type="button" className="quiet-button" onClick={onCancelCreate}>Cancel</button><button type="button" className="primary-button compact" onClick={onSubmitCreate} disabled={readOnly || lifecycleStatus === 'saving'}>{lifecycleStatus === 'saving' ? 'Creating…' : duplicateOpen ? 'Duplicate' : `Create ${actionNoun}`}</button></div>{lifecycleError && <div className="panel-error" role="alert"><ExclamationTriangleIcon aria-hidden="true" />{lifecycleError}</div>}</div>}
       <div id={`action-search-results-${group.id}`} className="action-items" role="listbox" aria-label={`Available ${group.label}`} onKeyDown={onListKeyDown}>
         {names.map((name, index) => {
           const action = actions[name]
-          const detail = actionDisplayDetail(name, action)
+          const detail = actionDisplayDetail(name, action, group.id)
           return (
             <button
               id={filtering ? `action-search-results-${group.id}-${index}` : undefined}
@@ -2678,16 +2792,17 @@ function ActionList({ group, snapshot, selectedName, query, matchedNames, active
             </button>
           )
         })}
-        {names.length === 0 && <div className="list-empty"><MagnifyingGlassIcon aria-hidden="true" /><span>{filtering ? `No ${group.label} match “${query.trim()}”` : `No ${group.label} yet`}</span>{conflictingAction && <span>That name is already used in {groupById.get(conflictingAction.group)?.label}.</span>}{supportsLifecycle && !filtering && <button type="button" className="text-button" onClick={onCreate} disabled={readOnly}>Create one</button>}{supportsLifecycle && filtering && !conflictingAction && !createOpen && !duplicateOpen && <button type="button" className="text-button create-from-search" onClick={onCreateFromSearch} disabled={readOnly}>Create Insert “{query.trim()}”</button>}</div>}
+        {names.length === 0 && <div className="list-empty"><MagnifyingGlassIcon aria-hidden="true" /><span>{filtering ? `No ${group.label} match “${query.trim()}”` : `No ${group.label} yet`}</span>{conflictingAction && <span>That name is already used in {groupById.get(conflictingAction.group)?.label}.</span>}{supportsLifecycle && !filtering && <button type="button" className="text-button" onClick={onCreate} disabled={readOnly}>Create one</button>}{supportsLifecycle && filtering && !conflictingAction && !createOpen && !duplicateOpen && <button type="button" className="text-button create-from-search" onClick={onCreateFromSearch} disabled={readOnly}>Create {actionNoun} “{query.trim()}”</button>}</div>}
       </div>
     </nav>
   )
 }
 
-interface InsertEditorProps {
+interface ActionEditorProps {
+  groupId: EditableActionGroup
   snapshot: ConfigSnapshot
   selectedName: string
-  action: InsertConfig
+  action: EditableActionConfig
   drafts: Record<string, DraftEntry>
   valueFor: (path: string[]) => FieldValue
   setDraftValue: (path: string[], value: FieldValue) => void
@@ -2714,16 +2829,18 @@ interface InsertEditorProps {
   checkRegex?: RegexCheck
 }
 
-function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDraftValue, commitField, revertField, retryField, resyncField, renameValue, setRenameValue, onRename, onDuplicate, onDelete, pinned, onTogglePin, onBack, lifecycleError, lifecycleStatus, editingBlocked = false, recoveredPayload, onRetainPayload, onClearRetainedPayload, folderPickerPreview, chooseDirectory, checkRegex }: InsertEditorProps) {
-  const actionPath = (field: string) => ['inserts', selectedName, field]
+function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFor, setDraftValue, commitField, revertField, retryField, resyncField, renameValue, setRenameValue, onRename, onDuplicate, onDelete, pinned, onTogglePin, onBack, lifecycleError, lifecycleStatus, editingBlocked = false, recoveredPayload, onRetainPayload, onClearRetainedPayload, folderPickerPreview, chooseDirectory, checkRegex }: ActionEditorProps) {
+  const isUrl = groupId === 'urls'
+  const actionDescription = groupById.get(groupId)?.description ?? ''
+  const actionPath = (field: string) => [groupId, selectedName, field]
   const payloadPath = actionPath('action')
   const payloadEntry = drafts[pathKey(payloadPath)]
   const storedPayload = displayValue(valueFor(payloadPath))
   // Dirty drafts are already in the textarea's presentation form. Saving and
   // error states hold canonical text, as does the configuration snapshot.
-  const payload = payloadEntry?.status === 'dirty' ? storedPayload : presentMacrowhisperInsertPayload(storedPayload)
-  const payloadMode = storedPayload === '.autoPaste' ? 'autoPaste' : storedPayload === '.none' ? 'none' : 'text'
-  const source = sourceForAction({ ...action, action: storedPayload }, snapshot)
+  const payload = isUrl || payloadEntry?.status === 'dirty' ? storedPayload : presentMacrowhisperInsertPayload(storedPayload)
+  const payloadMode = isUrl ? storedPayload === '.none' ? 'none' : 'url' : storedPayload === '.autoPaste' ? 'autoPaste' : storedPayload === '.none' ? 'none' : 'text'
+  const source = sourceForAction({ ...action, action: storedPayload }, snapshot, groupId)
   const savedNextAction = typeof action.nextAction === 'string' ? action.nextAction.trim() : ''
   const savedNextActionUnavailable = Boolean(savedNextAction && !findAction(snapshot, savedNextAction))
   const invalidDisclosure: 'conditions' | 'triggers' | 'chaining' | null = savedNextActionUnavailable ? 'chaining' : action.triggerLogic === 'xor' ? 'triggers' : source === 'invalid' ? 'conditions' : null
@@ -2748,6 +2865,9 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
   const conditionAnalysis = analyzeCondition(conditionRaw)
   const occurrences = useMemo(() => placeholderOccurrences(payload), [payload])
   const activeOccurrence = selectedPlaceholderIndex === null ? null : occurrences[selectedPlaceholderIndex] ?? null
+  const urlPayloadError = isUrl && /[\r\n]/.test(payload)
+    ? 'URL templates must be one line. Remove the line break before saving; the existing text is preserved.'
+    : ''
 
   const rememberSelection = () => {
     const element = textareaRef.current
@@ -2814,6 +2934,27 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
     const element = textareaRef.current
     const { start, end } = selectionRef.current
     const currentPayload = payload
+    if (isUrl) {
+      const visible = visibleUrlPayload(currentPayload)
+      const safeStart = Math.min(start, visible.length)
+      const safeEnd = Math.min(Math.max(end, safeStart), visible.length)
+      const rawStart = rawUrlOffsetForVisibleIndex(currentPayload, safeStart)
+      const rawEnd = rawUrlOffsetForVisibleIndex(currentPayload, safeEnd)
+      const next = `${currentPayload.slice(0, rawStart)}${insertion}${currentPayload.slice(rawEnd)}`
+      if (!element || composingRef.current) return
+      setDraftValue(payloadPath, next)
+      setSelectedPlaceholderIndex(null)
+      setInspectedPlaceholder(null)
+      setPlaceholderOpen(false)
+      setOpenDisclosure((current) => current === 'placeholders' ? null : current)
+      requestAnimationFrame(() => {
+        const caret = visibleUrlOffsetForRawIndex(next, rawStart + insertion.length)
+        element.focus()
+        element.setSelectionRange(caret, caret)
+        selectionRef.current = { start: caret, end: caret }
+      })
+      return
+    }
     const safeStart = Math.min(start, currentPayload.length)
     const safeEnd = Math.min(Math.max(end, safeStart), currentPayload.length)
     const next = `${currentPayload.slice(0, safeStart)}${insertion}${currentPayload.slice(safeEnd)}`
@@ -2853,8 +2994,10 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
     setDraftValue(payloadPath, updatedPayload)
     setInspectedPlaceholder(updated)
     requestAnimationFrame(() => {
-      textareaRef.current?.setSelectionRange(updated.start, updated.end)
-      selectionRef.current = { start: updated.start, end: updated.end }
+      const start = isUrl ? visibleUrlOffsetForRawIndex(updatedPayload, updated.start) : updated.start
+      const end = isUrl ? visibleUrlOffsetForRawIndex(updatedPayload, updated.end) : updated.end
+      textareaRef.current?.setSelectionRange(start, end)
+      selectionRef.current = { start, end }
     })
   }
 
@@ -2871,9 +3014,11 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
     requestAnimationFrame(() => {
       const element = textareaRef.current
       if (!element) return
+      const start = isUrl ? visibleUrlOffsetForRawIndex(payload, occurrence.start) : occurrence.start
+      const end = isUrl ? visibleUrlOffsetForRawIndex(payload, occurrence.end) : occurrence.end
       element.focus()
-      element.setSelectionRange(occurrence.start, occurrence.end)
-      selectionRef.current = { start: occurrence.start, end: occurrence.end }
+      element.setSelectionRange(start, end)
+      selectionRef.current = { start, end }
     })
   }
 
@@ -2889,6 +3034,33 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
     setPlaceholderOpen(false)
     const entry = drafts[pathKey(payloadPath)]
     if (entry?.status === 'dirty') void commitField(payloadPath, serializeMacrowhisperInsertPayload(displayValue(entry.value)))
+  }
+
+  const onUrlPayloadBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const nextTarget = event.relatedTarget as Node | null
+    if (nextTarget && boundaryRef.current?.contains(nextTarget)) return
+    const entry = drafts[pathKey(payloadPath)]
+    if (entry?.status === 'dirty') void commitField(payloadPath, entry.value)
+  }
+
+  const changeUrlPayload = (nextVisible: string) => {
+    setDraftValue(payloadPath, preserveUrlLineEndingsAfterEdit(payload, nextVisible))
+    setSelectedPlaceholderIndex(null)
+    setInspectedPlaceholder(null)
+  }
+
+  const insertUrlClipboardText = (text: string, visibleStart: number, visibleEnd: number) => {
+    const rawStart = rawUrlOffsetForVisibleIndex(payload, visibleStart)
+    const rawEnd = rawUrlOffsetForVisibleIndex(payload, visibleEnd)
+    const next = `${payload.slice(0, rawStart)}${text}${payload.slice(rawEnd)}`
+    setDraftValue(payloadPath, next)
+    setSelectedPlaceholderIndex(null)
+    setInspectedPlaceholder(null)
+    requestAnimationFrame(() => {
+      const caret = visibleUrlOffsetForRawIndex(next, rawStart + text.length)
+      textareaRef.current?.setSelectionRange(caret, caret)
+      selectionRef.current = { start: caret, end: caret }
+    })
   }
 
   const onPlaceholderKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -2909,8 +3081,19 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
     if (placeholderOpen) boundaryRef.current?.querySelector<HTMLElement>('[role="menu"]')?.focus({ preventScroll: true })
   }, [placeholderOpen])
 
-  const setActionChoice = async (next: 'autoPaste' | 'none' | 'text') => {
+  const setActionChoice = async (next: 'autoPaste' | 'none' | 'text' | 'url') => {
     if (next === payloadMode) return
+    if (isUrl) {
+      if (next === 'none') {
+        if (payload.length > 0) onRetainPayload(payload)
+        await commitField(payloadPath, '.none')
+        return
+      }
+      const restored = recoveredPayload ?? ''
+      const saved = await commitField(payloadPath, restored)
+      if (saved && recoveredPayload !== undefined) onClearRetainedPayload()
+      return
+    }
     if (payloadMode === 'text' && next !== 'text' && payload.length > 0) onRetainPayload(payload)
     if (next === 'autoPaste') await commitField(payloadPath, '.autoPaste')
     else if (next === 'none') await commitField(payloadPath, '.none')
@@ -2922,8 +3105,8 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
   }
 
   useEffect(() => {
-    if (payloadMode === 'text' && recoveredPayload !== undefined) onClearRetainedPayload()
-  }, [payloadMode, recoveredPayload, onClearRetainedPayload])
+    if ((isUrl ? payloadMode === 'url' : payloadMode === 'text') && recoveredPayload !== undefined) onClearRetainedPayload()
+  }, [isUrl, payloadMode, recoveredPayload, onClearRetainedPayload])
 
   const cancelRename = () => {
     setRenameValue(selectedName)
@@ -2944,26 +3127,33 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
   }
 
   const actionMeta = actionFieldLabels
-  const conditionLabel = (field: string) => field === 'action' ? 'Payload' : actionMeta[field]?.label ?? field
-  const conditionUnsupported = Object.keys(conditionValues).some((field) => !conditionFieldsByGroup.inserts.includes(field))
+  const actionOverrideFields = isUrl ? urlOverrideFields : overrideFields
+  const conditionFields = conditionFieldsByGroup[groupId]
+  const conditionLabel = (field: string) => field === 'action' ? (isUrl ? 'URL' : 'Payload') : actionMeta[field]?.label ?? field
+  const conditionUnsupported = Object.keys(conditionValues).some((field) => !conditionFields.includes(field))
   const conditionHasIssue = conditionAnalysis.malformed || conditionAnalysis.repeated.length > 0 || conditionUnsupported
   const conditionSummary = conditionRaw
     ? conditionHasIssue
       ? 'Needs review'
       : `${Object.keys(conditionValues).length} condition${Object.keys(conditionValues).length === 1 ? '' : 's'}`
     : 'No conditions'
-  const overrideCount = overrideFields.filter((field) => valueFor(actionPath(field)) !== null && valueFor(actionPath(field)) !== undefined).length
-  const configuredOverrides = overrideFields.filter((field) => field in actionMeta && valueFor(actionPath(field)) !== null && valueFor(actionPath(field)) !== undefined)
+  const overrideCount = actionOverrideFields.filter((field) => valueFor(actionPath(field)) !== null && valueFor(actionPath(field)) !== undefined).length
+  const configuredOverrides = actionOverrideFields.filter((field) => field in actionMeta && valueFor(actionPath(field)) !== null && valueFor(actionPath(field)) !== undefined)
   const visibleOverrides = [
     ...configuredOverrides.filter((field) => !sessionOverrideOrder.includes(field)),
     ...sessionOverrideOrder.filter((field) => configuredOverrides.includes(field) || pendingOverrides.includes(field)),
   ]
-  const templateOwnedOverrides = new Set(payloadMode === 'text' ? [] : ['simEsc', 'restoreClipboard'])
-  const noPayloadOverrides = new Set(payloadMode === 'none' ? ['simKeypress', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'restoreClipboardDelay'] : [])
-  const availableOverrides = overrideFields.filter((field) => field in actionMeta && !visibleOverrides.includes(field) && !templateOwnedOverrides.has(field) && !noPayloadOverrides.has(field))
-  const sortedConditionFields = [...conditionFieldsByGroup.inserts].sort((left, right) => conditionLabel(left).localeCompare(conditionLabel(right)))
+  const templateOwnedOverrides = new Set(isUrl
+    ? payloadMode === 'none' ? ['simEsc', 'restoreClipboard'] : []
+    : payloadMode === 'text' ? [] : ['simEsc', 'restoreClipboard'])
+  const urlHasPayload = isUrl && payloadMode === 'url' && storedPayload !== ''
+  const noPayloadOverrides = new Set(payloadMode === 'none'
+    ? (isUrl ? ['restoreClipboardDelay', 'openWith', 'openBackground'] : ['simKeypress', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'restoreClipboardDelay'])
+    : isUrl && !urlHasPayload ? ['openWith', 'openBackground'] : [])
+  const availableOverrides = actionOverrideFields.filter((field) => field in actionMeta && !visibleOverrides.includes(field) && !templateOwnedOverrides.has(field) && !noPayloadOverrides.has(field))
+  const sortedConditionFields = [...conditionFields].sort((left, right) => conditionLabel(left).localeCompare(conditionLabel(right)))
   const conditionTargetIsConfigured = (field: string) => {
-    if (field === 'action') return payloadMode === 'text'
+    if (field === 'action') return isUrl ? payloadMode === 'url' : payloadMode === 'text'
     const value = valueFor(actionPath(field))
     return value !== null && value !== undefined
   }
@@ -2972,7 +3162,7 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
     ...configuredConditions.filter((field) => !sessionConditionOrder.includes(field)),
     ...sessionConditionOrder.filter((field) => configuredConditions.includes(field) || pendingConditions.includes(field)),
   ]
-  const eligibleConditionFields = payloadMode === 'text'
+  const eligibleConditionFields = (isUrl ? payloadMode === 'url' : payloadMode === 'text')
     ? sortedConditionFields.filter((field) => conditionTargetIsConfigured(field))
     : []
   const availableConditions = eligibleConditionFields.filter((field) => !visibleConditions.includes(field))
@@ -3000,12 +3190,14 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
   const triggerSummary = triggerParts.length === 0
     ? 'none; available as a fallback or chain step'
     : `${joinSummaryParts(triggerParts)}${triggerParts.length > 1 ? ` (${effectiveTriggerLogic === 'and' ? 'all types must match' : 'any type can match'})` : ''}`
-  const payloadSummary = payloadMode === 'autoPaste' ? 'built-in Auto-paste' : payloadMode === 'none' ? 'none' : 'custom text'
-  const insertionSummary = payloadMode === 'text'
-    ? (overrideCount === 0 ? 'Defaults' : `${overrideCount} override${overrideCount === 1 ? '' : 's'}`)
-    : 'built-in behavior'
+  const payloadSummary = payloadMode === 'autoPaste' ? 'built-in Auto-paste' : payloadMode === 'none' ? 'none' : isUrl ? storedPayload === '' ? 'empty URL payload' : 'URL template' : 'custom text'
+  const insertionSummary = isUrl
+    ? (overrideCount === 0 ? 'System default · Foreground' : `${overrideCount} setting override${overrideCount === 1 ? '' : 's'}`)
+    : payloadMode === 'text'
+      ? (overrideCount === 0 ? 'Defaults' : `${overrideCount} override${overrideCount === 1 ? '' : 's'}`)
+      : 'built-in behavior'
   const conditionEntries = Object.entries(conditionValues)
-  const conditionsSummary = payloadMode === 'text'
+  const conditionsSummary = (isUrl ? payloadMode === 'url' : payloadMode === 'text')
     ? conditionHasIssue
       ? 'need review'
       : conditionEntries.length === 1
@@ -3014,7 +3206,7 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
           if (!conditionTargetIsConfigured(field)) return '1 rule (currently has no effect)'
           const where = location === 'inside' ? 'in text fields' : 'outside text fields'
           return field === 'action'
-            ? `Payload only ${where}`
+            ? `${conditionLabel(field)} only ${where}`
             : `${conditionLabel(field)} only ${where}; Defaults elsewhere`
         })()
         : conditionEntries.length > 1
@@ -3056,7 +3248,7 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
     ...(nextActionUnavailable ? [{ value: explicitNextAction, label: explicitNextAction, detail: 'Unavailable', group: 'Needs repair', disabled: true }] : []),
     { value: NULL_CHOICE, label: 'Use Defaults', detail: inheritedNextAction ? `${actionDisplayName(inheritedNextAction, findAction(snapshot, inheritedNextAction)?.action)} when first` : 'Stops', group: 'Defaults', keywords: 'inherit root first' },
     { value: EMPTY_CHOICE, label: 'Stop chain', group: 'Chain behavior', keywords: 'none stop' },
-    ...actionOptions(snapshot, ['inserts', selectedName]).map((option) => {
+    ...actionOptions(snapshot, [groupId, selectedName]).map((option) => {
       const createsCycle = nextActionCreatesCycle(snapshot, selectedName, option.value)
       return {
         ...option,
@@ -3078,32 +3270,37 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
   const effectiveBehaviorFacts = [
     { label: 'Triggers', value: triggerSummary },
     { label: 'Payload', value: payloadSummary },
-    { label: 'Insertion settings', value: insertionSummary },
+    { label: isUrl ? 'URL settings' : 'Insertion settings', value: insertionSummary },
     { label: 'Conditions', value: conditionsSummary },
     { label: 'Chain', value: chainEffectiveSummary },
   ]
-  const insertionDisclosureMeta = payloadMode === 'text'
-    ? (overrideCount === 0 ? 'Uses Defaults' : `${overrideCount} override${overrideCount === 1 ? '' : 's'}`)
-    : `Built-in active${overrideCount > 0 ? ` · ${overrideCount} stored override${overrideCount === 1 ? '' : 's'}` : ''}`
-  const conditionDisclosureMeta = payloadMode === 'text'
+  const actionSettingsDisclosureMeta = isUrl
+    ? payloadMode === 'none'
+      ? `Do nothing${overrideCount > 0 ? ` · ${overrideCount} stored setting${overrideCount === 1 ? '' : 's'}` : ''}`
+      : overrideCount === 0 ? 'System default · Foreground' : `${overrideCount} override${overrideCount === 1 ? '' : 's'}`
+    : payloadMode === 'text'
+      ? (overrideCount === 0 ? 'Uses Defaults' : `${overrideCount} override${overrideCount === 1 ? '' : 's'}`)
+      : `Built-in active${overrideCount > 0 ? ` · ${overrideCount} stored override${overrideCount === 1 ? '' : 's'}` : ''}`
+  const conditionDisclosureMeta = (isUrl ? payloadMode === 'url' : payloadMode === 'text')
     ? conditionSummary
-    : `Built-in behavior${conditionRaw ? ' · Conditions retained' : ''}`
-  const addOverrideControl = availableOverrides.length > 0 ? <label className="add-setting-control insertion-add-control"><span className="sr-only">Add override</span><PlusIcon aria-hidden="true" /><select aria-label="Add override" value="" onChange={(event) => { const field = event.target.value; if (field) { setPendingOverrides((current) => [...current, field]); setSessionOverrideOrder((current) => [...current, field]) } }}><option value="">Add override…</option>{availableOverrides.map((field) => <option key={field} value={field}>{actionMeta[field].label}</option>)}</select></label> : null
+    : `Do nothing${conditionRaw ? ' · Conditions retained' : ''}`
+  const overrideNoun = isUrl ? 'setting' : 'override'
+  const addOverrideControl = availableOverrides.length > 0 ? <label className="add-setting-control insertion-add-control"><span className="sr-only">Add {isUrl ? 'URL ' : ''}{overrideNoun}</span><PlusIcon aria-hidden="true" /><select aria-label={`Add ${isUrl ? 'URL ' : ''}${overrideNoun}`} value="" onChange={(event) => { const field = event.target.value; if (field) { setPendingOverrides((current) => [...current, field]); setSessionOverrideOrder((current) => [...current, field]) } }}><option value="">Add {overrideNoun}…</option>{availableOverrides.map((field) => <option key={field} value={field}>{actionMeta[field].label}</option>)}</select></label> : null
   const addConditionControl = availableConditions.length > 0 ? <label className="add-setting-control insertion-add-control condition-add-control"><span className="sr-only">Add condition</span><PlusIcon aria-hidden="true" /><select aria-label="Add condition" value="" onChange={(event) => { const field = event.target.value; if (field) { setPendingConditions((current) => [...current, field]); setSessionConditionOrder((current) => [...current, field]) } }}><option value="">Add condition…</option>{availableConditions.map((field) => <option key={field} value={field}>{conditionLabel(field)}</option>)}</select></label> : null
 
   return (
     <section className="insert-editor">
       <div className="editor-scroll">
-        <button type="button" className="back-button mobile-action-back" onClick={onBack}><ArrowLeftIcon aria-hidden="true" /> Inserts</button>
+        <button type="button" className="back-button mobile-action-back" onClick={onBack}><ArrowLeftIcon aria-hidden="true" />{isUrl ? ' URLs' : ' Inserts'}</button>
 
-        <section className="action-overview-card" aria-labelledby="insert-editor-title">
+        <section className="action-overview-card" aria-labelledby={`${groupId}-editor-title`}>
           <div className="action-overview-heading">
             <div className="action-overview-identity">
               <div className="action-title-line">
-                {renaming ? <><h1 id="insert-editor-title" className="sr-only">{selectedName}</h1><div className="action-title-editor"><label className="sr-only" htmlFor="insert-name">Action name</label><input id="insert-name" autoFocus value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void saveRename() } else if (event.key === 'Escape') { event.preventDefault(); cancelRename() } }} disabled={editingBlocked} /><button type="button" className="primary-button compact" onClick={() => void saveRename()} disabled={editingBlocked || lifecycleStatus === 'saving' || !renameValue.trim()}>Save name</button><button type="button" className="quiet-button compact" onClick={cancelRename}>Cancel</button></div></> : <><h1 id="insert-editor-title" title={selectedName}>{selectedName}</h1><button type="button" className="quiet-button compact rename-action-button" onClick={() => setRenaming(true)} disabled={editingBlocked}><Pencil1Icon aria-hidden="true" /> Rename</button></>}
-                <SourcePill source={source} />
+                {renaming ? <><h1 id={`${groupId}-editor-title`} className="sr-only">{selectedName}</h1><div className="action-title-editor"><label className="sr-only" htmlFor="action-name">Action name</label><input id="action-name" autoFocus value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void saveRename() } else if (event.key === 'Escape') { event.preventDefault(); cancelRename() } }} disabled={editingBlocked} /><button type="button" className="primary-button compact" onClick={() => void saveRename()} disabled={editingBlocked || lifecycleStatus === 'saving' || !renameValue.trim()}>Save name</button><button type="button" className="quiet-button compact" onClick={cancelRename}>Cancel</button></div></> : <><h1 id={`${groupId}-editor-title`} title={selectedName}>{selectedName}</h1><button type="button" className="quiet-button compact rename-action-button" onClick={() => setRenaming(true)} disabled={editingBlocked}><Pencil1Icon aria-hidden="true" /> Rename</button></>}
+                <SourcePill source={source} groupId={groupId} />
               </div>
-              <p className="screen-description">{groupById.get('inserts')?.description}</p>
+              <p className="screen-description">{actionDescription}</p>
               <FieldLifecycle status={lifecycleStatus} />
             </div>
             <div className="action-overview-actions"><ActionOverflowMenu actionName={selectedName} pinned={pinned} onTogglePin={onTogglePin} onDuplicate={onDuplicate} onDelete={onDelete} mutationsDisabled={editingBlocked} /></div>
@@ -3124,7 +3321,27 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
 
         {source === 'invalid' && <div className="field-alert" role="alert"><ExclamationTriangleIcon aria-hidden="true" /><div><strong>This action has invalid configuration.</strong><span>Fix the highlighted fields before saving another change. Existing text is preserved so you can repair it deliberately.</span></div></div>}
 
-        <section className="editor-section payload-section insert-card">
+        {isUrl ? <section className="editor-section payload-section insert-card">
+          <div className="insert-card-heading"><div><h2>URL</h2><p>Write the address exactly as it should be opened, including any app link scheme.</p></div></div>
+          <div className="payload-mode-row">
+            <div><label htmlFor="url-payload-mode">URL action</label><p>Choose a URL template or the built-in do-nothing template.</p></div>
+            <select id="url-payload-mode" aria-label="URL payload mode" value={payloadMode} onChange={(event) => void setActionChoice(event.target.value as 'url' | 'none')}>
+              <option value="url">URL template</option>
+              <option value="none">Do nothing</option>
+            </select>
+          </div>
+          {payloadMode === 'url' ? <div className="payload-boundary url-payload-boundary" ref={boundaryRef} onBlur={onUrlPayloadBlur}>
+            <div className="payload-toolbar"><span>URL template</span><div className="payload-toolbar-actions"><a className="syntax-guide-link" href="https://github.com/ognistik/macrowhisper/blob/main/docs/placeholders-and-context.md" target="_blank" rel="noreferrer">Placeholder syntax <OpenInNewWindowIcon aria-hidden="true" /></a><div className="placeholder-menu"><button type="button" className="toolbar-button" aria-haspopup="menu" aria-expanded={placeholderOpen} aria-controls="url-placeholder-menu" onMouseDown={(event) => event.preventDefault()} onClick={() => { rememberSelection(); setPlaceholderOpen((open) => !open) }}><PlusIcon aria-hidden="true" /> Insert placeholder <ChevronDownIcon aria-hidden="true" /></button>{placeholderOpen && <div id="url-placeholder-menu"><PlaceholderMenu onInsert={insertExpression} onKeyDown={onPlaceholderKey} /></div>}</div></div></div>
+            <textarea ref={textareaRef} className="url-template-input" value={visibleUrlPayload(payload)} aria-label="URL payload" aria-describedby={urlPayloadError || payloadEntry?.error ? fieldErrorId(payloadPath) : undefined} aria-invalid={Boolean(urlPayloadError || payloadEntry?.error)} rows={Math.max(1, payload.split(/\r\n|\r|\n/).length)} onChange={(event) => changeUrlPayload(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault() }} onSelect={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onKeyUp={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onFocus={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onPaste={(event) => { const text = event.clipboardData.getData('text/plain'); if (text !== '') { event.preventDefault(); insertUrlClipboardText(text, event.currentTarget.selectionStart, event.currentTarget.selectionEnd) } }} placeholder="https://example.com/?q={{swResult}}" />
+            {(urlPayloadError || payloadEntry?.error) && <div id={fieldErrorId(payloadPath)} className="field-error url-payload-error" role="alert">{urlPayloadError || payloadEntry?.error}</div>}
+            <PlaceholderReview occurrences={occurrences} open={openDisclosure === 'placeholders'} selectedIndex={selectedPlaceholderIndex} onToggle={(open) => setDisclosureOpen('placeholders', open)} onSelect={selectPlaceholder} surfaceName="the URL template" />
+            {openDisclosure === 'placeholders' && activeOccurrence && (inspectedPlaceholder
+              ? <PlaceholderInspector placeholder={inspectedPlaceholder} onChange={updatePlaceholder} checkRegex={checkRegex} />
+              : <RawPlaceholderInspector occurrence={activeOccurrence} surfaceName="the URL template" />)}
+            <div className="url-template-note">Static URL text stays exactly as entered. Placeholder values are URL-encoded after transforms and replacements. A <code>raw:</code> value skips encoding and can produce an invalid URL.</div>
+            <div className="payload-footer"><span>{payload.length} characters</span><FieldState entry={payloadEntry} onRevert={() => revertField(payloadPath)} onRetry={() => retryField(payloadPath)} onResync={() => resyncField(payloadPath)} errorId={fieldErrorId(payloadPath)} showError={false} /></div>
+          </div> : <div className="payload-template-summary"><div><strong>Do nothing</strong><span>This URL action has no payload or input conditions. Triggers, delays, chaining, and recording-folder handling can still apply.</span></div></div>}
+        </section> : <section className="editor-section payload-section insert-card">
           <div className="insert-card-heading">
             <div><h2>Payload</h2><p>Choose a built-in mode or write Custom text. Placeholder helpers only appear for Custom text.</p></div>
           </div>
@@ -3157,23 +3374,25 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
               : <RawPlaceholderInspector occurrence={activeOccurrence} />)}
             <div className="payload-footer"><span>{payload.length} characters</span><FieldState entry={payloadEntry} onRevert={() => revertField(payloadPath)} onRetry={() => retryField(payloadPath)} onResync={() => resyncField(payloadPath)} errorId={fieldErrorId(payloadPath)} /></div>
           </div> : <div className="payload-template-summary"><div><strong>{payloadMode === 'autoPaste' ? 'Auto-paste dictation' : 'Do nothing'}</strong><span>{payloadMode === 'autoPaste' ? 'Macrowhisper uses its built-in paste flow and adapts to whether a text field is focused.' : 'This Insert performs no payload operation. Its triggers and chain settings can still apply.'}</span></div></div>}
-        </section>
+        </section>}
 
-        <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Action overrides" subtitle="Change inherited Defaults for this action." meta={insertionDisclosureMeta} open={openDisclosure === 'insertion'} onToggle={(open) => setDisclosureOpen('insertion', open)} variant="defaults">
-          {visibleOverrides.length === 0 && <div className="section-empty insertion-empty-state"><div className="insertion-empty-copy"><strong>Using Defaults</strong></div>{addOverrideControl}</div>}
+        <div className="editor-section insert-disclosure-section settings-section"><Disclosure title={isUrl ? 'URL settings' : 'Action overrides'} subtitle={isUrl ? 'Choose an app for this URL or override shared action settings.' : 'Change inherited Defaults for this action.'} meta={actionSettingsDisclosureMeta} open={openDisclosure === 'insertion'} onToggle={(open) => setDisclosureOpen('insertion', open)} variant="defaults">
+          {visibleOverrides.length === 0 && <div className="section-empty insertion-empty-state"><div className="insertion-empty-copy"><strong>{isUrl ? 'System default app · Foreground' : 'Using Defaults'}</strong></div>{addOverrideControl}</div>}
           <div className="configured-list override-configured-list">{visibleOverrides.map((field) => {
             const configured = configuredOverrides.includes(field)
             const disabled = templateOwnedOverrides.has(field) || noPayloadOverrides.has(field)
             const disabledNote = templateOwnedOverrides.has(field)
-              ? `${payloadMode === 'autoPaste' ? 'Template-controlled: Off outside text fields; uses Defaults inside text fields.' : 'Template-controlled: Off.'} Stored override is retained for Custom text.`
+              ? `${isUrl ? 'Do nothing controls this setting: Off.' : payloadMode === 'autoPaste' ? 'Template-controlled: Off outside text fields; uses Defaults inside text fields.' : 'Template-controlled: Off.'} Stored override is retained for ${isUrl ? 'a URL template' : 'Custom text'}.`
               : noPayloadOverrides.has(field)
-                ? 'Do nothing has no payload for this setting to affect. The stored override is retained for Custom text.'
+                ? isUrl && (field === 'openWith' || field === 'openBackground')
+                  ? `No URL payload is available. The stored choice is retained${payloadMode === 'none' ? ' for a URL template' : ' until you add a URL'}.`
+                  : 'Do nothing has no payload for this setting to affect. The stored override is retained for Custom text.'
                 : payloadMode === 'autoPaste' && field === 'simKeypress'
                   ? 'Applies when Auto-paste uses the normal text-field insertion path.'
                   : payloadMode === 'autoPaste' && field === 'restoreClipboardDelay'
                     ? 'Applies only when clipboard restoration is active inside a text field.'
                     : undefined
-            const removeLabel = configured ? `Remove ${actionMeta[field].label} override` : `Cancel adding ${actionMeta[field].label} override`
+            const removeLabel = configured ? `Remove ${actionMeta[field].label} ${overrideNoun}` : `Cancel adding ${actionMeta[field].label} ${overrideNoun}`
             const finishPendingOverride = () => {
               setPendingOverrides((current) => current.filter((item) => item !== field))
             }
@@ -3183,10 +3402,12 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
           {visibleOverrides.length > 0 && addOverrideControl && <div className="insertion-footer">{addOverrideControl}</div>}
         </Disclosure></div>
 
-        <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Conditions" subtitle="Apply supported settings inside or outside text fields." meta={conditionDisclosureMeta} open={openDisclosure === 'conditions'} onToggle={(open) => setDisclosureOpen('conditions', open)} variant="defaults">
-          {payloadMode !== 'text' ? <div className="condition-template-state">
+        <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Conditions" subtitle={isUrl ? 'Choose when URL settings apply in or outside text fields.' : 'Apply supported settings inside or outside text fields.'} meta={conditionDisclosureMeta} open={openDisclosure === 'conditions'} onToggle={(open) => setDisclosureOpen('conditions', open)} variant="defaults">
+          {(isUrl ? payloadMode !== 'url' : payloadMode !== 'text') ? <div className="condition-template-state">
             <strong>Managed by {payloadMode === 'autoPaste' ? 'Auto-paste dictation' : 'Do nothing'}</strong>
-            <span>{conditionRaw ? 'Your Custom text conditions are retained and return when you switch modes.' : 'Switch to Custom text to add conditions.'}</span>
+            <span>{conditionRaw
+              ? isUrl ? 'Your URL conditions are retained and return when you restore its payload.' : 'Your Custom text conditions are retained and return when you switch modes.'
+              : isUrl ? 'Switch to a URL template to add conditions.' : 'Switch to Custom text to add conditions.'}</span>
           </div> : conditionHasIssue ? <div className="condition-recovery" role="group" aria-labelledby="condition-recovery-title">
             <div className="condition-recovery-heading" role="alert"><ExclamationTriangleIcon aria-hidden="true" /><div><strong id="condition-recovery-title">These conditions need review</strong><span>This saved value cannot be changed safely with the visual controls. It remains exactly as written until you replace it deliberately.</span></div></div>
             <div className="condition-saved-expression"><span>Saved expression</span><code>{conditionRaw}</code></div>
@@ -3278,7 +3499,7 @@ function PlaceholderMenu({ onInsert, onKeyDown }: { onInsert: (expression: strin
   )
 }
 
-function PlaceholderReview({ occurrences, open, selectedIndex, onToggle, onSelect }: { occurrences: PlaceholderOccurrence[]; open: boolean; selectedIndex: number | null; onToggle: (open: boolean) => void; onSelect: (index: number) => void }) {
+function PlaceholderReview({ occurrences, open, selectedIndex, onToggle, onSelect, surfaceName = 'Custom text' }: { occurrences: PlaceholderOccurrence[]; open: boolean; selectedIndex: number | null; onToggle: (open: boolean) => void; onSelect: (index: number) => void; surfaceName?: string }) {
   const count = occurrences.length
   const onListKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
@@ -3291,7 +3512,7 @@ function PlaceholderReview({ occurrences, open, selectedIndex, onToggle, onSelec
   return <section className="placeholder-review" aria-label="Detected placeholders">
     <button type="button" className="placeholder-review-toggle" aria-expanded={open} aria-controls="placeholder-occurrence-list" onClick={() => onToggle(!open)} disabled={count === 0}>
       <CodeIcon aria-hidden="true" />
-      <span><strong>{count === 0 ? 'No placeholders found' : `${count} placeholder${count === 1 ? '' : 's'} found`}</strong><small>{count === 0 ? 'Type double curly brackets or use Insert placeholder.' : open ? 'Choose an occurrence to inspect it.' : 'Review sources, transforms, and replacements.'}</small></span>
+      <span><strong>{count === 0 ? 'No placeholders found' : `${count} placeholder${count === 1 ? '' : 's'} found`}</strong><small>{count === 0 ? `Type double curly brackets in ${surfaceName} or use Insert placeholder.` : open ? 'Choose an occurrence to inspect it.' : 'Review sources, transforms, and replacements.'}</small></span>
       {count > 0 && <ChevronDownIcon aria-hidden="true" />}
     </button>
     {open && count > 0 && <div id="placeholder-occurrence-list" className="placeholder-occurrence-list" role="listbox" aria-label="Placeholder occurrences" onKeyDown={onListKeyDown}>
@@ -3300,10 +3521,10 @@ function PlaceholderReview({ occurrences, open, selectedIndex, onToggle, onSelec
   </section>
 }
 
-function RawPlaceholderInspector({ occurrence }: { occurrence: PlaceholderOccurrence }) {
+function RawPlaceholderInspector({ occurrence, surfaceName = 'Custom text' }: { occurrence: PlaceholderOccurrence; surfaceName?: string }) {
   return <section className="placeholder-inspector raw-placeholder-inspector" aria-label="Edit placeholder">
     <div className="placeholder-inspector-heading"><div><strong>Raw placeholder</strong><span>This occurrence uses syntax the visual inspector cannot safely rewrite.</span></div><code>{occurrence.raw}</code></div>
-    <p>Edit it directly in Custom text. Its exact syntax remains untouched when you review other placeholders.</p>
+    <p>Edit it directly in {surfaceName}. Its exact syntax remains untouched when you review other placeholders.</p>
   </section>
 }
 
@@ -3595,7 +3816,7 @@ function TriggerTokenRows({ field, rows, onChange, onCommit, onPlacementChange, 
 }
 
 interface TriggerEditorProps {
-  action: ActionConfig
+  action: EditableActionConfig
   selectedName: string
   actionPath: (field: string) => string[]
   drafts: Record<string, DraftEntry>
@@ -3757,8 +3978,8 @@ function TriggerAddControl({ fields, onAdd, compact = false }: { fields: Trigger
   return <label className={`add-setting-control insertion-add-control trigger-add-control${compact ? ' is-compact' : ''}`}><span className="sr-only">Add trigger</span><PlusIcon aria-hidden="true" /><select aria-label="Add trigger" value="" onChange={(event) => { const field = event.target.value as TriggerField; if (field) onAdd(field) }}><option value="">Add trigger{compact ? '' : '…'}</option>{fields.map((field) => <option key={field} value={field}>{triggerLabels[field].label}</option>)}</select></label>
 }
 
-function SourcePill({ source }: { source: 'custom' | 'inherited' | 'template' | 'invalid' }) {
-  const label = source === 'custom' ? 'Custom override' : source === 'inherited' ? 'Insertion settings: Defaults' : source === 'template' ? 'Built-in template' : 'Needs repair'
+function SourcePill({ source, groupId = 'inserts' }: { source: 'custom' | 'inherited' | 'template' | 'invalid'; groupId?: EditableActionGroup }) {
+  const label = source === 'custom' ? (groupId === 'urls' ? 'Custom settings' : 'Custom override') : source === 'inherited' ? groupId === 'urls' ? 'System app · Foreground' : 'Insertion settings: Defaults' : source === 'template' ? 'Built-in template' : 'Needs repair'
   return <span className={`source-pill source-${source}`}>{source === 'invalid' ? <ExclamationTriangleIcon aria-hidden="true" /> : source === 'template' ? <RocketIcon aria-hidden="true" /> : source === 'inherited' ? <ResetIcon aria-hidden="true" /> : <CheckIcon aria-hidden="true" />}{label}</span>
 }
 
@@ -3785,6 +4006,8 @@ function OverrideField({ field, path, value, inheritedValue, entry, meta, pendin
     const showingValue = numberOpen || (value !== null && value !== undefined)
     const numberMode = pending && !numberOpen ? 'pending' : 'custom'
     control = <div className="override-control"><select id={inputId} aria-label={`${meta.label} mode`} value={numberMode} onChange={(event) => { setNumberOpen(true); if (hasInheritedNumber && (pending || event.target.value === CURRENT_DEFAULT_CHOICE)) onChoice(inheritedNumber) }}>{pending && !numberOpen && <option value="pending" disabled>Choose value…</option>}{hasInheritedNumber && <option value={CURRENT_DEFAULT_CHOICE}>{currentDefaultSecondsLabel(inheritedNumber)}</option>}<option value="custom">Custom…</option></select>{showingValue && <><input id={`${inputId}-value`} value={displayValue(value)} inputMode="decimal" onChange={(event) => onText(event.target.value)} onBlur={(event) => { if (!isFieldBlurActionTarget(event.relatedTarget, pathKey(path))) onBlur(event.target.value) }} aria-label={meta.label} aria-describedby={entry?.error ? numberHelpId : undefined} aria-invalid={Boolean(entry?.error)} /><span className="unit">seconds</span></>}</div>
+  } else if (field === 'openWith') {
+    control = <div className="setting-input-stack"><input id={inputId} aria-label={meta.label} aria-describedby={entry?.error ? errorId : undefined} aria-invalid={Boolean(entry?.error)} value={displayValue(value)} onChange={(event) => onText(event.target.value)} onBlur={(event) => { if (!isFieldBlurActionTarget(event.relatedTarget, pathKey(path))) onBlur(event.target.value) }} placeholder="System default" /></div>
   } else if (booleanFields.has(field)) {
     const selected = value === true
     control = <div className="setting-input-stack"><select id={inputId} aria-label={meta.label} aria-describedby={entry?.error ? fieldErrorId(path) : undefined} value={pending ? 'pending' : selected ? 'on' : 'off'} onChange={(event) => onChoice(event.target.value === 'on')}>{pending && <option value="pending" disabled>Choose value…</option>}<option value="on">{currentDefaultLabel(booleanText(field, true), inheritedValue === true)}</option><option value="off">{currentDefaultLabel(booleanText(field, false), inheritedValue === false)}</option></select></div>
@@ -3804,7 +4027,7 @@ function UnsupportedActionGroup({ group, selectedName, snapshot, fixtureBacked, 
   const groupName = group.label === 'URLs' ? 'URL' : group.label
   const noun = `${groupName} ${count === 1 ? 'action' : 'actions'}`
   const title = selectedAction ? actionDisplayName(selectedName, selectedAction) : group.label
-  return <div className="screen-content unsupported-screen"><div className="screen-intro"><div><h1>{title}</h1><p className="screen-description">{selectedAction ? `${group.shortLabel} action · ${group.description}` : group.description}</p></div><div className="unsupported-screen-actions"><span className="coming-badge">{fixtureBacked ? 'Fixture scope' : 'Read-only for now'}</span>{selectedAction && <ActionOverflowMenu actionName={selectedName} pinned={pinned} onTogglePin={onTogglePin} />}</div></div><div className="unsupported-panel"><div className="unsupported-mark">{group.icon}</div><h2>{group.label} editing is next</h2><p>{fixtureBacked ? `The fixture includes ${count} ${noun} so cross-action links and names can be reviewed from Defaults and Insert controls.` : `This connected snapshot includes ${count} ${noun}. Cross-action links and names can be reviewed from Defaults and Insert controls while type-specific editing is prepared.`} Type-specific editors will reuse this transaction boundary.</p><div className="unsupported-grid"><div><strong>Selected action</strong><span>{selectedAction ? selectedName : 'Choose an action from the navigation rail.'}</span></div><div><strong>Preserved semantics</strong><span>{fixtureBacked ? 'Unsupported fields remain in the fixture payload and are not rewritten.' : 'Unsupported fields remain in the server snapshot and are not rewritten.'}</span></div></div></div></div>
+  return <div className="screen-content unsupported-screen"><div className="screen-intro"><div><h1>{title}</h1><p className="screen-description">{selectedAction ? `${group.shortLabel} action · ${group.description}` : group.description}</p></div><div className="unsupported-screen-actions"><span className="coming-badge">{fixtureBacked ? 'Fixture scope' : 'Read-only for now'}</span>{selectedAction && <ActionOverflowMenu actionName={selectedName} pinned={pinned} onTogglePin={onTogglePin} />}</div></div><div className="unsupported-panel"><div className="unsupported-mark">{group.icon}</div><h2>{group.label} editing is next</h2><p>{fixtureBacked ? `The fixture includes ${count} ${noun} so cross-action links and names can be reviewed from Defaults, Insert, and URL controls.` : `This connected snapshot includes ${count} ${noun}. Cross-action links and names can be reviewed from Defaults, Insert, and URL controls while type-specific editing is prepared.`} Type-specific editors will reuse this transaction boundary.</p><div className="unsupported-grid"><div><strong>Selected action</strong><span>{selectedAction ? selectedName : 'Choose an action from the navigation rail.'}</span></div><div><strong>Preserved semantics</strong><span>{fixtureBacked ? 'Unsupported fields remain in the fixture payload and are not rewritten.' : 'Unsupported fields remain in the server snapshot and are not rewritten.'}</span></div></div></div></div>
 }
 
 function useModalBehavior(dialogRef: React.RefObject<HTMLElement | null>, initialRef: React.RefObject<HTMLElement | null>, onClose: () => void) {
@@ -3849,12 +4072,12 @@ function FolderChooserPreviewDialog({ label, onClose }: { label: string; onClose
   return <div className="modal-backdrop" role="presentation"><dialog open ref={dialogRef} className="modal small-modal" aria-modal="true" aria-labelledby="folder-preview-title" aria-describedby="folder-preview-description"><div className="modal-icon neutral"><FolderIcon /></div><h2 id="folder-preview-title">Folder picker preview</h2><p id="folder-preview-description">This Vite preview cannot open the native macOS picker or return a usable path for the {label}. Type or paste the path for now. The connected editor uses this control through the daemon's native folder bridge.</p><div className="modal-actions"><button ref={closeRef} type="button" className="primary-button" onClick={onClose}>Continue typing</button></div></dialog></div>
 }
 
-function DeleteDialog({ name, storedName, fixtureBacked, references, onClose, onDelete, busy }: { name: string; storedName?: string; fixtureBacked: boolean; references: string[]; onClose: () => void; onDelete: () => void; busy: boolean }) {
+function DeleteDialog({ actionNoun = 'Insert', name, storedName, fixtureBacked, references, onClose, onDelete, busy }: { actionNoun?: 'Insert' | 'URL'; name: string; storedName?: string; fixtureBacked: boolean; references: string[]; onClose: () => void; onDelete: () => void; busy: boolean }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   useModalBehavior(dialogRef, cancelRef, onClose)
   const referenceCount = references.length
-  return <div className="modal-backdrop" role="presentation"><dialog open ref={dialogRef} className="modal" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-description"><div className="modal-icon"><TrashIcon aria-hidden="true" /></div><h2 id="delete-title">Delete “{name}”?</h2>{storedName && storedName !== name && <p className="stored-action-name">Stored action name: <code>{storedName}</code></p>}<p id="delete-description">{referenceCount > 0 ? `Used in ${referenceCount} ${referenceCount === 1 ? 'place' : 'places'}. Deleting it will clear those links.` : `This removes the Insert from the ${fixtureBacked ? 'preview' : 'configuration'}.`}</p>{referenceCount > 0 && <div className="reference-block" role="note"><strong>Affected settings</strong>{references.map((reference) => <span key={reference}>{reference}</span>)}</div>}<div className="modal-actions"><button ref={cancelRef} type="button" className="quiet-button" onClick={onClose}>Cancel</button><button type="button" className="danger-button filled" disabled={busy} onClick={onDelete}>{busy ? 'Deleting…' : referenceCount > 0 ? 'Clear links and delete' : 'Delete Insert'}</button></div></dialog></div>
+  return <div className="modal-backdrop" role="presentation"><dialog open ref={dialogRef} className="modal" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-description"><div className="modal-icon"><TrashIcon aria-hidden="true" /></div><h2 id="delete-title">Delete “{name}”?</h2>{storedName && storedName !== name && <p className="stored-action-name">Stored action name: <code>{storedName}</code></p>}<p id="delete-description">{referenceCount > 0 ? `Used in ${referenceCount} ${referenceCount === 1 ? 'place' : 'places'}. Deleting it will clear those links.` : `This removes the ${actionNoun} from the ${fixtureBacked ? 'preview' : 'configuration'}.`}</p>{referenceCount > 0 && <div className="reference-block" role="note"><strong>Affected settings</strong>{references.map((reference) => <span key={reference}>{reference}</span>)}</div>}<div className="modal-actions"><button ref={cancelRef} type="button" className="quiet-button" onClick={onClose}>Cancel</button><button type="button" className="danger-button filled" disabled={busy} onClick={onDelete}>{busy ? 'Deleting…' : referenceCount > 0 ? 'Clear links and delete' : `Delete ${actionNoun}`}</button></div></dialog></div>
 }
 
 function NavigationDialog({ target, onClose, onDiscard }: { target: string; onClose: () => void; onDiscard: () => void }) {

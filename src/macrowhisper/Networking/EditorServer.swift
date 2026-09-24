@@ -187,6 +187,32 @@ final class EditorResourceResolver {
         return nil
     }
 
+    /// Check the page and the assets it actually requests before advertising
+    /// the editor. An index alone can otherwise open as a blank browser tab.
+    func availabilityIssue() -> String? {
+        guard let index = resource(for: "/"),
+              let html = String(data: index.data, encoding: .utf8) else {
+            return "Editor files are missing: index.html was not found. Reinstall Macrowhisper or rebuild the editor assets, then run --editor enable."
+        }
+
+        let pattern = #"(?:src|href)\s*=\s*["'](/assets/[^"']+)["']"#
+        guard let expression = try? NSRegularExpression(pattern: pattern) else {
+            return "Editor files could not be checked. Reinstall Macrowhisper or rebuild the editor assets."
+        }
+        let range = NSRange(html.startIndex..<html.endIndex, in: html)
+        let assetPaths = expression.matches(in: html, range: range).compactMap { match -> String? in
+            guard let pathRange = Range(match.range(at: 1), in: html) else { return nil }
+            return String(html[pathRange])
+        }
+        guard assetPaths.contains(where: { $0.hasSuffix(".js") || $0.hasSuffix(".mjs") }) else {
+            return "Editor files are incomplete: index.html does not reference a built JavaScript asset. Rebuild the editor assets, then run --editor enable."
+        }
+        for path in assetPaths where resource(for: path) == nil {
+            return "Editor files are incomplete: \(path) is missing. Reinstall Macrowhisper or rebuild the editor assets, then run --editor enable."
+        }
+        return nil
+    }
+
     private func safeFileURL(relativePath: String, under root: URL) -> URL? {
         let canonicalRoot = root.resolvingSymlinksInPath().standardizedFileURL
         let candidate = canonicalRoot
@@ -347,6 +373,9 @@ final class EditorServer {
         defer { stateLock.unlock() }
 
         guard !running else { return }
+        if let issue = resourceResolver.availabilityIssue() {
+            throw EditorServerError.resourcesUnavailable(issue)
+        }
         let listening = try makeListeningSocket(preferredPort: preferredPort)
         let source = makeAcceptSource(for: listening.fd)
 
@@ -546,6 +575,7 @@ final class EditorServer {
         lifecycleLock.lock()
         defer { lifecycleLock.unlock() }
 
+        guard resourceResolver.availabilityIssue() == nil else { return nil }
         let payload: BootstrapPayload? = stateLock.withLock {
             guard running, let boundPort else { return nil }
             let token = Self.randomToken()
@@ -564,6 +594,13 @@ final class EditorServer {
         } catch {
             return nil
         }
+    }
+
+    func bootstrapCLIResponse() -> String {
+        if let issue = resourceResolver.availabilityIssue() {
+            return "ERROR: \(issue)"
+        }
+        return issueBootstrapPayloadJSON() ?? "ERROR: Editor listener is unavailable. Check --editor status and the daemon log."
     }
 
     private struct BootstrapPayload: Codable {
@@ -1526,6 +1563,7 @@ final class EditorServer {
 }
 
 private enum EditorServerError: Error, LocalizedError {
+    case resourcesUnavailable(String)
     case socketCreation(Int32)
     case bindFailed(Int32)
     case listenFailed(Int32)
@@ -1541,6 +1579,7 @@ private enum EditorServerError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .resourcesUnavailable(let message): return message
         case .socketCreation(let code): return "could not create editor socket (errno \(code))"
         case .bindFailed(let code): return "could not bind editor socket (errno \(code))"
         case .listenFailed(let code): return "could not listen on editor socket (errno \(code))"

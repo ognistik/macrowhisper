@@ -446,6 +446,17 @@ private func runPlaceholderRegexPipelineRegressionTests() {
         ).text
         assertEqual(xmlURL, "a%20b%2Fc|a b/c|a b/c", "XML URL escaping happens once after modifiers and prefixes override it")
 
+        let staticURL = processAllPlaceholders(
+            action: "myapp://search?q=already%20encoded&term={{xml:tag}}",
+            metaJson: ["llmResult": "<tag>a b/c</tag>"],
+            actionType: .url
+        ).text
+        assertEqual(
+            staticURL,
+            "myapp://search?q=already%20encoded&term=a%20b%2Fc",
+            "URL expansion preserves configured percent escapes and encodes only resolved placeholder values"
+        )
+
         let xmlMultiple = processAllPlaceholders(
             action: "{{xml:tag::uppercase}}/{{xml:tag||second||last}}",
             metaJson: ["llmResult": "<tag>first</tag>\n<tag>second</tag>"],

@@ -574,8 +574,12 @@ private func runEditorServerRegression() throws {
     let resourceRoot = root.appendingPathComponent("editor", isDirectory: true)
     let assetsRoot = resourceRoot.appendingPathComponent("assets", isDirectory: true)
     try FileManager.default.createDirectory(at: assetsRoot, withIntermediateDirectories: true)
-    try write("<!doctype html><title>editor</title>", to: resourceRoot.appendingPathComponent("index.html"))
+    try write(
+        "<!doctype html><title>editor</title><script type=\"module\" src=\"/assets/app.js\"></script><link rel=\"stylesheet\" href=\"/assets/app.css\">",
+        to: resourceRoot.appendingPathComponent("index.html")
+    )
     try write("console.log('editor')", to: assetsRoot.appendingPathComponent("app.js"))
+    try write("body { color: black; }", to: assetsRoot.appendingPathComponent("app.css"))
     let outside = root.appendingPathComponent("outside.txt")
     try write("outside", to: outside)
     try FileManager.default.createSymbolicLink(
@@ -584,6 +588,43 @@ private func runEditorServerRegression() throws {
     )
 
     let manager = ConfigurationManager(configPath: configPath.path)
+    let missingIndexServer = EditorServer(
+        configManager: manager,
+        resourceResolver: EditorResourceResolver(roots: [root.appendingPathComponent("missing-editor")]),
+        preferredPort: 0
+    )
+    defer { missingIndexServer.stop() }
+    var missingIndexError = ""
+    do { try missingIndexServer.start() } catch { missingIndexError = error.localizedDescription }
+    assertTrue(!missingIndexServer.isRunning, "missing editor entry page prevents listener startup")
+    assertTrue(missingIndexError.contains("index.html"), "missing entry page gives a specific startup error")
+    let missingIndexCLIResponse = missingIndexServer.bootstrapCLIResponse()
+    assertTrue(
+        missingIndexCLIResponse.contains("ERROR:") && missingIndexCLIResponse.contains("index.html"),
+        "missing entry page gives the CLI a specific error instead of a link"
+    )
+
+    let incompleteRoot = root.appendingPathComponent("incomplete-editor", isDirectory: true)
+    try FileManager.default.createDirectory(at: incompleteRoot, withIntermediateDirectories: true)
+    try write(
+        "<!doctype html><script type=\"module\" src=\"/assets/missing.js\"></script>",
+        to: incompleteRoot.appendingPathComponent("index.html")
+    )
+    let missingAssetServer = EditorServer(
+        configManager: manager,
+        resourceResolver: EditorResourceResolver(roots: [incompleteRoot]),
+        preferredPort: 0
+    )
+    defer { missingAssetServer.stop() }
+    var missingAssetError = ""
+    do { try missingAssetServer.start() } catch { missingAssetError = error.localizedDescription }
+    assertTrue(!missingAssetServer.isRunning, "missing referenced script prevents listener startup")
+    assertTrue(missingAssetError.contains("/assets/missing.js"), "missing script is named in the startup error")
+    assertTrue(
+        missingAssetServer.bootstrapCLIResponse().contains("/assets/missing.js"),
+        "missing script is named in the CLI error"
+    )
+
     let directoryPicker = ControlledDirectoryPicker()
     let configurationRevealer = ControlledConfigurationRevealer()
     let server = EditorServer(
@@ -1152,6 +1193,24 @@ private func runEditorServerRegression() throws {
     )
     let missingAssetResponse = try request(port: port, method: "GET", path: "/assets/missing.js")
     assertTrue(missingAssetResponse.status == 404, "missing static resources fail clearly")
+
+    try FileManager.default.removeItem(at: assetsRoot.appendingPathComponent("app.css"))
+    assertTrue(
+        server.bootstrapCLIResponse().contains("/assets/app.css"),
+        "CLI reports a stylesheet removed after listener startup"
+    )
+    try write("body { color: black; }", to: assetsRoot.appendingPathComponent("app.css"))
+    try FileManager.default.removeItem(at: assetsRoot.appendingPathComponent("app.js"))
+    assertTrue(server.issueBootstrapPayloadJSON() == nil, "removed editor script cannot receive a fresh bootstrap link")
+    assertTrue(
+        server.bootstrapCLIResponse().contains("/assets/app.js"),
+        "CLI reports an editor script removed after listener startup"
+    )
+    try write("console.log('editor')", to: assetsRoot.appendingPathComponent("app.js"))
+    assertTrue(
+        server.bootstrapCLIResponse().hasPrefix("{"),
+        "restoring editor files allows a fresh bootstrap link without restarting automation"
+    )
 
     let switchedConfigPath = root.appendingPathComponent("switched config.json")
     assertTrue(manager.switchConfigPath(to: switchedConfigPath.path), "test manager switches to a second configuration")

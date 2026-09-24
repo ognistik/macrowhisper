@@ -200,10 +200,10 @@ macrowhisper --editor
 Use `macrowhisper -e` as the short alias, or
 `macrowhisper --editor url` (`-eu`) to print the credential-bearing link
 without opening a browser. These commands contact the existing daemon and do
-not start or install a second service. The editor is local-only and currently writes
-Defaults and Inserts; URL, Shortcut, Shell, and AppleScript names come from the
-live snapshot, but their type-specific panels remain read-only. The standalone
-Vite preview is fixture-backed. See the [local configuration editor guide](editor.md)
+not start or install a second service. The editor is local-only and writes
+Defaults, Inserts, and URLs; Shortcut, Shell, and AppleScript names come from
+the live snapshot, but their type-specific panels remain read-only. The
+standalone Vite preview is fixture-backed. See the [local configuration editor guide](editor.md)
 for authentication, save behavior, conflicts, and invalid configuration files.
 
 ### First test

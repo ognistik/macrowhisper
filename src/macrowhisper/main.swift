@@ -2270,7 +2270,7 @@ socketCommunication.setEditorBootstrapHandler { [weak editorServer] in
     guard editorPortPreferences.isEditorEnabled() else {
         return "ERROR: The browser editor is disabled. Run --editor enable to turn it on."
     }
-    return editorServer?.issueBootstrapPayloadJSON()
+    return editorServer?.bootstrapCLIResponse()
 }
 socketCommunication.setEditorPortHandlers(
     status: { [weak editorServer, weak editorPortPreferences] in

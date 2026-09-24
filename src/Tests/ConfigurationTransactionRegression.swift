@@ -189,6 +189,55 @@ private func runConfigurationTransactionRegressionTests() throws {
     assertTrue(scalarOnDisk.defaults.icon == nil, "remove edit restores nil semantics")
     pumpMainQueue()
 
+    // URL templates are persisted as configured. Placeholder values are
+    // escaped later by the URL execution pipeline, not by editor transactions.
+    let urlPath = root.appendingPathComponent("url-editor.json")
+    try write(validConfigurationJSON, to: urlPath)
+    let urlManager = ConfigurationManager(configPath: urlPath.path)
+    let urlTemplate = "myapp://search?q=already%20encoded&term={{swResult}}&literal=\\n"
+    let urlCreate = urlManager.applyConfigurationEdits(
+        [ConfigurationEdit(
+            path: ["urls", "search"],
+            operation: .set,
+            value: .object([
+                "action": .string(urlTemplate),
+                "openWith": .string(""),
+                "openBackground": .boolean(false),
+                "inputCondition": .string("!action")
+            ])
+        )],
+        expectedRevision: urlManager.configurationSnapshot().revision
+    )
+    guard case .committed(let urlCreated) = urlCreate else {
+        fail("URL action creation commits", details: String(describing: rejectionCode(urlCreate)))
+    }
+    assertEqual(urlCreated.config.urls["search"]?.action, urlTemplate, "URL transaction keeps static template and percent signs")
+    assertEqual(try readConfig(at: urlPath).urls["search"]?.action, urlTemplate, "URL template round trips through JSON")
+    assertEqual(try readConfig(at: urlPath).urls["search"]?.openWith, "", "empty URL app choice stays explicit")
+    assertEqual(try readConfig(at: urlPath).urls["search"]?.openBackground, false, "explicit foreground choice stays false")
+
+    let urlInvalidCondition = urlManager.applyConfigurationEdits(
+        [ConfigurationEdit(path: ["urls", "search", "inputCondition"], operation: .set, value: .string("simReturn"))],
+        expectedRevision: urlCreated.revision
+    )
+    assertEqual(rejectionCode(urlInvalidCondition), .validationFailed, "URL conditions reject Insert-only tokens")
+    let urlInvalidField = urlManager.applyConfigurationEdits(
+        [ConfigurationEdit(path: ["urls", "search", "simReturn"], operation: .set, value: .boolean(true))],
+        expectedRevision: urlCreated.revision
+    )
+    assertEqual(rejectionCode(urlInvalidField), .invalidPath, "URL actions reject Insert-only fields")
+
+    let urlNoop = urlManager.applyConfigurationEdits(
+        [ConfigurationEdit(path: ["urls", "search", "action"], operation: .set, value: .string(".none"))],
+        expectedRevision: urlCreated.revision
+    )
+    guard case .committed(let urlNoopSaved) = urlNoop else {
+        fail("URL no-op template commits", details: String(describing: rejectionCode(urlNoop)))
+    }
+    assertEqual(urlNoopSaved.config.urls["search"]?.action, ".none", "URL no-op sentinel stays distinct from empty payload")
+    assertEqual(urlNoopSaved.config.urls["search"]?.inputCondition, "!action", "URL no-op retains stored conditions for later custom payload")
+    assertEqual(try readConfig(at: urlPath).urls["search"]?.action, ".none", "URL no-op sentinel round trips through JSON")
+
     // A write failure occurs before the temporary file is published. Runtime,
     // revision, bytes, and callbacks must all remain unchanged.
 #if CONFIGURATION_TRANSACTION_TESTING
