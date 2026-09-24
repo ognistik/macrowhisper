@@ -247,6 +247,7 @@ final class EditorServer {
     static let defaultPort: UInt16 = 49172
     static let maxHeaderBytes = 16 * 1024
     static let maxBodyBytes = 256 * 1024
+    static let maxRegexPatternBytes = 16 * 1024
     static let requestTimeout: TimeInterval = 5
     static let bootstrapLifetime: TimeInterval = 30
     static let sessionLifetime: TimeInterval = 8 * 60 * 60
@@ -592,6 +593,15 @@ final class EditorServer {
 
     private struct FolderPickerRequest: Codable {
         let purpose: EditorFolderPickerPurpose
+    }
+
+    private struct RegexValidationRequest: Decodable {
+        let pattern: String
+    }
+
+    private struct RegexValidationResponse: Encodable {
+        let valid: Bool
+        let message: String?
     }
 
     private struct FolderPickerPayload: Codable {
@@ -1015,6 +1025,9 @@ final class EditorServer {
         case "/api/config/pins":
             return handlePinnedActions(request)
 
+        case "/api/regex/validate":
+            return handleRegexValidation(request)
+
         case "/api/config/edits":
             guard request.method == "POST" else {
                 return makeAPIErrorResponse(status: 405, reason: "Method Not Allowed", code: "methodNotAllowed", message: "Configuration edits require POST")
@@ -1064,6 +1077,45 @@ final class EditorServer {
         default:
             return makeAPIErrorResponse(status: 404, reason: "Not Found", code: "notFound", message: "Editor API endpoint was not found")
         }
+    }
+
+    private func handleRegexValidation(_ request: HTTPRequest) -> HTTPResponse {
+        guard request.method == "POST" else {
+            return makeAPIErrorResponse(status: 405, reason: "Method Not Allowed", code: "methodNotAllowed", message: "Regex validation requires POST")
+        }
+        guard hasValidSession(request) else {
+            return makeAPIErrorResponse(status: 401, reason: "Unauthorized", code: "unauthorized", message: "A valid editor session is required")
+        }
+        guard mediaType(request.headers["content-type"]) == "application/json" else {
+            return makeAPIErrorResponse(status: 415, reason: "Unsupported Media Type", code: "contentType", message: "Regex validation requires application/json")
+        }
+        guard let origin = request.headers["origin"], origin == editorOrigin else {
+            return makeAPIErrorResponse(status: 403, reason: "Forbidden", code: "origin", message: "Regex validation requires the editor origin")
+        }
+
+        let decoded: RegexValidationRequest
+        do {
+            decoded = try JSONDecoder().decode(RegexValidationRequest.self, from: request.body)
+        } catch {
+            return makeAPIErrorResponse(status: 400, reason: "Bad Request", code: "malformedRegex", message: "Regex validation requires a pattern string")
+        }
+        guard decoded.pattern.utf8.count <= Self.maxRegexPatternBytes else {
+            return makeAPIErrorResponse(status: 413, reason: "Payload Too Large", code: "regexTooLarge", message: "Regex pattern exceeds the editor limit")
+        }
+
+        let result: RegexValidationResponse
+        do {
+            _ = try NSRegularExpression(pattern: decoded.pattern)
+            result = RegexValidationResponse(valid: true, message: nil)
+        } catch {
+            // Do not return Foundation's localized error: it may contain pieces
+            // of the user's pattern. The editor only needs a safe syntax hint.
+            result = RegexValidationResponse(valid: false, message: "Regular expression syntax is invalid.")
+        }
+        guard let data = try? Self.encodeJSON(result) else {
+            return makeAPIErrorResponse(status: 500, reason: "Internal Server Error", code: "encoding", message: "Regex validation response could not be encoded")
+        }
+        return HTTPResponse(status: 200, reason: "OK", body: data, contentType: "application/json; charset=utf-8")
     }
 
     private func handlePinnedActions(_ request: HTTPRequest) -> HTTPResponse {

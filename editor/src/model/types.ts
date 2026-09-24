@@ -158,6 +158,8 @@ export interface EditorStore {
   revealConfiguration?(): Promise<void>
   /** Explicitly migrate a legacy configuration, then return the fresh snapshot. */
   updateConfiguration?(): Promise<ConfigSnapshot>
+  /** Ask the connected daemon to compile a pattern with the runtime's Apple regex engine. */
+  validateRegex?(pattern: string): Promise<{ valid: boolean }>
   /** Load pins only if this path is still selected by the manager. */
   getPinnedActions?(configPath?: string): Promise<PinnedActionRef[]>
   /** Replace pins only if this path is still selected by the manager. */

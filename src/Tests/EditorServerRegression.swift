@@ -41,6 +41,15 @@ private struct EditorAPIErrorResponse: Decodable {
     let message: String
 }
 
+private struct RegexValidationTestRequest: Encodable {
+    let pattern: String
+}
+
+private struct RegexValidationTestResponse: Decodable {
+    let valid: Bool
+    let message: String?
+}
+
 private final class ControlledDirectoryPicker: EditorDirectoryPicking {
     private let lock = NSLock()
     private var completion: ((Result<String?, Error>) -> Void)?
@@ -632,6 +641,86 @@ private func runEditorServerRegression() throws {
     assertTrue(snapshotResponse.status == 200, "authenticated snapshot succeeds")
     let snapshot = try decode(ConfigurationSnapshot.self, snapshotResponse)
     assertTrue(snapshot.diskIsValid, "snapshot carries valid disk state")
+
+    let regexValidationHeaders = [
+        "Authorization": authorization,
+        "Origin": "http://127.0.0.1:\(port)",
+        "Content-Type": "application/json"
+    ]
+    let validDotAllPattern = try request(
+        port: port,
+        method: "POST",
+        path: "/api/regex/validate",
+        headers: regexValidationHeaders,
+        body: try encoded(RegexValidationTestRequest(pattern: "(?s)^(.*)$"))
+    )
+    assertTrue(validDotAllPattern.status == 200, "regex validation accepts a valid dot-all pattern")
+    assertTrue(try decode(RegexValidationTestResponse.self, validDotAllPattern).valid, "dot-all regex validation returns valid true")
+
+    let validMultilinePattern = try request(
+        port: port,
+        method: "POST",
+        path: "/api/regex/validate",
+        headers: regexValidationHeaders,
+        body: try encoded(RegexValidationTestRequest(pattern: "(?im)^hello$"))
+    )
+    assertTrue(try decode(RegexValidationTestResponse.self, validMultilinePattern).valid, "regex validation accepts inline case-insensitive and multiline flags")
+
+    let invalidPattern = try request(
+        port: port,
+        method: "POST",
+        path: "/api/regex/validate",
+        headers: regexValidationHeaders,
+        body: try encoded(RegexValidationTestRequest(pattern: "private-input("))
+    )
+    let invalidPatternResult = try decode(RegexValidationTestResponse.self, invalidPattern)
+    assertTrue(invalidPattern.status == 200 && !invalidPatternResult.valid, "regex syntax errors return valid false")
+    assertTrue(
+        invalidPatternResult.message == "Regular expression syntax is invalid." && !(invalidPatternResult.message?.contains("private-input") ?? true),
+        "regex syntax errors return generic feedback without echoing the pattern"
+    )
+
+    let unauthenticatedRegex = try request(
+        port: port,
+        method: "POST",
+        path: "/api/regex/validate",
+        headers: [
+            "Origin": "http://127.0.0.1:\(port)",
+            "Content-Type": "application/json"
+        ],
+        body: try encoded(RegexValidationTestRequest(pattern: "^hello$"))
+    )
+    assertTrue(unauthenticatedRegex.status == 401, "regex validation requires a bearer session")
+
+    let malformedRegex = try request(
+        port: port,
+        method: "POST",
+        path: "/api/regex/validate",
+        headers: regexValidationHeaders,
+        body: Data("{".utf8)
+    )
+    assertTrue(malformedRegex.status == 400, "regex validation rejects malformed JSON")
+    assertTrue(try decode(EditorAPIErrorResponse.self, malformedRegex).code == "malformedRegex", "malformed regex requests return a stable error code")
+
+    var foreignOriginHeaders = regexValidationHeaders
+    foreignOriginHeaders["Origin"] = "http://attacker.example"
+    let foreignOriginRegex = try request(
+        port: port,
+        method: "POST",
+        path: "/api/regex/validate",
+        headers: foreignOriginHeaders,
+        body: try encoded(RegexValidationTestRequest(pattern: "^hello$"))
+    )
+    assertTrue(foreignOriginRegex.status == 403, "regex validation rejects cross-origin requests")
+
+    let oversizedRegex = try request(
+        port: port,
+        method: "POST",
+        path: "/api/regex/validate",
+        headers: regexValidationHeaders,
+        body: try encoded(RegexValidationTestRequest(pattern: String(repeating: "a", count: 16 * 1024 + 1)))
+    )
+    assertTrue(oversizedRegex.status == 413, "regex validation bounds pattern size")
 
     let pinHeaders = [
         "Authorization": authorization,

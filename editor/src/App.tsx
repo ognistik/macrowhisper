@@ -30,6 +30,8 @@ import { getAllActionNames } from './fixtures'
 import { defaultsSchema } from './generated/schema'
 import { ActionPicker } from './components/ActionPicker'
 import type { ActionPickerOption } from './components/ActionPicker'
+import { useRegexValidation } from './regexValidation'
+import type { RegexCheck } from './regexValidation'
 import {
   analyzeTriggerExpression,
   serializeTriggerTokens,
@@ -1214,6 +1216,9 @@ interface NavigationPrompt {
 
 function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const store = useMemo(() => suppliedStore ?? createDefaultStore(), [suppliedStore])
+  const checkRegex = useMemo<RegexCheck | undefined>(() => store.validateRegex
+    ? (pattern) => store.validateRegex!(pattern)
+    : undefined, [store])
   const fixtureStore = store instanceof FixtureStore ? store : null
   const chooseDirectory = store.chooseDirectory
     ? (purpose: FolderPickerPurpose) => store.chooseDirectory!(purpose)
@@ -2147,6 +2152,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
                 })}
                 folderPickerPreview={Boolean(fixtureStore)}
                 chooseDirectory={chooseDirectory}
+                checkRegex={checkRegex}
               />
             ) : (
               <EmptyState onCreate={() => openCreate()} />
@@ -2705,9 +2711,10 @@ interface InsertEditorProps {
   onClearRetainedPayload: () => void
   folderPickerPreview: boolean
   chooseDirectory?: (purpose: FolderPickerPurpose) => Promise<string | null>
+  checkRegex?: RegexCheck
 }
 
-function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDraftValue, commitField, revertField, retryField, resyncField, renameValue, setRenameValue, onRename, onDuplicate, onDelete, pinned, onTogglePin, onBack, lifecycleError, lifecycleStatus, editingBlocked = false, recoveredPayload, onRetainPayload, onClearRetainedPayload, folderPickerPreview, chooseDirectory }: InsertEditorProps) {
+function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDraftValue, commitField, revertField, retryField, resyncField, renameValue, setRenameValue, onRename, onDuplicate, onDelete, pinned, onTogglePin, onBack, lifecycleError, lifecycleStatus, editingBlocked = false, recoveredPayload, onRetainPayload, onClearRetainedPayload, folderPickerPreview, chooseDirectory, checkRegex }: InsertEditorProps) {
   const actionPath = (field: string) => ['inserts', selectedName, field]
   const payloadPath = actionPath('action')
   const payloadEntry = drafts[pathKey(payloadPath)]
@@ -3146,7 +3153,7 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
         }} placeholder="Type the text to insert…" />
             <PlaceholderReview occurrences={occurrences} open={openDisclosure === 'placeholders'} selectedIndex={selectedPlaceholderIndex} onToggle={(open) => setDisclosureOpen('placeholders', open)} onSelect={selectPlaceholder} />
             {openDisclosure === 'placeholders' && activeOccurrence && (inspectedPlaceholder
-              ? <PlaceholderInspector placeholder={inspectedPlaceholder} onChange={updatePlaceholder} />
+              ? <PlaceholderInspector placeholder={inspectedPlaceholder} onChange={updatePlaceholder} checkRegex={checkRegex} />
               : <RawPlaceholderInspector occurrence={activeOccurrence} />)}
             <div className="payload-footer"><span>{payload.length} characters</span><FieldState entry={payloadEntry} onRevert={() => revertField(payloadPath)} onRetry={() => retryField(payloadPath)} onResync={() => resyncField(payloadPath)} errorId={fieldErrorId(payloadPath)} /></div>
           </div> : <div className="payload-template-summary"><div><strong>{payloadMode === 'autoPaste' ? 'Auto-paste dictation' : 'Do nothing'}</strong><span>{payloadMode === 'autoPaste' ? 'Macrowhisper uses its built-in paste flow and adapts to whether a text field is focused.' : 'This Insert performs no payload operation. Its triggers and chain settings can still apply.'}</span></div></div>}
@@ -3233,7 +3240,7 @@ function InsertEditor({ snapshot, selectedName, action, drafts, valueFor, setDra
           </fieldset>}
         </Disclosure></div>
 
-        <TriggerEditor action={action} selectedName={selectedName} actionPath={actionPath} drafts={drafts} valueFor={valueFor} setDraftValue={setDraftValue} commitField={commitField} revertField={revertField} retryField={retryField} resyncField={resyncField} open={openDisclosure === 'triggers'} onToggle={(open) => setDisclosureOpen('triggers', open)} />
+        <TriggerEditor action={action} selectedName={selectedName} actionPath={actionPath} drafts={drafts} valueFor={valueFor} setDraftValue={setDraftValue} commitField={commitField} revertField={revertField} retryField={retryField} resyncField={resyncField} open={openDisclosure === 'triggers'} onToggle={(open) => setDisclosureOpen('triggers', open)} checkRegex={checkRegex} />
 
         <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Chaining" subtitle="Continue to another action after this step." meta={nextSummary} open={openDisclosure === 'chaining'} onToggle={(open) => setDisclosureOpen('chaining', open)} variant="defaults">
           <div className="section-empty chain-state-row">
@@ -3321,16 +3328,6 @@ function regexBuilderPart(value: string): string {
   return encoded
 }
 
-function regexPatternError(pattern: string): string | null {
-  if (!pattern) return 'Add a find pattern before this replacement can run.'
-  try {
-    new RegExp(pattern)
-    return null
-  } catch {
-    return 'Browser check could not parse this pattern. Macrowhisper uses Apple regular expressions, so review it before saving.'
-  }
-}
-
 function PlaceholderIndexField({ placeholder, onChange }: { placeholder: EditablePlaceholder; onChange: (placeholder: EditablePlaceholder) => void }) {
   const sourceValue = placeholder.format ?? ''
   const [draftValue, setDraftValue] = useState(sourceValue)
@@ -3367,7 +3364,8 @@ function PlaceholderIndexField({ placeholder, onChange }: { placeholder: Editabl
   </label>
 }
 
-function PlaceholderInspector({ placeholder, onChange }: { placeholder: EditablePlaceholder; onChange: (placeholder: EditablePlaceholder) => void }) {
+function PlaceholderInspector({ placeholder, onChange, checkRegex }: { placeholder: EditablePlaceholder; onChange: (placeholder: EditablePlaceholder) => void; checkRegex?: RegexCheck }) {
+  const regexFeedback = useRegexValidation(placeholder.regexReplacements.map((stage) => stage.find), checkRegex)
   const updateStage = (index: number, next: ReplacementStage) => onChange({ ...placeholder, regexReplacements: placeholder.regexReplacements.map((stage, stageIndex) => stageIndex === index ? next : stage) })
   const moveStage = (index: number, direction: -1 | 1) => {
     const target = index + direction
@@ -3406,8 +3404,10 @@ function PlaceholderInspector({ placeholder, onChange }: { placeholder: Editable
     <div className="replacement-editor"><div className="replacement-editor-heading"><div><strong>Regex replacements</strong><span>{placeholder.regexReplacements.length === 0 ? 'No replacements' : `${placeholder.regexReplacements.length} stage${placeholder.regexReplacements.length === 1 ? '' : 's'} · applied top to bottom`}</span></div><button type="button" className="text-button" onClick={() => onChange({ ...placeholder, regexReplacements: [...placeholder.regexReplacements, { find: '', replace: '' }] })}><PlusIcon aria-hidden="true" /> Add replacement</button></div>
       {placeholder.regexReplacements.length === 0 && <div className="replacement-empty"><span>Use replacements for cleanup that a single transform cannot handle.</span><small>Capture text with parentheses, reuse it with <code>{'${1}'}</code>, or transform a capture with <code>{'${1::uppercase}'}</code>.</small></div>}
       {placeholder.regexReplacements.map((stage, index) => {
-        const patternError = regexPatternError(stage.find)
-        return <div className="replacement-stage" key={index}><div className="replacement-stage-heading"><strong>Replacement {index + 1}</strong><div><button type="button" className="stage-icon-action" aria-label={`Move replacement ${index + 1} up`} disabled={index === 0} onClick={() => moveStage(index, -1)}><ArrowUpIcon aria-hidden="true" /></button><button type="button" className="stage-icon-action" aria-label={`Move replacement ${index + 1} down`} disabled={index === placeholder.regexReplacements.length - 1} onClick={() => moveStage(index, 1)}><ArrowDownIcon aria-hidden="true" /></button><button type="button" className="stage-icon-action stage-icon-remove" aria-label={`Remove replacement ${index + 1}`} onClick={() => onChange({ ...placeholder, regexReplacements: placeholder.regexReplacements.filter((_, stageIndex) => stageIndex !== index) })}><Cross2Icon aria-hidden="true" /></button></div></div><div className="replacement-stage-fields"><label>Find pattern<textarea aria-label={`Find pattern ${index + 1}`} aria-invalid={Boolean(patternError)} value={stage.find} onChange={(event) => updateStage(index, { ...stage, find: event.target.value })} rows={3} placeholder="e.g. \\s+$" />{patternError && <small className="regex-validation" role="status">{patternError}</small>}</label><label>Replace with<textarea aria-label={`Replacement text ${index + 1}`} value={stage.replace} onChange={(event) => updateStage(index, { ...stage, replace: parseMacrowhisperReplacement(event.target.value) })} rows={3} placeholder="Leave empty to remove matches" /><small>Use <code>{'${1}'}</code> for a capture group, or <code>{'${1::titleCase}'}</code> to transform it.</small></label></div></div>
+        const feedback = regexFeedback(stage.find)
+        const note = !stage.find ? 'Add a find pattern to use this replacement.' : feedback?.message
+        const noteId = `replacement-pattern-status-${placeholder.start}-${index}`
+        return <div className="replacement-stage" key={index}><div className="replacement-stage-heading"><strong>Replacement {index + 1}</strong><div><button type="button" className="stage-icon-action" aria-label={`Move replacement ${index + 1} up`} disabled={index === 0} onClick={() => moveStage(index, -1)}><ArrowUpIcon aria-hidden="true" /></button><button type="button" className="stage-icon-action" aria-label={`Move replacement ${index + 1} down`} disabled={index === placeholder.regexReplacements.length - 1} onClick={() => moveStage(index, 1)}><ArrowDownIcon aria-hidden="true" /></button><button type="button" className="stage-icon-action stage-icon-remove" aria-label={`Remove replacement ${index + 1}`} onClick={() => onChange({ ...placeholder, regexReplacements: placeholder.regexReplacements.filter((_, stageIndex) => stageIndex !== index) })}><Cross2Icon aria-hidden="true" /></button></div></div><div className="replacement-stage-fields"><label>Find pattern<textarea aria-label={`Find pattern ${index + 1}`} aria-invalid={feedback?.kind === 'invalid' || undefined} aria-describedby={note ? noteId : undefined} value={stage.find} onChange={(event) => updateStage(index, { ...stage, find: event.target.value })} rows={3} placeholder="e.g. \\s+$" />{note && <small id={noteId} className={feedback?.kind === 'invalid' ? 'regex-validation' : 'regex-note'} role="status">{note}</small>}</label><label>Replace with<textarea aria-label={`Replacement text ${index + 1}`} value={stage.replace} onChange={(event) => updateStage(index, { ...stage, replace: parseMacrowhisperReplacement(event.target.value) })} rows={3} placeholder="Leave empty to remove matches" /><small>Use <code>{'${1}'}</code> for a capture group, or <code>{'${1::titleCase}'}</code> to transform it.</small></label></div></div>
       })}
     </div>
   </section>
@@ -3539,7 +3539,7 @@ function TriggerRowActions({ menuId, itemLabel, excluded, onExceptionChange, onR
   </div>
 }
 
-function TriggerTokenRows({ field, rows, onChange, onCommit, onPlacementChange, onExceptionChange, onAdd, onRemove }: {
+function TriggerTokenRows({ field, rows, onChange, onCommit, onPlacementChange, onExceptionChange, onAdd, onRemove, checkRegex }: {
   field: TriggerField
   rows: TriggerToken[]
   onChange: (index: number, next: TriggerToken) => void
@@ -3548,6 +3548,7 @@ function TriggerTokenRows({ field, rows, onChange, onCommit, onPlacementChange, 
   onExceptionChange: (index: number, excluded: boolean) => void
   onAdd: (kind?: 'literal' | 'regex') => void
   onRemove: (index: number) => void
+  checkRegex?: RegexCheck
 }) {
   const isVoice = field === 'triggerVoice'
   const addLabel = field === 'triggerVoice' ? 'phrase' : field === 'triggerApps' ? 'app' : field === 'triggerModes' ? 'mode' : 'URL'
@@ -3555,6 +3556,7 @@ function TriggerTokenRows({ field, rows, onChange, onCommit, onPlacementChange, 
   const onlyExceptions = configuredRows.length > 0 && configuredRows.every((row) => row.excluded)
   const hasVoiceRegex = isVoice && rows.some((row) => row.kind === 'regex')
   const regexHelpId = `${field}-regex-help`
+  const regexFeedback = useRegexValidation(rows.filter((row) => (field === 'triggerVoice' && row.kind === 'regex') || field === 'triggerApps' || field === 'triggerModes').map((row) => row.value), checkRegex)
 
   const listRef = useRef<HTMLDivElement>(null)
   const removeAndRestoreFocus = (index: number) => {
@@ -3570,18 +3572,18 @@ function TriggerTokenRows({ field, rows, onChange, onCommit, onPlacementChange, 
     {rows.map((row, index) => {
       const isVoiceRegex = isVoice && row.kind === 'regex'
       const singular = isVoiceRegex ? 'voice regular expression' : isVoice ? 'voice phrase' : field === 'triggerApps' ? 'front app' : field === 'triggerModes' ? 'Superwhisper mode' : 'browser URL'
-      const regexWarning = (isVoiceRegex || field === 'triggerApps' || field === 'triggerModes') ? triggerRegexPatternWarning(row.value) : null
+      const feedback = (isVoiceRegex || field === 'triggerApps' || field === 'triggerModes') ? regexFeedback(row.value, triggerRegexPatternWarning) : null
       const warningId = `${field}-value-${index}-warning`
-      const describedBy = [isVoiceRegex ? regexHelpId : null, regexWarning ? warningId : null].filter(Boolean).join(' ') || undefined
+      const describedBy = [isVoiceRegex ? regexHelpId : null, feedback ? warningId : null].filter(Boolean).join(' ') || undefined
       return <div className={`trigger-token-row${isVoice ? ' voice-trigger-token-row' : ''}${isVoiceRegex ? ' is-regex' : ''}`} key={`${field}-${index}`}>
-        <div className={`trigger-value-control${row.excluded ? ' is-exception' : ''}${regexWarning ? ' is-invalid' : ''}`}>
+        <div className={`trigger-value-control${row.excluded ? ' is-exception' : ''}${feedback?.kind === 'invalid' ? ' is-invalid' : ''}`}>
           {isVoiceRegex && <span className="trigger-kind-badge">Regex</span>}
           {row.excluded && <span className="trigger-exception-badge">Except</span>}
-          <input id={`${field}-value-${index}`} aria-label={`${singular} ${index + 1}`} aria-invalid={Boolean(regexWarning)} aria-describedby={describedBy} value={row.value} onChange={(event) => onChange(index, { ...row, value: event.target.value })} onBlur={onCommit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} placeholder={isVoiceRegex ? '^(reply|respond)\\s+(.+)$' : triggerLabels[field].placeholder} />
+          <input id={`${field}-value-${index}`} aria-label={`${singular} ${index + 1}`} aria-invalid={feedback?.kind === 'invalid' || undefined} aria-describedby={describedBy} value={row.value} onChange={(event) => onChange(index, { ...row, value: event.target.value })} onBlur={onCommit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} placeholder={isVoiceRegex ? '^(reply|respond)\\s+(.+)$' : triggerLabels[field].placeholder} />
         </div>
         {isVoice && !isVoiceRegex && <label className="phrase-placement"><span className="sr-only">{`Placement for voice phrase ${index + 1}`}</span><select aria-label={`Placement for voice phrase ${index + 1}`} value={row.placement ?? 'beginning'} onChange={(event) => onPlacementChange(index, event.target.value as VoicePhrasePlacement)}><option value="beginning">Beginning</option><option value="end">End</option></select></label>}
         <TriggerRowActions menuId={`${field}-row-${index}-actions`} itemLabel={`${singular} ${index + 1}`} excluded={row.excluded} onExceptionChange={isVoiceRegex ? undefined : (excluded) => onExceptionChange(index, excluded)} onRemove={() => removeAndRestoreFocus(index)} />
-        {regexWarning && <small id={warningId} className="regex-validation trigger-token-warning" role="status">{regexWarning}</small>}
+        {feedback && <small id={warningId} className={`${feedback.kind === 'invalid' ? 'regex-validation' : 'regex-note'} trigger-token-warning`} role="status">{feedback.message}</small>}
       </div>
     })}
     {isVoice ? <div className="trigger-add-actions"><button type="button" className="text-button add-trigger-button" onClick={() => onAdd('literal')}><PlusIcon aria-hidden="true" /> Add phrase</button><button type="button" className="text-button add-trigger-button" onClick={() => onAdd('regex')}><PlusIcon aria-hidden="true" /> Add regular expression</button></div> : <button type="button" className="text-button add-trigger-button" onClick={() => onAdd()}><PlusIcon aria-hidden="true" /> Add {addLabel}</button>}
@@ -3605,9 +3607,10 @@ interface TriggerEditorProps {
   resyncField: (path: string[]) => void
   open: boolean
   onToggle: (open: boolean) => void
+  checkRegex?: RegexCheck
 }
 
-function TriggerEditor({ action, selectedName, actionPath, drafts, valueFor, setDraftValue, commitField, revertField, retryField, resyncField, open, onToggle }: TriggerEditorProps) {
+function TriggerEditor({ action, selectedName, actionPath, drafts, valueFor, setDraftValue, commitField, revertField, retryField, resyncField, open, onToggle, checkRegex }: TriggerEditorProps) {
   const [pendingFields, setPendingFields] = useState<TriggerField[]>([])
   const [removingFields, setRemovingFields] = useState<TriggerField[]>([])
   const [rows, setRows] = useState<Record<TriggerField, TriggerToken[]>>(() => Object.fromEntries(triggerFields.map((field) => {
@@ -3734,7 +3737,7 @@ function TriggerEditor({ action, selectedName, actionPath, drafts, valueFor, set
               <div><strong id={`${field}-recovery-title`}>{triggerLabels[field].label} couldn’t be read</strong><span>This saved trigger cannot be shown as visual rows. Remove it and add the values again, or edit macrowhisper.json directly.</span></div>
               <div className="trigger-recovery-actions"><button type="button" className="quiet-button compact" disabled={removing} onClick={() => removeField(field)}>Remove trigger</button><a className="text-button condition-reference-link" href="https://github.com/ognistik/macrowhisper/blob/main/docs/triggers-and-conditions.md#triggers" target="_blank" rel="noreferrer">Trigger documentation <UpdateIcon aria-hidden="true" /></a></div>
             </div> : <>
-              <TriggerTokenRows field={field} rows={rows[field]} onChange={(index, next) => updateRows(field, rows[field].map((row, rowIndex) => rowIndex === index ? next : row))} onCommit={() => commitRows(field)} onPlacementChange={(index, placement) => updatePlacement(field, index, placement)} onExceptionChange={(index, excluded) => updateException(field, index, excluded)} onAdd={(kind = 'literal') => setRows((current) => ({ ...current, [field]: [...current[field], { value: '', excluded: false, ...(field === 'triggerVoice' && kind === 'regex' ? { kind: 'regex' as const } : field === 'triggerVoice' ? { placement: 'beginning' as const } : {}) }] }))} onRemove={(index) => removeRow(field, index)} />
+              <TriggerTokenRows field={field} rows={rows[field]} onChange={(index, next) => updateRows(field, rows[field].map((row, rowIndex) => rowIndex === index ? next : row))} onCommit={() => commitRows(field)} onPlacementChange={(index, placement) => updatePlacement(field, index, placement)} onExceptionChange={(index, excluded) => updateException(field, index, excluded)} onAdd={(kind = 'literal') => setRows((current) => ({ ...current, [field]: [...current[field], { value: '', excluded: false, ...(field === 'triggerVoice' && kind === 'regex' ? { kind: 'regex' as const } : field === 'triggerVoice' ? { placement: 'beginning' as const } : {}) }] }))} onRemove={(index) => removeRow(field, index)} checkRegex={checkRegex} />
             </>}
           </div>
           {!unreadable && <button type="button" className="remove-configured trigger-group-remove" aria-label={`Remove ${triggerLabels[field].label} trigger`} disabled={removing} onClick={() => removeField(field)}><Cross2Icon aria-hidden="true" /></button>}

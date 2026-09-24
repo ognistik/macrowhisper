@@ -56,9 +56,12 @@ syntax for these choices without showing marker characters in the normal
 interface. It does not offer phrase/regex conversion because conversion would
 change placement and matched-text removal semantics. Front-app and
 Superwhisper-mode rows continue to accept their
-documented direct regular expressions and show a lightweight inline syntax
-warning when the browser can identify an unmatched bracket or escape. When
-multiple trigger types are configured, Trigger logic offers **Any type can match
+documented direct regular expressions. In a connected editor, Macrowhisper
+checks regex syntax with the same Apple engine it uses when running actions;
+only a pattern that engine rejects is marked invalid. If the check is
+unavailable, the editor may show a neutral note that the browser could not
+verify a pattern. When multiple trigger types are configured, Trigger logic
+offers **Any type can match
 (default)** or **All types must match**; an omitted value uses the first behavior.
 The Add trigger and Trigger logic rows share a compact, vertically balanced
 footer rhythm; save and recovery feedback expands the logic control only while
@@ -385,6 +388,10 @@ ordered regex replacements. Replacement patterns and values accept multiple
 lines, stages can be reordered with compact symbolic controls, and capture
 groups may be reused or transformed with the syntax documented in
 [Placeholders and context](placeholders-and-context.md).
+The connected editor checks find patterns with Macrowhisper's Apple regex
+engine. A browser-only syntax check is never treated as proof that an Apple
+pattern is invalid; if the connected check is unavailable, an unverified
+pattern gets a neutral note instead of an error.
 The replacement helper edits semantic values rather than JSON serialization.
 An actual Return stays visible as a line break. Typing `\n` also means a line
 break, while `\\n` means the literal characters `\n`. The surrounding Custom

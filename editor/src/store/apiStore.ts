@@ -827,6 +827,33 @@ export class ApiStore implements EditorStore {
     return this.fetchSnapshot(true)
   }
 
+  /** Syntax-only check against the same regex engine used by action execution. */
+  async validateRegex(pattern: string): Promise<{ valid: boolean }> {
+    await this.start()
+    if (!this.sessionToken) throw new EditorStoreError('disconnected', 'The editor is not connected.')
+    let response: ResponseLike
+    try {
+      response = await this.fetchImpl(this.endpoint('/api/regex/validate'), {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${this.sessionToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ pattern }),
+        cache: 'no-store',
+      }) as ResponseLike
+    } catch {
+      throw new EditorStoreError('disconnected', 'Macrowhisper could not check this pattern.')
+    }
+    if (!response.ok) throw await this.responseError(response)
+    const body = await responseBody(response)
+    if (!isRecord(body) || typeof body.valid !== 'boolean') {
+      throw new EditorStoreError('persistence', 'The regex check returned an invalid response.')
+    }
+    return { valid: body.valid }
+  }
+
   private async initialize(): Promise<ConfigSnapshot> {
     if (this.bootstrapToken) {
       const token = this.bootstrapToken

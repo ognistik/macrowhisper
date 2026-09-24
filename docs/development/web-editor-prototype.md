@@ -49,6 +49,11 @@ working directory. `--editor url` (or `-eu`) prints the credential-bearing
 URL without opening a browser. The bootstrap fragment is exchanged once, removed from the
 address bar, and replaced by a bearer session held in that tab's
 `sessionStorage`; a new tab or a daemon restart needs a fresh link.
+The authenticated `POST /api/regex/validate` route compiles a supplied pattern
+with `NSRegularExpression` and returns only whether its syntax is valid. It does
+not run the pattern against configuration or captured context. The fixture
+preview has no daemon check and treats browser parse failures as unverified
+notes, not configuration errors.
 
 ## Run the interface locally
 

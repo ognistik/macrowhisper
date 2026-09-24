@@ -111,6 +111,24 @@ describe('ApiStore', () => {
     store.dispose()
   })
 
+  it('checks regex syntax through the authenticated daemon without placing patterns in URLs', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload()))
+      .mockResolvedValueOnce(jsonResponse({ valid: true }))
+      .mockResolvedValueOnce(jsonResponse({ valid: false, message: 'Regular expression syntax is invalid.' }))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
+    await store.start()
+
+    await expect(store.validateRegex('(?s)^(.*)$')).resolves.toEqual({ valid: true })
+    await expect(store.validateRegex('(')).resolves.toEqual({ valid: false })
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/regex/validate', expect.objectContaining({
+      method: 'POST',
+      headers: expect.objectContaining({ Authorization: 'Bearer stored-bearer', 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ pattern: '(?s)^(.*)$' }),
+    }))
+    store.dispose()
+  })
+
   it('lets the daemon validate a tab session whose original expiry passed during active use', async () => {
     window.sessionStorage.setItem(API_SESSION_STORAGE_KEY, JSON.stringify({
       sessionToken: 'still-active-bearer',

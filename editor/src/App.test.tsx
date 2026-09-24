@@ -2147,6 +2147,28 @@ describe('configuration editor interactions', () => {
     expect(payload.value).toContain(expression)
   })
 
+  it('uses the daemon regex result for replacement errors instead of JavaScript parsing', async () => {
+    const user = userEvent.setup()
+    const validateRegex = vi.fn(async (pattern: string) => ({ valid: pattern !== '(' }))
+    render(<App store={{ ...liveLikeStore(), validateRegex }} />)
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    await user.click(within(actionList).getByRole('option', { name: /quickReply/ }))
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Insert payload' }), { target: { value: '{{swResult||(?s)^(.*)$||$1}}' } })
+    await user.click(screen.getByRole('button', { name: /1 placeholder found/ }))
+    await user.click(within(screen.getByRole('listbox', { name: 'Placeholder occurrences' })).getByRole('option', { name: /Result/i }))
+    const findPattern = screen.getByRole('textbox', { name: 'Find pattern 1' })
+    await waitFor(() => expect(validateRegex).toHaveBeenCalledWith('(?s)^(.*)$'))
+    expect(findPattern).not.toHaveAttribute('aria-invalid')
+    expect(screen.queryByText(/could not be checked here/i)).not.toBeInTheDocument()
+
+    fireEvent.change(findPattern, { target: { value: '(' } })
+    await waitFor(() => expect(findPattern).toHaveAttribute('aria-invalid', 'true'))
+    expect(screen.getByText(/Macrowhisper cannot parse this pattern/i)).toHaveClass('regex-validation')
+  })
+
   it('serializes actual Returns in regex replacement helpers as Macrowhisper newline tokens', async () => {
     const user = userEvent.setup()
     renderWithStore()
@@ -2454,8 +2476,8 @@ describe('configuration editor interactions', () => {
     })
     const invalidRegex = await screen.findByRole('textbox', { name: 'voice regular expression 1' })
     await waitFor(() => expect(invalidRegex).toHaveValue('('))
-    expect(invalidRegex).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByText(/could not be checked in the browser/i)).toHaveAttribute('role', 'status')
+    expect(invalidRegex).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByText(/could not be checked here/i)).toHaveClass('regex-note')
     expect(screen.queryByText(/couldn’t be read/)).not.toBeInTheDocument()
 
     act(() => {
@@ -2492,8 +2514,8 @@ describe('configuration editor interactions', () => {
     })
     const invalidAppPattern = await screen.findByRole('textbox', { name: 'front app 2' })
     await waitFor(() => expect(invalidAppPattern).toHaveValue('['))
-    expect(invalidAppPattern).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getAllByText(/could not be checked in the browser/i).length).toBeGreaterThan(0)
+    expect(invalidAppPattern).not.toHaveAttribute('aria-invalid')
+    expect(screen.getAllByText(/could not be checked here/i).length).toBeGreaterThan(0)
 
     act(() => {
       store.simulateExternalChange({ path: ['inserts', 'quickReply', 'triggerVoice'], operation: 'set', value: '!cancel|!*stop' })
@@ -2509,6 +2531,29 @@ describe('configuration editor interactions', () => {
     expect(screen.queryByRole('textbox', { name: /raw/i })).not.toBeInTheDocument()
     expect(store.getSnapshot().inserts.quickReply.triggerVoice).toBe('==unclosed')
     expect(screen.getByRole('link', { name: /Trigger documentation/ })).toBeInTheDocument()
+  })
+
+  it('uses native syntax results for trigger regex fields', async () => {
+    const user = userEvent.setup()
+    const fixture = new FixtureStore('populated')
+    const validateRegex = vi.fn(async (pattern: string) => ({ valid: pattern !== '(' }))
+    render(<App store={{ ...liveLikeStore(fixture), validateRegex }} />)
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    await user.click(within(actionList).getByRole('option', { name: /quickReply/ }))
+
+    act(() => {
+      fixture.simulateExternalChange({ path: ['inserts', 'quickReply', 'triggerVoice'], operation: 'set', value: '==(?im)^reply$==' })
+    })
+    const pattern = await screen.findByRole('textbox', { name: 'voice regular expression 1' })
+    await waitFor(() => expect(validateRegex).toHaveBeenCalledWith('(?im)^reply$'))
+    expect(pattern).not.toHaveAttribute('aria-invalid')
+    expect(screen.queryByText(/could not be checked here/i)).not.toBeInTheDocument()
+
+    fireEvent.change(pattern, { target: { value: '(' } })
+    await waitFor(() => expect(pattern).toHaveAttribute('aria-invalid', 'true'))
+    expect(screen.getByText(/Macrowhisper cannot parse this pattern/i)).toHaveClass('regex-validation')
   })
 
   it('inserts a placeholder at the saved caret while keeping the payload toolbar composite', async () => {
