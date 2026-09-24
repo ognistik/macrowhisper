@@ -571,7 +571,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .stage-icon-action:disabled { opacity: .32; }
 .stage-icon-remove:not(:disabled):hover { color: var(--danger); }
 .replacement-stage-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
-.replacement-stage-fields textarea { min-height: 84px; resize: vertical; }
+.replacement-stage-fields textarea { min-height: 84px; resize: vertical; font-weight: 400; }
 .regex-validation { color: var(--danger) !important; }
 .regex-note { color: var(--text-muted) !important; }
 .raw-placeholder-inspector p { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
