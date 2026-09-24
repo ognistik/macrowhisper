@@ -3491,7 +3491,7 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
           </div> : <div className="payload-template-summary"><div><strong>{payloadMode === 'autoPaste' ? 'Auto-paste dictation' : 'Do nothing'}</strong><span>{payloadMode === 'autoPaste' ? 'Macrowhisper uses its built-in paste flow and adapts to whether a text field is focused.' : 'This Insert performs no payload operation. Its triggers and chain settings can still apply.'}</span></div></div>}
         </section>}
 
-        <div className="editor-section insert-disclosure-section settings-section"><Disclosure title={isUrl ? 'URL settings' : 'Action overrides'} subtitle={isUrl ? 'Choose an app for this URL or override shared action settings.' : 'Change inherited Defaults for this action.'} meta={actionSettingsDisclosureMeta} open={openDisclosure === 'insertion'} onToggle={(open) => setDisclosureOpen('insertion', open)} variant="defaults">
+        <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Action settings" subtitle="Adjust settings for this action." meta={actionSettingsDisclosureMeta} open={openDisclosure === 'insertion'} onToggle={(open) => setDisclosureOpen('insertion', open)} variant="defaults">
           {visibleOverrides.length === 0 && <div className="section-empty insertion-empty-state"><div className="insertion-empty-copy"><strong>{isUrl ? 'System default app · Foreground' : 'Using Defaults'}</strong></div>{addOverrideControl}</div>}
           <div className="configured-list override-configured-list">{visibleOverrides.map((field) => {
             const configured = configuredOverrides.includes(field)

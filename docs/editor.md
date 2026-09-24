@@ -16,7 +16,7 @@ The connected, writable slice covers Defaults, Inserts, and URLs:
 | --- | --- |
 | Defaults | Review shared behavior in concise section summaries, then open one area at a time to change paths, timing, clipboard, recording, and chain controls. Defaults starts fully collapsed whenever you enter it. |
 | Inserts | Create, duplicate, rename, edit, and delete Insert actions; add only the overrides, triggers, conditions, and links that differ from normal behavior. Conditions use plain-language inside/outside choices and can target Payload or an eligible setting that the action explicitly configures. |
-| URLs | Create, duplicate, rename, edit, and delete URL actions. Edit the URL template, URL opening choices, configured overrides, conditions, triggers, and chain links. A real line feed is allowed inside the replacement portion of a complete supported placeholder; line breaks elsewhere remain visible for repair and block saving rather than being silently removed. |
+| URLs | Create, duplicate, rename, edit, and delete URL actions. Edit the URL, opening choices, configured overrides, conditions, triggers, and chain links. A real line feed is allowed inside the replacement portion of a complete supported placeholder; line breaks elsewhere remain visible for repair and block saving rather than being silently removed. |
 | Shortcuts, Shell, AppleScript | Names and counts come from the authenticated live snapshot, but the type-specific panels remain read-only until their editor slices are implemented. In the standalone Vite preview, these values are fixtures. |
 
 Names from every action group can still appear in the Defaults, Insert, and URL
@@ -76,7 +76,7 @@ Short info notes below a group explain contextual consequences without adding
 another setting: regex matches stay in the dictation, while an exception-only
 group matches when none of its values match.
 
-### URL payloads and templates
+### URL payloads
 
 The URL action offers **Open a URL** and **Do nothing**. With **Open a URL**
 selected, enter the complete address to open. For a website, starting with
@@ -92,9 +92,10 @@ action's default URL encoding. The later URL opening path may parse or normalize
 the completed address.
 
 Long addresses wrap across visual lines in the URL field without adding line
-breaks to the template. Pressing Return inside the replacement portion of a
-complete, supported placeholder inserts a line break; the field displays
-it inline as `\n`. Return in static text or an unsupported placeholder position
+breaks to the URL. You can drag the field's lower corner to change its height.
+Pressing Return inside the replacement portion of a complete, supported
+placeholder inserts a line break; the field displays it inline as `\n`.
+Return in static text or an unsupported placeholder position
 is blocked, and pasted or loaded line breaks in those positions remain visible
 with an error. The editor saves a replacement line break using the v3 `\n`
 token, written as `\\n` in JSON.
@@ -316,8 +317,8 @@ generation, accepted version, and on-disk fingerprint. This prevents an older
 browser response from silently replacing a newer change.
 
 The editor distinguishes three related concepts in its labels: **Defaults** are
-the user's shared configuration, removing an entry under **Action overrides**
-resumes inheritance from those Defaults, and **Built-in** identifies the value
+the user's shared configuration. Removing an entry under **Action settings**
+resumes inheritance from those Defaults. **Built-in** identifies the value
 Macrowhisper ships with for the specific root setting being edited. Built-in
 action templates remain named action modes; they do not become the Built-in
 value of an unrelated setting.
@@ -379,7 +380,7 @@ The Insert overview presents the configured behavior in an **Effective
 behavior** summary with five labeled segments: **Triggers**, **Payload**,
 **Insertion settings**, **Conditions**, and **Chain**. When insertion settings
 are inherited from Defaults, the title's source pill reads **Insertion settings:
-Defaults**. Placeholder review, Action overrides, Conditions, Triggers, and
+Defaults**. Placeholder review, Action settings, Conditions, Triggers, and
 Chaining form one coordinated disclosure set: opening one closes the
 previously open section, and choosing another action resets the set. Opening a
 settings section shows configured entries first and offers an explicit Add
@@ -399,7 +400,7 @@ action that currently matches Defaults is marked **(current Default)** but
 remains explicit if Defaults changes. **Stop chain** stores an intentional
 empty value. Choices that would create a loop stay visible but unavailable.
 The Add override menu and established override rows use the same alphabetical
-label order. Newly added rows keep their insertion order while Action overrides
+label order. Newly added rows keep their insertion order while Action settings
 stays open, including when a later row receives its value before an earlier
 one. Closing the section, switching to another disclosure, or leaving the
 action discards untouched rows that still have no value and returns saved rows

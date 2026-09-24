@@ -862,8 +862,8 @@ describe('configuration editor interactions', () => {
     expect(within(actionList).queryByRole('button', { name: 'Duplicate' })).not.toBeInTheDocument()
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
 
-    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
-    const insertion = screen.getByText('Action overrides', { selector: 'strong' }).closest('details')
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }))
+    const insertion = screen.getByText('Action settings', { selector: 'strong' }).closest('details')
     expect(insertion).not.toBeNull()
     expect(screen.queryByText('Insertion behavior', { selector: 'strong' })).not.toBeInTheDocument()
     expect(within(insertion!).getByText('Using Defaults')).toBeInTheDocument()
@@ -904,7 +904,7 @@ describe('configuration editor interactions', () => {
     await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
-    const actionOverrides = screen.getByText('Action overrides', { selector: 'strong' })
+    const actionOverrides = screen.getByText('Action settings', { selector: 'strong' })
     await user.click(actionOverrides)
     const insertion = actionOverrides.closest('details')
     expect(insertion).not.toBeNull()
@@ -957,7 +957,7 @@ describe('configuration editor interactions', () => {
       await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
       const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
       await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
-      const actionOverrides = screen.getByText('Action overrides', { selector: 'strong' })
+      const actionOverrides = screen.getByText('Action settings', { selector: 'strong' })
       await user.click(actionOverrides)
       return actionOverrides.closest('details') as HTMLDetailsElement
     }
@@ -967,8 +967,8 @@ describe('configuration editor interactions', () => {
     expect(within(insertion).getByRole('combobox', { name: 'Clipboard attachments' })).toHaveValue('pending')
     expect(store.getSnapshot().inserts.dailyNotes.clipboardAttachments).toBeNull()
 
-    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
-    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }))
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }))
     expect(within(insertion).queryByRole('combobox', { name: 'Clipboard attachments' })).not.toBeInTheDocument()
     expect(mutate).not.toHaveBeenCalled()
 
@@ -976,15 +976,15 @@ describe('configuration editor interactions', () => {
     expect(within(insertion).getByRole('combobox', { name: 'Clipboard attachments' })).toHaveValue('pending')
 
     await user.click(screen.getByText('Conditions', { selector: 'strong' }))
-    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }))
     expect(within(insertion).queryByRole('combobox', { name: 'Clipboard attachments' })).not.toBeInTheDocument()
 
     await user.selectOptions(within(insertion).getByRole('combobox', { name: 'Add override' }), 'clipboardAttachments')
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /quickReply/ }))
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
-    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
-    insertion = screen.getByText('Action overrides', { selector: 'strong' }).closest('details') as HTMLDetailsElement
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }))
+    insertion = screen.getByText('Action settings', { selector: 'strong' }).closest('details') as HTMLDetailsElement
     expect(within(insertion).queryByRole('combobox', { name: 'Clipboard attachments' })).not.toBeInTheDocument()
 
     await user.selectOptions(within(insertion).getByRole('combobox', { name: 'Add override' }), 'clipboardAttachments')
@@ -1004,8 +1004,8 @@ describe('configuration editor interactions', () => {
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
 
-    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
-    const insertion = screen.getByText('Action overrides', { selector: 'strong' }).closest('details')
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }))
+    const insertion = screen.getByText('Action settings', { selector: 'strong' }).closest('details')
     expect(insertion).not.toBeNull()
     await user.selectOptions(within(insertion!).getByRole('combobox', { name: 'Add override' }), 'icon')
     const iconMode = within(insertion!).getByRole('combobox', { name: 'Icon mode' })
@@ -1032,8 +1032,8 @@ describe('configuration editor interactions', () => {
     await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
-    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
-    const insertion = screen.getByText('Action overrides', { selector: 'strong' }).closest('details')
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }))
+    const insertion = screen.getByText('Action settings', { selector: 'strong' }).closest('details')
     expect(insertion).not.toBeNull()
 
     await user.selectOptions(within(insertion!).getByRole('combobox', { name: 'Add override' }), 'icon')
@@ -1058,8 +1058,8 @@ describe('configuration editor interactions', () => {
     await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
-    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
-    const insertion = screen.getByText('Action overrides', { selector: 'strong' }).closest('details')
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }))
+    const insertion = screen.getByText('Action settings', { selector: 'strong' }).closest('details')
     expect(insertion).not.toBeNull()
 
     await user.selectOptions(within(insertion!).getByRole('combobox', { name: 'Add override' }), 'actionDelay')
@@ -1095,8 +1095,8 @@ describe('configuration editor interactions', () => {
     await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
-    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
-    const insertion = screen.getByText('Action overrides', { selector: 'strong' }).closest('details')
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }))
+    const insertion = screen.getByText('Action settings', { selector: 'strong' }).closest('details')
     expect(insertion).not.toBeNull()
 
     await user.selectOptions(within(insertion!).getByRole('combobox', { name: 'Add override' }), 'restoreClipboardDelay')
@@ -1230,7 +1230,7 @@ describe('configuration editor interactions', () => {
     expect(within(conditions).getByRole('combobox', { name: 'Condition for simReturn' })).toBeDisabled()
     await user.click(within(conditions).getByRole('button', { name: 'Add override' }))
 
-    const actionOverridesHeading = screen.getByText('Action overrides', { selector: 'strong' })
+    const actionOverridesHeading = screen.getByText('Action settings', { selector: 'strong' })
     const actionOverrides = actionOverridesHeading.closest('details') as HTMLDetailsElement
     expect(actionOverrides).toHaveAttribute('open')
     expect(within(actionOverrides).getByRole('combobox', { name: 'Press Return after insert' })).toHaveValue('pending')
@@ -1287,7 +1287,7 @@ describe('configuration editor interactions', () => {
     await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
     const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
     await user.click(within(actionList).getByRole('option', { name: /skipOutside/ }))
-    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }))
 
     expect(screen.getByRole('combobox', { name: 'Simulate Escape' })).toBeDisabled()
     expect(screen.getByRole('combobox', { name: 'Restore clipboard' })).toBeDisabled()
@@ -1296,7 +1296,7 @@ describe('configuration editor interactions', () => {
     expect(screen.getAllByText(/Do nothing has no payload for this setting to affect/)).toHaveLength(5)
 
     await user.click(within(actionList).getByRole('option', { name: /autoPaste/ }))
-    await user.click(screen.getByText('Action overrides', { selector: 'strong' }))
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }))
     const addOverride = screen.getByRole('combobox', { name: 'Add override' })
     expect(within(addOverride).queryByRole('option', { name: 'Simulate Escape' })).not.toBeInTheDocument()
     expect(within(addOverride).queryByRole('option', { name: 'Restore clipboard' })).not.toBeInTheDocument()
@@ -2016,11 +2016,11 @@ describe('configuration editor interactions', () => {
     await user.click(review)
     expect(review).toHaveAttribute('aria-expanded', 'true')
 
-    for (const label of ['Action overrides', 'Conditions', 'Triggers', 'Chaining']) {
+    for (const label of ['Action settings', 'Conditions', 'Triggers', 'Chaining']) {
       await user.click(screen.getByText(label, { selector: 'strong' }))
       expect(detailsFor(label)).toHaveAttribute('open')
       expect(review).toHaveAttribute('aria-expanded', 'false')
-      for (const other of ['Action overrides', 'Conditions', 'Triggers', 'Chaining'].filter((item) => item !== label)) {
+      for (const other of ['Action settings', 'Conditions', 'Triggers', 'Chaining'].filter((item) => item !== label)) {
         expect(detailsFor(other)).not.toHaveAttribute('open')
       }
     }
@@ -3056,7 +3056,7 @@ describe('configuration editor interactions', () => {
     const findPattern = screen.getByRole('textbox', { name: 'Find pattern 1' })
     fireEvent.change(findPattern, { target: { value: 'center' } })
     expect(payload).toHaveValue('https://example.test/search?q={{swResult||center||line one\\nline two}}')
-    await user.click(screen.getByText('URL settings', { selector: 'strong' }).closest('summary')!)
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }).closest('summary')!)
     await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||center||line one\\nline two}}'))
     expect(payload).toHaveValue('https://example.test/search?q={{swResult||center||line one\\nline two}}')
     expect(payload.value).not.toContain('\n')
@@ -3081,7 +3081,7 @@ describe('configuration editor interactions', () => {
     const replacement = screen.getByRole('textbox', { name: 'Replacement text 1' })
     expect(replacement).toHaveValue('literal\\\\n')
     fireEvent.change(screen.getByRole('textbox', { name: 'Find pattern 1' }), { target: { value: 'center' } })
-    await user.click(screen.getByText('URL settings', { selector: 'strong' }).closest('summary')!)
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }).closest('summary')!)
     await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||center||literal\\\\n}}'))
     expect(payload).toHaveValue('https://example.test/search?q={{swResult||center||literal\\\\n}}')
   })
@@ -3127,7 +3127,7 @@ describe('configuration editor interactions', () => {
     expect(payload).toHaveValue('https://example.test/search?q={{swResult||middle||before\\nafter}}')
     expect(payload.value).not.toContain('\n')
 
-    await user.click(screen.getByText('URL settings', { selector: 'strong' }).closest('summary')!)
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }).closest('summary')!)
     await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||middle||before\\nafter}}'))
   })
 
@@ -3158,7 +3158,7 @@ describe('configuration editor interactions', () => {
     expect(within(mode).getByRole('option', { name: 'Open a URL' })).toBeInTheDocument()
     expect(within(mode).getByRole('option', { name: 'Do nothing' })).toBeInTheDocument()
 
-    const settingsHeading = screen.getByText('URL settings', { selector: 'strong' })
+    const settingsHeading = screen.getByText('Action settings', { selector: 'strong' })
     await user.click(settingsHeading)
     const settings = settingsHeading.closest('details') as HTMLDetailsElement
     expect(within(settings).getByRole('textbox', { name: 'Open with' })).toHaveValue('Safari')
