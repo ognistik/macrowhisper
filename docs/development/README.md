@@ -46,8 +46,8 @@ with `swiftc` as listed below.
 ### Local configuration editor
 
 The editor has two deliberately separate modes. A browser opened by
-`macrowhisper --editor` or `--get-editor-url` connects to the daemon and writes the
-canonical JSON file through authenticated, revision-checked transactions. The
+`macrowhisper --editor` or by a URL printed with `--editor url` connects to the
+daemon and writes the canonical JSON file through authenticated, revision-checked transactions. The
 connected scope is Defaults and Inserts. URL, Shortcut, Shell, and AppleScript
 names come from the live snapshot, but their type-specific panels remain
 read-only; only the standalone Vite preview is fixture-backed. The [user editor guide](../editor.md)
@@ -55,14 +55,14 @@ covers the workflow and [prototype guide](web-editor-prototype.md) covers the
 synthetic preview.
 
 The preferred listener port is a user-defaults setting, not a configuration
-field. `--set-editor-port` and `--reset-editor-port` use same-user socket
+field. `--editor port <port>` and `--editor port reset` use same-user socket
 commands to rebind a running listener after accepted HTTP requests drain;
-`--get-editor-port` (`-ep`) reports both preference and actual address. Do not run
+`--editor port` (`-ep`) reports both preference and actual address. Do not run
 those commands against the user's active service during isolated verification.
 Editor availability is a separate user-defaults preference, enabled by default.
-`--disable-editor` drains accepted requests, closes only the editor listener,
-and invalidates editor credentials; `--enable-editor` reopens it using the saved
-port. `--get-editor-status` reports the preference and listener address. These
+`--editor disable` drains accepted requests, closes only the editor listener,
+and invalidates editor credentials; `--editor enable` reopens it using the saved
+port. `--editor status` reports the preference and listener address. These
 commands also save the next-start choice when no daemon is running. The
 `editor-access-cli`, `editor-port-cli`, `editor-server`, and `userdefaults-editor-pins`
 standalone runners below cover CLI routing and output with mocks, listener

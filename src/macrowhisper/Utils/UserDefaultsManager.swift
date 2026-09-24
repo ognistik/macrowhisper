@@ -8,17 +8,11 @@ enum EditorPortCLICommand: Equatable {
     case reset
 
     enum ParseError: LocalizedError {
-        case multipleCommands
-        case missingPort
         case unexpectedArguments
         case invalidPort
 
         var errorDescription: String? {
             switch self {
-            case .multipleCommands:
-                return "Use only one of --set-editor-port, --get-editor-port, -ep, or --reset-editor-port."
-            case .missingPort:
-                return "--set-editor-port requires a decimal port from 1024 through 65535."
             case .unexpectedArguments:
                 return "Editor port commands do not accept extra arguments."
             case .invalidPort:
@@ -31,26 +25,23 @@ enum EditorPortCLICommand: Equatable {
     /// The caller may pass --verbose, which is harmless for quick commands.
     static func parse(arguments: [String]) throws -> EditorPortCLICommand? {
         let filtered = arguments.filter { $0 != "--verbose" }
-        let commandFlags = ["--set-editor-port", "--get-editor-port", "-ep", "--reset-editor-port"]
-        let selected = filtered.enumerated().filter { commandFlags.contains($0.element) }
-        guard !selected.isEmpty else { return nil }
-        guard selected.count == 1 else { throw ParseError.multipleCommands }
-
-        let (index, flag) = selected[0]
-        switch flag {
-        case "--set-editor-port":
-            guard index + 1 < filtered.count else { throw ParseError.missingPort }
-            guard index + 2 == filtered.count else { throw ParseError.unexpectedArguments }
-            guard let port = parsePort(filtered[index + 1]) else { throw ParseError.invalidPort }
-            return .set(port)
-        case "--get-editor-port", "-ep":
+        if filtered.first == "-ep" {
             guard filtered.count == 1 else { throw ParseError.unexpectedArguments }
             return .get
-        case "--reset-editor-port":
-            guard filtered.count == 1 else { throw ParseError.unexpectedArguments }
-            return .reset
-        default:
+        }
+        guard filtered.count >= 2, filtered[0] == "--editor", filtered[1] == "port" else {
             return nil
+        }
+        switch filtered.count {
+        case 2:
+            return .get
+        case 3 where filtered[2] == "reset":
+            return .reset
+        case 3:
+            guard let port = parsePort(filtered[2]) else { throw ParseError.invalidPort }
+            return .set(port)
+        default:
+            throw ParseError.unexpectedArguments
         }
     }
 

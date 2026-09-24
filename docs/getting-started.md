@@ -198,7 +198,7 @@ macrowhisper --editor
 ```
 
 Use `macrowhisper -e` as the short alias, or
-`macrowhisper --get-editor-url` (`-eu`) to print the credential-bearing link
+`macrowhisper --editor url` (`-eu`) to print the credential-bearing link
 without opening a browser. These commands contact the existing daemon and do
 not start or install a second service. The editor is local-only and currently writes
 Defaults and Inserts; URL, Shortcut, Shell, and AppleScript names come from the

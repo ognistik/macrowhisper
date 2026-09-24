@@ -842,7 +842,7 @@ do {
 do {
     if let editorCommand = try EditorCommandCLI.parse(arguments: Array(args.dropFirst())) {
         guard UserDefaultsManager.shared.isEditorEnabled() else {
-            editorCommandFailure("The browser editor is disabled. Run --enable-editor to turn it on.")
+            editorCommandFailure("The browser editor is disabled. Run --editor enable to turn it on.")
         }
         let editorCommunication = SocketCommunication(socketPath: socketPath)
         guard let bootstrapResponse = editorCommunication.sendCommand(.editorBootstrap) else {
@@ -866,7 +866,7 @@ do {
         } else {
             guard let editorURL = URL(string: payload.bootstrapURL),
                   NSWorkspace.shared.open(editorURL) else {
-                editorCommandFailure("Could not open the editor URL. Copy the URL from --get-editor-url into a browser.")
+                editorCommandFailure("Could not open the editor URL. Copy a fresh URL from --editor url into a browser.")
             }
             print("Opened the Macrowhisper editor at \(payload.address)")
         }
@@ -1730,7 +1730,7 @@ if args.count > 1 {
         "--install-service", "--start-service", "--stop-service", "--restart-service", 
         "--uninstall-service", "--service-status", "--test-update-dialog", "--test-version", 
         "--test-description", "--version-state", "--version-clear", "--debug-ax-tree",
-    ] + EditorCommandCLI.recognizedFlags + EditorAccessCLICommand.recognizedFlags + ["--set-editor-port", "--get-editor-port", "-ep", "--reset-editor-port"]
+    ] + EditorCommandCLI.recognizedFlags + ["-ep"]
     let allValidCommands = validDaemonArgs + validQuickCommands + requireDaemonCommands
     
     // Check for unrecognized arguments (skip the program name at index 0)
@@ -1741,7 +1741,7 @@ if args.count > 1 {
         let arg = args[i]
         
         // Skip arguments that are values for flags (like paths after --config)
-        if i > 1 && (args[i-1] == "--config" || args[i-1] == "--set-config" || args[i-1] == "--set-editor-port" ||
+        if i > 1 && (args[i-1] == "--config" || args[i-1] == "--set-config" ||
                      args[i-1] == "--add-url" || args[i-1] == "--add-shortcut" ||
                      args[i-1] == "--add-shell" || args[i-1] == "--add-as" ||
                      args[i-1] == "--add-insert" || args[i-1] == "--remove-action" || 
@@ -1819,16 +1819,16 @@ func printHelp() {
       -h, --help                    Show this help message
       -v, --version                 Show version information
       --debug-ax-tree               Dump front app AX tree to logs for diagnostics
-      -e, --editor                  Open the authenticated local configuration editor
-      -eu, --get-editor-url         Print a fresh authenticated editor URL only
 
-    EDITOR LISTENER (work without running instance; apply immediately when it is running):
-      --disable-editor              Stop the browser listener and save the opt-out
-      --enable-editor               Start the browser listener and clear the opt-out
-      --get-editor-status           Show saved access setting and actual listener address
-      --set-editor-port <port>      Save and apply a preferred loopback port (1024–65535)
-      -ep, --get-editor-port        Show the preferred port and actual bound address
-      --reset-editor-port           Return to the built-in preferred port (49172)
+    EDITOR COMMANDS (links need a running daemon; settings also work without one):
+      -e, --editor                  Open the authenticated local configuration editor
+      --editor url, -eu             Print a fresh authenticated editor URL only
+      --editor status              Show saved access setting and actual listener address
+      --editor disable             Stop the browser listener and save the opt-out
+      --editor enable              Start the browser listener and clear the opt-out
+      --editor port, -ep           Show the preferred port and actual bound address
+      --editor port <port>         Save and apply a preferred loopback port (1024–65535)
+      --editor port reset          Return to the built-in preferred port (49172)
       
     CONFIG MANAGEMENT (work without running instance):
       --set-config <path>           Persist config path without starting daemon
@@ -2268,7 +2268,7 @@ let editorServer = EditorServer(
 )
 socketCommunication.setEditorBootstrapHandler { [weak editorServer] in
     guard editorPortPreferences.isEditorEnabled() else {
-        return "ERROR: The browser editor is disabled. Run --enable-editor to turn it on."
+        return "ERROR: The browser editor is disabled. Run --editor enable to turn it on."
     }
     return editorServer?.issueBootstrapPayloadJSON()
 }

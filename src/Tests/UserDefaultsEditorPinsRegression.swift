@@ -33,9 +33,13 @@ private func runUserDefaultsEditorPinsRegression() throws {
     let portManager = UserDefaultsManager(userDefaults: portDefaults)
     assertTrue(portManager.getEditorPort() == 49172, "editor port defaults to 49172")
     assertTrue(portManager.getSavedEditorPort() == nil, "default editor port is not stored as a user preference")
-    assertTrue(try EditorPortCLICommand.parse(arguments: ["--set-editor-port", "52001"]) == .set(52001), "editor port set command parses a decimal port")
-    assertTrue(try EditorPortCLICommand.parse(arguments: ["--verbose", "--get-editor-port"]) == .get, "editor port get command accepts verbose logging")
-    assertTrue(try EditorPortCLICommand.parse(arguments: ["--reset-editor-port"]) == .reset, "editor port reset command parses")
+    assertTrue(try EditorPortCLICommand.parse(arguments: ["--editor", "port", "52001"]) == .set(52001), "editor port set command parses a decimal port")
+    assertTrue(try EditorPortCLICommand.parse(arguments: ["--verbose", "-ep"]) == .get, "editor port get command accepts verbose logging")
+    assertTrue(try EditorPortCLICommand.parse(arguments: ["--editor", "port"]) == .get, "editor port subcommand defaults to get")
+    assertTrue(try EditorPortCLICommand.parse(arguments: ["--editor", "port", "reset"]) == .reset, "editor port reset command parses")
+    for oldFlag in ["--set-editor-port", "--get-editor-port", "--reset-editor-port"] {
+        assertTrue(try EditorPortCLICommand.parse(arguments: [oldFlag]) == nil, "removed port flag \(oldFlag) is not recognized")
+    }
     assertTrue(EditorPortCLICommand.parsePort("1024") == 1024, "lowest selectable editor port is accepted")
     assertTrue(EditorPortCLICommand.parsePort("65535") == 65535, "highest selectable editor port is accepted")
     assertTrue(EditorPortCLICommand.parsePort("1023") == nil, "privileged editor port is rejected")
@@ -43,22 +47,22 @@ private func runUserDefaultsEditorPinsRegression() throws {
     assertTrue(EditorPortCLICommand.parsePort("+49172") == nil, "editor port parser rejects non-decimal syntax")
     assertTrue(EditorPortCLICommand.parsePort("٤٩١٧٢") == nil, "editor port parser rejects non-ASCII digits")
     do {
-        _ = try EditorPortCLICommand.parse(arguments: ["--set-editor-port"])
-        fail("editor port set command requires a value")
-    } catch EditorPortCLICommand.ParseError.missingPort {
-        print("PASS: editor port set command reports a missing value")
+        _ = try EditorPortCLICommand.parse(arguments: ["--editor", "port", "not-a-port"])
+        fail("editor port set command rejects an invalid value")
+    } catch EditorPortCLICommand.ParseError.invalidPort {
+        print("PASS: editor port set command rejects an invalid value")
     }
     do {
-        _ = try EditorPortCLICommand.parse(arguments: ["--set-editor-port", "51000", "--get-editor-port"])
-        fail("editor port parser rejects multiple commands")
-    } catch EditorPortCLICommand.ParseError.multipleCommands {
-        print("PASS: editor port parser rejects multiple commands")
-    }
-    do {
-        _ = try EditorPortCLICommand.parse(arguments: ["--get-editor-port", "extra"])
-        fail("editor port get command rejects extra arguments")
+        _ = try EditorPortCLICommand.parse(arguments: ["--editor", "port", "reset", "extra"])
+        fail("editor port reset rejects extra arguments")
     } catch EditorPortCLICommand.ParseError.unexpectedArguments {
-        print("PASS: editor port get command rejects extra arguments")
+        print("PASS: editor port reset rejects extra arguments")
+    }
+    do {
+        _ = try EditorPortCLICommand.parse(arguments: ["--editor", "port", "52001", "--editor", "port"])
+        fail("editor port parser rejects an ambiguous extra command")
+    } catch EditorPortCLICommand.ParseError.unexpectedArguments {
+        print("PASS: editor port parser rejects an ambiguous extra command")
     }
     assertTrue(portManager.setEditorPort(52001), "valid editor port preference can be saved")
     assertTrue(!portManager.setEditorPort(0), "port zero cannot be saved as a preference")

@@ -12,7 +12,7 @@ For release-specific behavior, consult the documentation at that release's Git t
 
 1. [Getting started](getting-started.md): what Macrowhisper does, setup, and what happens after you dictate.
 2. [Configuration](configuration.md): the configuration structure, inheritance, special values, and every global default.
-3. [Local configuration editor](editor.md): enable or disable its listener, open the authenticated local browser editor, understand its connected Defaults/Insert scope, and recover from conflicts.
+3. [Local configuration editor](editor.md): use its CLI controls to check status, enable or disable its listener, set its port, open the authenticated local browser editor, understand its connected Defaults/Insert scope, and recover from conflicts.
 4. [Actions](actions.md) and [triggers and conditions](triggers-and-conditions.md): choose what runs and when it runs.
 5. [Examples](examples.md): complete configurations and workflows to adapt.
 
@@ -21,8 +21,8 @@ For release-specific behavior, consult the documentation at that release's Git t
 | Document | What you will find |
 | --- | --- |
 | [Getting started](getting-started.md) | Capabilities, installation, essential Superwhisper settings, first use, and the recording-to-action sequence. |
-| [Local configuration editor](editor.md) | Listener availability, authenticated loopback editor commands, connected Defaults and Inserts, save behavior, conflicts, invalid files, and resource layout. |
-| [CLI reference](cli-reference.md) | Commands for configuration, services, editor availability, and actions; runtime behavior matrix; `--meta`; updates; full uninstall. |
+| [Local configuration editor](editor.md) | Listener availability and port controls, authenticated loopback editor commands, connected Defaults and Inserts, save behavior, conflicts, invalid files, and resource layout. |
+| [CLI reference](cli-reference.md) | Commands for configuration, services, the editor subcommands, and actions; runtime behavior matrix; `--meta`; updates; full uninstall. |
 | [Configuration](configuration.md) | Top-level sections, defaults and action overrides, `null` and empty values, special action values, watch-folder recovery, and validation rules. |
 | [Actions](actions.md) | Insert, URL, Shortcut, shell, and AppleScript actions; shared and type-specific fields; `nextAction` chains; script output and wait behavior. |
 | [Triggers and conditions](triggers-and-conditions.md) | Voice, app, mode, and browser URL triggers; matching priority, exceptions, regex, `triggerLogic`, and `inputCondition`. |

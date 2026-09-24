@@ -6,35 +6,28 @@ enum EditorAccessCLICommand: Equatable {
     case status
 
     enum ParseError: LocalizedError {
-        case multipleCommands
         case unexpectedArguments
 
         var errorDescription: String? {
             switch self {
-            case .multipleCommands:
-                return "Use only one of --disable-editor, --enable-editor, or --get-editor-status."
             case .unexpectedArguments:
                 return "Editor access commands do not accept extra arguments."
             }
         }
     }
 
-    static let recognizedFlags = ["--disable-editor", "--enable-editor", "--get-editor-status"]
-
     static func parse(arguments: [String]) throws -> EditorAccessCLICommand? {
         let filtered = arguments.filter { $0 != "--verbose" }
-        let selected = filtered.compactMap { argument -> EditorAccessCLICommand? in
-            switch argument {
-            case "--disable-editor": return .disable
-            case "--enable-editor": return .enable
-            case "--get-editor-status": return .status
-            default: return nil
-            }
+        guard filtered.count >= 2, filtered[0] == "--editor" else { return nil }
+        let command: EditorAccessCLICommand
+        switch filtered[1] {
+        case "disable": command = .disable
+        case "enable": command = .enable
+        case "status": command = .status
+        default: return nil
         }
-        guard !selected.isEmpty else { return nil }
-        guard selected.count == 1 else { throw ParseError.multipleCommands }
-        guard filtered.count == 1 else { throw ParseError.unexpectedArguments }
-        return selected[0]
+        guard filtered.count == 2 else { throw ParseError.unexpectedArguments }
+        return command
     }
 }
 

@@ -45,7 +45,7 @@ The daemon serves only bundled static resources from the executable's resolved
 Homebrew-style share root (or the documented `.build/editor` development
 output). It binds `127.0.0.1`, uses port `49172` when available and otherwise an
 OS-selected loopback port, and never serves editor JavaScript from the current
-working directory. `--get-editor-url` (or `-eu`) prints the credential-bearing
+working directory. `--editor url` (or `-eu`) prints the credential-bearing
 URL without opening a browser. The bootstrap fragment is exchanged once, removed from the
 address bar, and replaced by a bearer session held in that tab's
 `sessionStorage`; a new tab or a daemon restart needs a fresh link.

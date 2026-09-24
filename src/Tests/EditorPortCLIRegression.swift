@@ -96,6 +96,23 @@ private func expectOutcome(
     assertEqual(actual, expected, label)
 }
 
+private func assertParseThrows(
+    _ arguments: [String],
+    _ label: String,
+    matches: (EditorPortCLICommand.ParseError) -> Bool
+) {
+    do {
+        _ = try EditorPortCLICommand.parse(arguments: arguments)
+        fputs("FAIL: \(label)\nExpected a parser error\n", stderr)
+        exit(1)
+    } catch let error as EditorPortCLICommand.ParseError where matches(error) {
+        print("PASS: \(label)")
+    } catch {
+        fputs("FAIL: \(label)\nUnexpected error: \(error)\n", stderr)
+        exit(1)
+    }
+}
+
 private func runEditorPortCLIRegression() throws {
     var providerCalls = 0
     let unusedHandler = EditorPortCLIHandler(
@@ -109,13 +126,71 @@ private func runEditorPortCLIRegression() throws {
         }
     )
     assertEqual(try unusedHandler.execute(arguments: ["--help"]), nil, "non-port commands are not handled")
+    for arguments in [
+        ["--editor"],
+        ["--editor", "url"],
+        ["--editor", "status"],
+        ["--editor", "disable"],
+        ["--editor", "enable"],
+        ["-e"],
+        ["-eu"]
+    ] {
+        assertEqual(
+            try unusedHandler.execute(arguments: arguments),
+            nil,
+            "port handler leaves \(arguments.joined(separator: " ")) to another command handler"
+        )
+    }
+    for oldFlag in ["--get-editor-port", "--set-editor-port", "--reset-editor-port"] {
+        assertEqual(
+            try EditorPortCLICommand.parse(arguments: [oldFlag]),
+            nil,
+            "removed port flag \(oldFlag) is not recognized"
+        )
+    }
+    assertEqual(
+        try EditorPortCLICommand.parse(arguments: ["--editor", "port"]),
+        .get,
+        "--editor port gets the preferred and bound port"
+    )
+    assertEqual(
+        try EditorPortCLICommand.parse(arguments: ["-ep"]),
+        .get,
+        "-ep is an alias for --editor port"
+    )
+    assertEqual(
+        try EditorPortCLICommand.parse(arguments: ["--editor", "port", "5200"]),
+        .set(5200),
+        "--editor port <number> sets the preferred port"
+    )
+    assertEqual(
+        try EditorPortCLICommand.parse(arguments: ["--editor", "port", "reset"]),
+        .reset,
+        "--editor port reset restores the built-in preference"
+    )
+    assertParseThrows(["--editor", "port", "nope"], "port parser rejects a nonnumeric value") {
+        if case .invalidPort = $0 { return true }
+        return false
+    }
+    assertParseThrows(["--editor", "port", "5200", "extra"], "port set rejects extra arguments") {
+        if case .unexpectedArguments = $0 { return true }
+        return false
+    }
+    assertParseThrows(["--editor", "port", "reset", "5200"], "port reset rejects an extra value") {
+        if case .unexpectedArguments = $0 { return true }
+        return false
+    }
+    assertParseThrows(["-ep", "5200"], "-ep does not accept a value") {
+        if case .unexpectedArguments = $0 { return true }
+        return false
+    }
     assertEqual(providerCalls, 0, "non-port commands do not access preferences or the daemon")
 
     let defaultPreferences = MockEditorPortPreferences()
     let stoppedDaemon = MockEditorPortDaemon(probeResult: .stopped)
     expectOutcome(
         try makeHandler(preferences: defaultPreferences, daemon: stoppedDaemon)
-            .execute(arguments: ["--get-editor-port"]),
+            .execute(arguments: ["--editor", "port"]),
         .success(
             "Preferred editor port: 49172 (default)\n" +
             "Actual bound port: unavailable (daemon is not running)\n" +
@@ -134,7 +209,7 @@ private func runEditorPortCLIRegression() throws {
             "Actual bound port: unavailable (daemon is not running)\n" +
             "Editor address: unavailable"
         ),
-        "-ep is an alias for --get-editor-port"
+        "-ep is an alias for --editor port"
     )
     assertEqual(shortGetDaemon.calls, ["probe"], "short get does not send a daemon command")
 
@@ -142,7 +217,7 @@ private func runEditorPortCLIRegression() throws {
     let savedGetDaemon = MockEditorPortDaemon(probeResult: .stopped)
     expectOutcome(
         try makeHandler(preferences: savedPreferences, daemon: savedGetDaemon)
-            .execute(arguments: ["--get-editor-port"]),
+            .execute(arguments: ["--editor", "port"]),
         .success(
             "Preferred editor port: 52010 (saved)\n" +
             "Actual bound port: unavailable (daemon is not running)\n" +
@@ -155,7 +230,7 @@ private func runEditorPortCLIRegression() throws {
     let stoppedSetDaemon = MockEditorPortDaemon(probeResult: .stopped)
     expectOutcome(
         try makeHandler(preferences: setPreferences, daemon: stoppedSetDaemon)
-            .execute(arguments: ["--set-editor-port", "52011"]),
+            .execute(arguments: ["--editor", "port", "52011"]),
         .success(
             "Preferred editor port saved as 52011 for the next daemon start.\n" +
             "Actual bound port: unavailable (daemon is not running)\n" +
@@ -170,7 +245,7 @@ private func runEditorPortCLIRegression() throws {
     let stoppedResetDaemon = MockEditorPortDaemon(probeResult: .stopped)
     expectOutcome(
         try makeHandler(preferences: resetPreferences, daemon: stoppedResetDaemon)
-            .execute(arguments: ["--reset-editor-port"]),
+            .execute(arguments: ["--editor", "port", "reset"]),
         .success(
             "Preferred editor port reset to the built-in default 49172 for the next daemon start.\n" +
             "Actual bound port: unavailable (daemon is not running)\n" +
@@ -188,7 +263,7 @@ private func runEditorPortCLIRegression() throws {
     )
     expectOutcome(
         try makeHandler(preferences: runningGetPreferences, daemon: runningGetDaemon)
-            .execute(arguments: ["--verbose", "--get-editor-port"]),
+            .execute(arguments: ["--verbose", "--editor", "port"]),
         .success(
             "Preferred editor port: 52020 (saved)\n" +
             "Actual bound port: 52020\n" +
@@ -212,7 +287,7 @@ private func runEditorPortCLIRegression() throws {
         "Open tabs at the previous address may disconnect if the bound port changed; leave them open until any drafts are recovered."
     expectOutcome(
         try makeHandler(preferences: runningSetPreferences, daemon: runningSetDaemon)
-            .execute(arguments: ["--set-editor-port", "52022"]),
+            .execute(arguments: ["--editor", "port", "52022"]),
         .success(fallbackSetOutput),
         "running set prints actual address and fallback guidance from the daemon"
     )
@@ -227,7 +302,7 @@ private func runEditorPortCLIRegression() throws {
     )
     expectOutcome(
         try makeHandler(preferences: runningResetPreferences, daemon: runningResetDaemon)
-            .execute(arguments: ["--reset-editor-port"]),
+            .execute(arguments: ["--editor", "port", "reset"]),
         .success("Preferred editor port reset to the built-in default 49172.\nActual bound port: 49172\nEditor address: http://127.0.0.1:49172"),
         "running reset prints the daemon's actual address"
     )
@@ -238,7 +313,7 @@ private func runEditorPortCLIRegression() throws {
     let failedSetDaemon = MockEditorPortDaemon(probeResult: .running, setResponse: "ERROR: listener could not rebind")
     expectOutcome(
         try makeHandler(preferences: failedSetPreferences, daemon: failedSetDaemon)
-            .execute(arguments: ["--set-editor-port", "52041"]),
+            .execute(arguments: ["--editor", "port", "52041"]),
         .failure("listener could not rebind"),
         "running set returns daemon errors"
     )
@@ -248,7 +323,7 @@ private func runEditorPortCLIRegression() throws {
     let missingSetResponse = MockEditorPortDaemon(probeResult: .running)
     expectOutcome(
         try makeHandler(preferences: MockEditorPortPreferences(savedPort: 52042), daemon: missingSetResponse)
-            .execute(arguments: ["--set-editor-port", "52043"]),
+            .execute(arguments: ["--editor", "port", "52043"]),
         .failure("Could not apply the editor port change to the running daemon."),
         "running set reports a missing daemon response"
     )
@@ -256,7 +331,7 @@ private func runEditorPortCLIRegression() throws {
     let unexpectedSetResponse = MockEditorPortDaemon(probeResult: .running, setResponse: "Port changed")
     expectOutcome(
         try makeHandler(preferences: MockEditorPortPreferences(savedPort: 52044), daemon: unexpectedSetResponse)
-            .execute(arguments: ["--set-editor-port", "52045"]),
+            .execute(arguments: ["--editor", "port", "52045"]),
         .failure("The daemon did not acknowledge the editor port change. It may need to be restarted."),
         "running set rejects an unexpected acknowledgment"
     )
@@ -264,7 +339,7 @@ private func runEditorPortCLIRegression() throws {
     let missingGetResponse = MockEditorPortDaemon(probeResult: .running)
     expectOutcome(
         try makeHandler(preferences: MockEditorPortPreferences(), daemon: missingGetResponse)
-            .execute(arguments: ["--get-editor-port"]),
+            .execute(arguments: ["--editor", "port"]),
         .failure("Could not read the editor port from the running daemon."),
         "running get reports a missing daemon response"
     )
@@ -272,7 +347,7 @@ private func runEditorPortCLIRegression() throws {
     let unexpectedGetResponse = MockEditorPortDaemon(probeResult: .running, statusResponse: "not a status")
     expectOutcome(
         try makeHandler(preferences: MockEditorPortPreferences(), daemon: unexpectedGetResponse)
-            .execute(arguments: ["--get-editor-port"]),
+            .execute(arguments: ["--editor", "port"]),
         .failure("The daemon did not return editor port status. It may need to be restarted."),
         "running get rejects an unexpected response"
     )
@@ -281,7 +356,7 @@ private func runEditorPortCLIRegression() throws {
     let failedResetDaemon = MockEditorPortDaemon(probeResult: .running, resetResponse: "ERROR: reset failed")
     expectOutcome(
         try makeHandler(preferences: failedResetPreferences, daemon: failedResetDaemon)
-            .execute(arguments: ["--reset-editor-port"]),
+            .execute(arguments: ["--editor", "port", "reset"]),
         .failure("reset failed"),
         "running reset returns daemon errors"
     )
@@ -291,7 +366,7 @@ private func runEditorPortCLIRegression() throws {
     let missingResetResponse = MockEditorPortDaemon(probeResult: .running)
     expectOutcome(
         try makeHandler(preferences: MockEditorPortPreferences(), daemon: missingResetResponse)
-            .execute(arguments: ["--reset-editor-port"]),
+            .execute(arguments: ["--editor", "port", "reset"]),
         .failure("Could not apply the editor port reset to the running daemon."),
         "running reset reports a missing daemon response"
     )
@@ -299,7 +374,7 @@ private func runEditorPortCLIRegression() throws {
     let unexpectedResetResponse = MockEditorPortDaemon(probeResult: .running, resetResponse: "Port reset")
     expectOutcome(
         try makeHandler(preferences: MockEditorPortPreferences(), daemon: unexpectedResetResponse)
-            .execute(arguments: ["--reset-editor-port"]),
+            .execute(arguments: ["--editor", "port", "reset"]),
         .failure("The daemon did not acknowledge the editor port reset. It may need to be restarted."),
         "running reset rejects an unexpected acknowledgment"
     )
@@ -308,7 +383,7 @@ private func runEditorPortCLIRegression() throws {
     let ambiguousDaemon = MockEditorPortDaemon(probeResult: .ambiguous("The owned daemon socket is unhealthy."))
     expectOutcome(
         try makeHandler(preferences: ambiguousPreferences, daemon: ambiguousDaemon)
-            .execute(arguments: ["--set-editor-port", "52061"]),
+            .execute(arguments: ["--editor", "port", "52061"]),
         .failure("The owned daemon socket is unhealthy. The editor port preference was not changed; try again when the daemon responds."),
         "ambiguous daemon probe refuses a local preference write"
     )

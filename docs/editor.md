@@ -81,17 +81,19 @@ preference is used at its next start.
 Check or change the preference with:
 
 ```bash
-macrowhisper --get-editor-status
-macrowhisper --disable-editor
-macrowhisper --enable-editor
+macrowhisper --editor status
+macrowhisper --editor disable
+macrowhisper --editor enable
 ```
 
-Disabling editor hosting lets accepted requests finish, then stops the HTTP
+`--editor status` reports whether hosting is enabled. `--editor disable` lets
+accepted requests finish, then stops the HTTP
 listener and invalidates outstanding bootstrap tokens and browser bearer
 sessions. If a request does not finish in time, the command reports failure and
 leaves hosting enabled so drafts remain recoverable. Review the editor's save
-state before disabling it. While disabled, `-e` and `-eu` report that editor
-hosting is disabled and do not provide a link.
+state before disabling it. `--editor enable` starts the listener using the
+saved preferred port. While disabled, `-e` and `-eu` report that editor hosting
+is disabled and do not provide a link.
 The editor files remain installed, but the daemon does not serve them while
 hosting is disabled.
 
@@ -110,10 +112,10 @@ that was opened, for example `http://127.0.0.1:49172/`. If the browser cannot
 be opened, copy a fresh link instead:
 
 ```bash
-macrowhisper --get-editor-url
+macrowhisper --editor url
 ```
 
-`--get-editor-url` (or its short alias `-eu`) prints only the credential-bearing
+`--editor url` (or its short alias `-eu`) prints only the credential-bearing
 URL to standard output; it does not open a browser. Errors go to standard error
 and return a nonzero status. A URL from either command is short-lived and
 single-use for the initial browser exchange, so do not paste it into tickets,
@@ -134,9 +136,9 @@ interfaces. The port preference is stored in macOS user defaults, outside
 `macrowhisper.json`:
 
 ```bash
-macrowhisper --set-editor-port 52000 # choose a port from 1024 through 65535
-macrowhisper --get-editor-port       # preference, actual bound port, address (-ep)
-macrowhisper --reset-editor-port     # return to built-in preference 49172
+macrowhisper --editor port           # preference and actual bound port (-ep)
+macrowhisper --editor port 5200      # choose a port from 1024 through 65535
+macrowhisper --editor port reset     # return to built-in preference 49172
 ```
 
 Set and reset move a running daemon's editor listener immediately without
@@ -145,11 +147,12 @@ stopped, the preference applies on its next start. Port preferences remain
 readable and settable while hosting is disabled; changing or resetting one in
 that state only updates the preference and never starts the listener. When
 enabled, the commands report the actual address separately from the preference;
-use `-e` or `--get-editor-url` to reach the actual fallback address if the
-preferred port is occupied. `-ep` is an alias for `--get-editor-port`. A failed
-rebind leaves the old listener and saved preference in place. An old tab may
-disconnect after a port change. Keep it open until you copy or reapply any
-unsaved drafts at the new address; closing it can discard tab-only drafts.
+use `-e` or `--editor url` to reach the actual fallback address if the
+preferred port is occupied. `-ep` is an alias for `--editor port` without a
+port argument. A failed rebind leaves the old listener and saved preference in
+place. An old tab may disconnect after a port change. Keep it open until you
+copy or reapply any unsaved drafts at the new address; closing it can discard
+tab-only drafts.
 
 The CLI obtains the bootstrap credential through Macrowhisper's same-user Unix
 socket. The socket is checked for ownership and type, and the daemon checks the
@@ -166,13 +169,14 @@ polls and extends that idle deadline. Sessions are invalidated when the editor
 is disabled, the listener changes port, or the daemon restarts. Reloading the
 clean URL in the same tab normally keeps the session while hosting remains
 enabled. A new tab or expired session needs a fresh `macrowhisper --editor` or
-`macrowhisper --get-editor-url` link.
+`macrowhisper --editor url` link.
 Browser tab restoration may restore the session, so browser restart is not a
 guaranteed sign-out. Changing ports changes the browser origin; a previous
 tab's session cannot authenticate at the new address.
 
-Use `-e` or `-eu` to open a new editor tab. The clean address printed by the
-commands is informational; visiting it directly does not authenticate you.
+Use `-e` to open a new editor tab, or use `-eu` to print a fresh link for a
+browser you open yourself. The clean address printed by `-e` is informational;
+visiting it directly does not authenticate you.
 If an unexpected page appeared at that address while Macrowhisper was stopped,
 copy any unsaved drafts, then clear that address's browser site data before
 opening the editor again. A different local process could have temporarily

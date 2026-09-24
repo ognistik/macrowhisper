@@ -111,7 +111,7 @@ Release and installation packaging move that same resource tree into
 - Parses CLI commands, starts the socket server, and owns watcher lifecycle
 - Applies sequential startup migration to older config versions when `defaults.autoUpdateConfig` is enabled; current versions are read-only at startup
 - Exposes config utilities like `--update-config`, `--validate-config`, `--set-config`, and `--reset-config`
-- Exposes `--editor` / `-e` and `--get-editor-url` / `-eu` to obtain a fresh authenticated editor link from the running daemon
+- Exposes `--editor` / `-e` and `--editor url` / `-eu` to obtain a fresh authenticated editor link from the running daemon, plus grouped status, enable/disable, and port controls
 - Exposes runtime/action commands like `--exec-action`, `--run-auto`, `--get-action`, `--copy-action`, `--folder-name`, `--folder-path`, and `--mute-triggers`
 - Reinitializes watchers live when config path or watch path changes
 

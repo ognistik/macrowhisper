@@ -80,37 +80,59 @@ private func makeHandler(
 
 private func runEditorAccessCLIRegression() throws {
     assertEqual(
-        try EditorAccessCLICommand.parse(arguments: ["--disable-editor"]),
+        try EditorAccessCLICommand.parse(arguments: ["--editor", "disable"]),
         .disable,
-        "disable flag parses"
+        "--editor disable parses"
     )
     assertEqual(
-        try EditorAccessCLICommand.parse(arguments: ["--verbose", "--enable-editor"]),
+        try EditorAccessCLICommand.parse(arguments: ["--verbose", "--editor", "enable"]),
         .enable,
-        "enable flag accepts verbose logging"
+        "--editor enable accepts verbose logging"
     )
     assertEqual(
-        try EditorAccessCLICommand.parse(arguments: ["--get-editor-status"]),
+        try EditorAccessCLICommand.parse(arguments: ["--editor", "status"]),
         .status,
-        "status flag parses"
+        "--editor status parses"
     )
     assertEqual(
         try EditorAccessCLICommand.parse(arguments: ["--help"]),
         nil,
         "unrelated commands are not handled"
     )
-
-    do {
-        _ = try EditorAccessCLICommand.parse(arguments: ["--disable-editor", "--enable-editor"])
-        fail("parser rejects multiple editor access commands")
-    } catch EditorAccessCLICommand.ParseError.multipleCommands {
-        print("PASS: parser rejects multiple editor access commands")
+    for arguments in [
+        ["--editor"],
+        ["--editor", "url"],
+        ["--editor", "port"],
+        ["--editor", "port", "5200"],
+        ["--editor", "port", "reset"],
+        ["-e"],
+        ["-eu"],
+        ["-ep"]
+    ] {
+        assertEqual(
+            try EditorAccessCLICommand.parse(arguments: arguments),
+            nil,
+            "access parser leaves \(arguments.joined(separator: " ")) to another command handler"
+        )
     }
     do {
-        _ = try EditorAccessCLICommand.parse(arguments: ["--get-editor-status", "extra"])
+        _ = try EditorAccessCLICommand.parse(arguments: ["--editor", "status", "extra"])
         fail("status rejects extra arguments")
     } catch EditorAccessCLICommand.ParseError.unexpectedArguments {
         print("PASS: status rejects extra arguments")
+    }
+    do {
+        _ = try EditorAccessCLICommand.parse(arguments: ["--editor", "status", "--editor", "disable"])
+        fail("conflicting access subcommands are rejected")
+    } catch EditorAccessCLICommand.ParseError.unexpectedArguments {
+        print("PASS: conflicting access subcommands are rejected")
+    }
+    for oldFlag in ["--disable-editor", "--enable-editor", "--get-editor-status"] {
+        assertEqual(
+            try EditorAccessCLICommand.parse(arguments: [oldFlag]),
+            nil,
+            "removed access flag \(oldFlag) is not recognized"
+        )
     }
 
     var providerCalls = 0
@@ -125,13 +147,29 @@ private func runEditorAccessCLIRegression() throws {
         }
     )
     assertEqual(try unusedHandler.execute(arguments: ["--help"]), nil, "non-editor commands are not routed")
+    for arguments in [
+        ["--editor"],
+        ["--editor", "url"],
+        ["--editor", "port"],
+        ["--editor", "port", "5200"],
+        ["--editor", "port", "reset"],
+        ["-e"],
+        ["-eu"],
+        ["-ep"]
+    ] {
+        assertEqual(
+            try unusedHandler.execute(arguments: arguments),
+            nil,
+            "access handler leaves \(arguments.joined(separator: " ")) to another command handler"
+        )
+    }
     assertEqual(providerCalls, 0, "unrelated commands do not access preferences or daemon")
 
     let stoppedPreferences = MockEditorAccessPreferences()
     let stoppedDaemon = MockEditorAccessDaemon(probeResult: .stopped)
     assertEqual(
         try makeHandler(preferences: stoppedPreferences, daemon: stoppedDaemon)
-            .execute(arguments: ["--disable-editor"]),
+            .execute(arguments: ["--editor", "disable"]),
         .success("Editor status: disabled (saved for next daemon start)\nEditor address: unavailable"),
         "stopped daemon saves disabled state"
     )
@@ -140,14 +178,14 @@ private func runEditorAccessCLIRegression() throws {
     assertEqual(stoppedDaemon.calls, ["probe"], "stopped disable does not send a socket command")
     assertEqual(
         try makeHandler(preferences: stoppedPreferences, daemon: stoppedDaemon)
-            .execute(arguments: ["--get-editor-status"]),
+            .execute(arguments: ["--editor", "status"]),
         .success("Editor status: disabled (saved; daemon is not running)\nEditor address: unavailable"),
         "stopped status reports saved disabled state"
     )
     assertEqual(stoppedDaemon.calls, ["probe", "probe"], "stopped status reads preferences locally")
     assertEqual(
         try makeHandler(preferences: stoppedPreferences, daemon: stoppedDaemon)
-            .execute(arguments: ["--enable-editor"]),
+            .execute(arguments: ["--editor", "enable"]),
         .success("Editor status: enabled (saved for next daemon start)\nEditor address: unavailable"),
         "stopped daemon saves enabled state"
     )
@@ -161,7 +199,7 @@ private func runEditorAccessCLIRegression() throws {
     )
     assertEqual(
         try makeHandler(preferences: runningPreferences, daemon: statusDaemon)
-            .execute(arguments: ["--get-editor-status"]),
+            .execute(arguments: ["--editor", "status"]),
         .success("Editor status: enabled\nEditor address: http://127.0.0.1:49172"),
         "running status uses the daemon's actual state"
     )
@@ -174,7 +212,7 @@ private func runEditorAccessCLIRegression() throws {
     )
     assertEqual(
         try makeHandler(preferences: runningDisablePreferences, daemon: runningDisableDaemon)
-            .execute(arguments: ["--disable-editor"]),
+            .execute(arguments: ["--editor", "disable"]),
         .success("Editor status: disabled\nEditor address: unavailable"),
         "running disable returns the daemon acknowledgment"
     )
@@ -189,7 +227,7 @@ private func runEditorAccessCLIRegression() throws {
     )
     assertEqual(
         try makeHandler(preferences: runningEnablePreferences, daemon: runningEnableDaemon)
-            .execute(arguments: ["--enable-editor"]),
+            .execute(arguments: ["--editor", "enable"]),
         .success("Editor status: enabled\nEditor address: http://127.0.0.1:49172"),
         "running enable returns the daemon acknowledgment"
     )
@@ -204,7 +242,7 @@ private func runEditorAccessCLIRegression() throws {
     )
     assertEqual(
         try makeHandler(preferences: failedEnablePreferences, daemon: failedEnableDaemon)
-            .execute(arguments: ["--enable-editor"]),
+            .execute(arguments: ["--editor", "enable"]),
         .failure("could not bind editor listener"),
         "failed running enable reports the bind error"
     )
@@ -218,7 +256,7 @@ private func runEditorAccessCLIRegression() throws {
     )
     assertEqual(
         try makeHandler(preferences: failedDisablePreferences, daemon: failedDisableDaemon)
-            .execute(arguments: ["--disable-editor"]),
+            .execute(arguments: ["--editor", "disable"]),
         .failure("accepted editor requests did not finish before the disable deadline"),
         "failed running disable reports the drain error"
     )
@@ -230,7 +268,7 @@ private func runEditorAccessCLIRegression() throws {
     guard case .failure(let ambiguousMessage)? = try makeHandler(
         preferences: ambiguousPreferences,
         daemon: ambiguousDaemon
-    ).execute(arguments: ["--disable-editor"]) else {
+    ).execute(arguments: ["--editor", "disable"]) else {
         fail("ambiguous daemon state must fail without changing the preference")
     }
     assertTrue(ambiguousMessage.contains("preference was not changed"), "ambiguous probe explains no preference change")

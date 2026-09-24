@@ -16,11 +16,11 @@ macrowhisper --validate-config
 macrowhisper --service-status
 macrowhisper --get-config
 macrowhisper --editor
-macrowhisper --get-editor-url
-macrowhisper --get-editor-status
-macrowhisper --disable-editor
-macrowhisper --enable-editor
-macrowhisper --get-editor-port
+macrowhisper --editor url
+macrowhisper --editor status
+macrowhisper --editor disable
+macrowhisper --editor enable
+macrowhisper --editor port
 ```
 
 Short aliases are available for the common commands: `-h` is `--help`, `-v` is
@@ -86,15 +86,15 @@ restarting recording automation. If the daemon is stopped, the saved preference
 is used on its next start.
 
 ```bash
-macrowhisper --get-editor-status
-macrowhisper --disable-editor
-macrowhisper --enable-editor
+macrowhisper --editor status
+macrowhisper --editor disable
+macrowhisper --editor enable
 ```
 
-`--disable-editor` lets accepted requests finish, then stops the HTTP listener
+`--editor disable` lets accepted requests finish, then stops the HTTP listener
 and invalidates outstanding bootstrap tokens and bearer sessions. If a request
 does not finish in time, the command fails and leaves the listener and saved
-preference unchanged. `--enable-editor` starts the listener using
+preference unchanged. `--editor enable` starts the listener using
 the saved preferred port, with an OS-selected loopback port if that port is
 occupied. If startup fails, hosting remains disabled and the command reports
 the error. While hosting is disabled, `-e` and `-eu` report the disabled state
@@ -112,18 +112,18 @@ macrowhisper --start-service
 macrowhisper --editor
 
 # Print only the fresh credential-bearing URL
-macrowhisper --get-editor-url
+macrowhisper --editor url
 ```
 
-`-e` is an alias for `--editor`, and `-eu` is an alias for
-`--get-editor-url`. `--editor` opens the URL with the default browser and
+`-e` is an alias for `--editor`, and `-eu` is an alias for `--editor url`.
+`--editor` opens the URL with the default browser and
 prints the clean loopback address that was opened. If opening the browser
-fails, use `--get-editor-url` and paste that fresh URL into a browser.
-`--get-editor-url` writes only the URL to standard output; failures go to
+fails, use `--editor url` and paste that fresh URL into a browser.
+`--editor url` writes only the URL to standard output; failures go to
 standard error and return a nonzero status. Both commands require a reachable
 daemon; they do not start one automatically.
 Use one editor opening command per invocation. `--editor` may be combined with
-`--verbose`; `--get-editor-url` rejects extra arguments to keep its output
+`--verbose`; `--editor url` rejects extra arguments to keep its output
 URL-only.
 
 When enabled, the daemon binds the editor to `127.0.0.1`. It tries port `49172`
@@ -143,12 +143,12 @@ An editor port preference lives in macOS user defaults, outside the JSON
 configuration:
 
 ```bash
-macrowhisper --set-editor-port 52000 # decimal port 1024...65535
-macrowhisper --get-editor-port       # saved/default preference and actual address (-ep)
-macrowhisper --reset-editor-port     # prefer built-in port 49172 again
+macrowhisper --editor port           # saved/default preference and actual address (-ep)
+macrowhisper --editor port 5200      # set preference; decimal port 1024...65535
+macrowhisper --editor port reset     # prefer built-in port 49172 again
 ```
 
-`-ep` is an alias for `--get-editor-port`.
+`-ep` is an alias for `--editor port` with no port argument.
 
 Set and reset apply immediately to a running editor listener when hosting is
 enabled, without restarting the daemon's recording automation. With no daemon,
@@ -159,7 +159,7 @@ commands report the preferred port and actual bound address separately; an
 occupied preferred port yields a usable fallback address. If a rebind fails,
 the old listener and preference remain. An old tab may disconnect, so keep it
 open until any unsaved drafts are copied or reapplied after opening the current
-address with `-e` or `--get-editor-url`.
+address with `-e` or `--editor url`.
 
 The connected editor currently writes Defaults and Inserts only. URL, Shortcut,
 Shell, and AppleScript names come from its live snapshot, but their
