@@ -1477,6 +1477,35 @@ describe('configuration editor interactions', () => {
     expect(screen.getByRole('button', { name: 'Revert' })).toBeInTheDocument()
   })
 
+  it('shows one actionable error for an expired editor opening link', async () => {
+    window.sessionStorage.clear()
+    window.history.replaceState(null, '', '/editor/#bootstrap=expired-link')
+    const fetchMock = vi.fn(async () => ({
+      ok: false,
+      status: 401,
+      statusText: 'Unauthorized',
+      json: async () => ({ error: { code: 'bootstrapExpired', message: 'The editor bootstrap token is invalid or expired' } }),
+    }) as Response)
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
+
+    try {
+      render(<App store={store} />)
+      const alert = await screen.findByRole('alert')
+      expect(within(alert).getByText('Editor not connected')).toBeInTheDocument()
+      expect(within(alert).getByText('This editor link has expired or was already used.')).toBeInTheDocument()
+      expect(within(alert).getByText('macrowhisper --editor')).toBeInTheDocument()
+      expect(within(alert).getByText('macrowhisper --editor url')).toBeInTheDocument()
+      expect(within(alert).getByText('-e')).toBeInTheDocument()
+      expect(within(alert).getByText('-eu')).toBeInTheDocument()
+      expect(screen.queryByText('Working offline')).not.toBeInTheDocument()
+      expect(screen.queryByText(/Unsaved changes are in this tab/)).not.toBeInTheDocument()
+      expect(document.querySelectorAll('.main-panel > .inline-banner')).toHaveLength(1)
+    } finally {
+      store.dispose()
+      window.history.replaceState(null, '', '/editor/')
+    }
+  })
+
   it('waits for a navigation-triggered rename draft save and preserves conflict recovery', async () => {
     const user = userEvent.setup()
     const store = renderWithStore('conflict')

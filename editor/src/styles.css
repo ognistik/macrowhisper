@@ -232,6 +232,7 @@ code, .input-with-unit, .advanced-copy code {
 .inline-banner strong { font-weight: 700; }
 .inline-banner span { color: var(--text-soft); }
 .inline-banner.error { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); background: var(--danger-soft); color: var(--danger); }
+.inline-banner.error code { overflow-wrap: anywhere; color: var(--text); }
 .inline-banner.warning { border-color: color-mix(in srgb, var(--warning) 35%, var(--border)); background: var(--warning-soft); color: var(--warning); }
 .legacy-migration-banner { align-items: flex-start; border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); background: var(--warning-soft); color: var(--warning); }
 .legacy-migration-banner > svg { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 2px; }

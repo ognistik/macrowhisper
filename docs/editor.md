@@ -170,6 +170,8 @@ is disabled, the listener changes port, or the daemon restarts. Reloading the
 clean URL in the same tab normally keeps the session while hosting remains
 enabled. A new tab or expired session needs a fresh `macrowhisper --editor` or
 `macrowhisper --editor url` link.
+If an opening link has expired or was already used, the editor shows one
+connection error with those commands; the old link cannot be reused.
 Browser tab restoration may restore the session, so browser restart is not a
 guaranteed sign-out. Changing ports changes the browser origin; a previous
 tab's session cannot authenticate at the new address.

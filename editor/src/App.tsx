@@ -2106,8 +2106,8 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         {fixtureStore && <div className="prototype-notice" role="note"><span className="status-dot status-preview" aria-hidden="true" /><div><strong>Preview mode</strong><span>Changes are temporary in this browser tab. They do not write macrowhisper.json, and reloading resets them.</span></div></div>}
 
         {updateRequired && <LegacyMigrationBanner snapshot={snapshot} status={migrationStatus} error={migrationError} canUpdate={Boolean(updateConfiguration)} onUpdate={() => void runConfigurationUpdate()} />}
-        {snapshot.disk.status !== 'valid' && <DiskBanner snapshot={snapshot} />}
-        {snapshot.runtime.status === 'disconnected' && <div className="inline-banner warning"><ExclamationTriangleIcon aria-hidden="true" /><div><strong>Working offline</strong><span>{fixtureStore ? 'Drafts stay in this tab until the fixture adapter reconnects. Retry after choosing a connected scenario.' : 'Use macrowhisper --editor to open the current editor address. Keep this tab open until you copy or reapply any unsaved drafts; closing it can discard them.'}</span></div></div>}
+        {snapshot.disk.status !== 'valid' && snapshot.runtime.status !== 'loading' && <DiskBanner snapshot={snapshot} hasDrafts={hasDrafts} />}
+        {snapshot.runtime.status === 'disconnected' && snapshot.disk.status !== 'unavailable' && <div className="inline-banner warning"><ExclamationTriangleIcon aria-hidden="true" /><div><strong>Working offline</strong><span>{fixtureStore ? 'Drafts stay in this tab until the fixture adapter reconnects. Retry after choosing a connected scenario.' : 'Use macrowhisper --editor to open the current editor address. Keep this tab open until you copy or reapply any unsaved drafts; closing it can discard them.'}</span></div></div>}
 
         <fieldset disabled={updateRequired} className="workspace-editing-disabled" aria-label={updateRequired ? 'Configuration editing disabled until migration' : undefined}>
           {screen === 'defaults' ? (
@@ -2195,7 +2195,15 @@ function LegacyMigrationBanner({ snapshot, status, error, canUpdate, onUpdate }:
   </section>
 }
 
-function DiskBanner({ snapshot }: { snapshot: ConfigSnapshot }) {
+function DiskBanner({ snapshot, hasDrafts }: { snapshot: ConfigSnapshot; hasDrafts: boolean }) {
+  if (snapshot.disk.status === 'unavailable' && snapshot.runtime.status === 'disconnected') {
+    return <div className="inline-banner error" role="alert"><ExclamationTriangleIcon aria-hidden="true" /><div>
+      <strong>Editor not connected</strong>
+      <span>{snapshot.runtime.message}</span>
+      <span>Run <code>macrowhisper --editor</code> (<code>-e</code>) to open a fresh session, or <code>macrowhisper --editor url</code> (<code>-eu</code>) to copy a link for another browser.</span>
+      {hasDrafts && <span>Unsaved changes are in this tab. Copy or reapply them before closing it.</span>}
+    </div></div>
+  }
   const title = snapshot.disk.status === 'invalid' ? 'Configuration needs attention' : snapshot.disk.status === 'empty' ? 'Configuration file is empty' : 'Configuration unavailable'
   return <div className="inline-banner error"><ExclamationTriangleIcon aria-hidden="true" /><div><strong>{title}</strong><span>{snapshot.disk.message}</span></div></div>
 }

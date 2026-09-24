@@ -404,8 +404,10 @@ function errorPath(value: unknown): string[] {
 }
 
 function errorMessage(details: ApiErrorPayload, response: ResponseLike): string {
+  if (details.code === 'bootstrapExpired') return 'This editor link has expired or was already used.'
+  if (details.code === 'unauthorized') return 'This tab’s editor session is no longer valid.'
   if (typeof details.message === 'string' && details.message.trim() !== '') return details.message
-  if (response.status === 401 || response.status === 403) return 'The editor session has expired. Open a fresh editor link to reconnect.'
+  if (response.status === 401 || response.status === 403) return 'This tab’s editor session is no longer valid.'
   if (response.status >= 500) return 'Macrowhisper could not persist this configuration.'
   if (response.status === 409) return 'This configuration changed elsewhere. Reload before applying the edit.'
   return response.statusText ? `The editor request failed (${response.statusText}).` : 'The editor request failed.'
@@ -468,7 +470,7 @@ export class ApiStore implements EditorStore {
       hasCredential ? 'loading' : 'disconnected',
       hasCredential
         ? 'Connecting to the local Macrowhisper editor…'
-        : 'No active Macrowhisper editor session. Open a fresh editor link to connect.',
+        : 'This tab has no active editor session.',
     )
 
     if (options.autoStart !== false) void this.start()
@@ -832,7 +834,7 @@ export class ApiStore implements EditorStore {
       await this.exchangeBootstrapToken(token)
     }
     if (!this.sessionToken) {
-      this.markDisconnected('No active Macrowhisper editor session. Open a fresh editor link to connect.')
+      this.markDisconnected('This tab has no active editor session.')
       return this.getSnapshot()
     }
     return this.fetchSnapshot(true)
