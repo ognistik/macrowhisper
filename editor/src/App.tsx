@@ -93,7 +93,7 @@ type SelectOption = ActionPickerOption
 
 const groups: GroupDefinition[] = [
   { id: 'inserts', label: 'Inserts', shortLabel: 'Insert', icon: <FileTextIcon />, description: 'Paste or type text into the focused app.' },
-  { id: 'urls', label: 'URLs', shortLabel: 'URL', icon: <GlobeIcon />, description: 'Open a web address or app.' },
+  { id: 'urls', label: 'URLs', shortLabel: 'URL', icon: <GlobeIcon />, description: 'Open a web address or app link.' },
   { id: 'shortcuts', label: 'Shortcuts', shortLabel: 'Shortcut', icon: <LightningBoltIcon />, description: 'Run a macOS Shortcut.' },
   { id: 'scriptsShell', label: 'Shell', shortLabel: 'Shell', icon: <CodeIcon />, description: 'Run a shell command.' },
   { id: 'scriptsAS', label: 'AppleScript', shortLabel: 'AppleScript', icon: <RocketIcon />, description: 'Run AppleScript source.' },
@@ -3426,7 +3426,7 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
         {isUrl ? <section className="editor-section payload-section insert-card">
           <div className="insert-card-heading"><div><h2>URL</h2><p>Write the address exactly as it should be opened, including any app link scheme.</p></div></div>
           <div className="payload-mode-row">
-            <div><label htmlFor="url-payload-mode">What should this URL action do?</label><p>Choose a URL to open or do nothing.</p></div>
+            <div><label htmlFor="url-payload-mode">What should this URL action do?</label><p>The mode controls whether Macrowhisper opens the URL below.</p></div>
             <select id="url-payload-mode" aria-label="URL payload mode" value={payloadMode} onChange={(event) => void setActionChoice(event.target.value as 'url' | 'none')}>
               <option value="url">Open a URL</option>
               <option value="none">Do nothing</option>

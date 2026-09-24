@@ -696,14 +696,14 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .condition-reference-link svg { width: 13px; height: 13px; }
 .trigger-configured-list { min-width: 0; }
 .trigger-configured-item .trigger-field { padding: 0; border: 0; }
-.trigger-field { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(420px, 560px) 32px; grid-template-areas: "copy control utility"; align-items: start; gap: 12px; min-width: 0; }
+.trigger-field { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(420px, 480px) 32px; grid-template-areas: "copy control utility"; align-items: start; gap: 12px; min-width: 0; }
 .trigger-copy { display: grid; grid-area: copy; gap: 3px; min-width: 0; }
 .trigger-copy strong { font-size: 13px; font-weight: 650; }
 .trigger-copy > span { color: var(--text-muted); font-size: 13px; line-height: 1.45; }
 .trigger-status { margin-top: 3px; }
 .trigger-status:empty { display: none; }
 .trigger-status .field-state-wrap { justify-content: flex-start; }
-.trigger-control { display: grid; grid-area: control; gap: 10px; min-width: 0; }
+.trigger-control { display: grid; grid-area: control; width: 100%; max-width: 480px; gap: 10px; min-width: 0; }
 .trigger-group-remove { grid-area: utility; }
 .trigger-token-list { display: grid; gap: 7px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .trigger-token-row { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: 7px; min-width: 0; }
@@ -736,7 +736,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .trigger-recovery strong { color: var(--danger); font-size: 13px; }
 .trigger-recovery span { color: var(--text-soft); font-size: 13px; line-height: 1.5; }
 .trigger-recovery-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
-.trigger-footer { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(420px, 560px) 32px; align-items: center; gap: 12px; padding: 6px 0 0; }
+.trigger-footer { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(420px, 480px) 32px; align-items: center; gap: 12px; padding: 6px 0 0; }
 .trigger-footer:has(+ .trigger-logic-row) { padding: 14px 0; }
 .trigger-add-control { width: min(100%, 320px); }
 .trigger-footer .trigger-add-control.is-compact { position: relative; grid-column: 2 / 4; justify-self: end; width: min(100%, 320px); margin: 0; }
@@ -804,7 +804,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
   .override-status { justify-content: flex-start; min-height: 20px; }
   .override-status .field-state-wrap { justify-content: flex-start; }
   .override-grid { grid-template-columns: 1fr; }
-  .trigger-field, .trigger-footer { grid-template-columns: minmax(170px, 1fr) minmax(360px, 520px) 32px; }
+  .trigger-field, .trigger-footer { grid-template-columns: minmax(170px, 1fr) minmax(360px, 480px) 32px; }
   .screen-intro { flex-wrap: wrap; gap: 20px; }
 }
 
@@ -890,6 +890,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
   .condition-footer:has(.condition-exhausted-state) .field-state-wrap { margin-right: 0; }
   .condition-exhausted-state { flex: 1; width: auto; justify-content: flex-end; text-align: right; }
   .trigger-field { grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: "copy utility" "control control"; gap: 10px; }
+  .trigger-control { max-width: none; }
   .trigger-token-row { grid-template-columns: minmax(0, 1fr) 44px; gap: 7px; }
   .voice-trigger-token-row { grid-template-columns: minmax(0, 1fr) 124px 44px; }
   .voice-trigger-token-row.is-regex { grid-template-columns: minmax(0, 1fr) 44px; }

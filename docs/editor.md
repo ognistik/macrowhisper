@@ -89,6 +89,8 @@ selected, enter the complete address to open. For a website, starting with
 warning while typing, or block an address based on its scheme. The field's
 neutral footer says **Enter the full URL; placeholder values are URL-encoded.**
 Other schemes such as `mailto:`, `tel:`, and app-specific links are accepted.
+The URLs sidebar describes these as web addresses or app links. The mode
+helper explains whether Macrowhisper opens the URL entered below.
 The URL action also has its own `openWith` and
 `openBackground` choices; Insert-only controls are not shown. These choices
 remain available when **Open a URL** is selected but the URL field is empty, so
