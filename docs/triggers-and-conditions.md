@@ -216,8 +216,9 @@ This is most useful when you want the same action to behave differently dependin
 The editor presents these as plain-language **Inside text fields** and **Outside
 text fields** choices. Its Add condition menu contains Payload plus eligible
 settings that the action explicitly configures; it does not expose the token
-syntax during normal editing. The syntax below remains available for manual
-JSON editing.
+syntax during normal editing. For both Insert and URL actions, the content
+target is labelled **Payload** in the editor; the stored token remains `action`.
+The syntax below remains available for manual JSON editing.
 
 Format rules:
 

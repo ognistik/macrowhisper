@@ -144,24 +144,31 @@ or expand placeholders against private runtime context.
 
 - Defaults is a single centered accordion capped at `940px`, with `12px` between flat, subtly bordered section surfaces. It starts fully collapsed whenever the user enters Defaults. Choosing another section closes the current one and opens the new section in the same interaction. Closed sections show only their title and effective-state summary, while the explanatory copy and fields appear after opening with a restrained `180ms` reveal and matching chevron rotation.
 - Open Defaults sections give controls a `280px` to `320px` column on desktop and stack labels above controls below `780px`. Insertion, Clipboard, and Scripts and triggers add lightweight internal groups without nested cards. Their root timing values remain visible because action-level overrides can enable the related behavior while inheriting that root value; Return delay also applies to one-shot CLI auto-return. Ordinary native choices keep their `Built-in value` group separate from explicit values. Cross-action references use a searchable keyboard-operable picker that ranks exact and prefix matches before substring matches, keeps built-in/inheritance/no-action choices explicit, and identifies each result's action type. When the built-in value is active, the closed control shows the plain value with an integrated `Built-in` source label; eligible text and numeric fields with an unambiguous shipped fallback expose `Use built-in` only until restoration succeeds.
-- Field save acknowledgement is intentionally brief: the live editor keeps `Saving…` while a write is pending and clears `Saved` after roughly two seconds; the fixture preview uses `Updating preview…` and `Updated in preview` instead. Errors persist until resolved. Descriptions use a protected reading measure so long copy wraps before entering the utility rail's visual territory. Status and `Use built-in` occupy a stable, right-aligned trailing rail beside the field label; it is optically aligned with the corresponding desktop control, moves to the lower input baseline when a custom two-control editor is open, and remains visually empty when idle so routine state changes do not resize the row. Revert suppresses the field's blur commit and restores the last accepted value without issuing a write. Save activity is not folded into a section's effective-behavior summary.
+- Field save acknowledgement is intentionally brief: the live editor keeps `Saving…` while a write is pending and clears `Saved` after roughly two seconds; the fixture preview uses `Updating preview…` and `Updated in preview` instead. Errors persist until resolved. Action creation has a separate `Creating…` state, leaves no persistent `Saved` header after success, and keeps failures in the creation form so the name can be corrected or retried. Descriptions use a protected reading measure so long copy wraps before entering the utility rail's visual territory. Status and `Use built-in` occupy a stable, right-aligned trailing rail beside the field label; it is optically aligned with the corresponding desktop control, moves to the lower input baseline when a custom two-control editor is open, and remains visually empty when idle so routine state changes do not resize the row. Revert suppresses the field's blur commit and restores the last accepted value without issuing a write. Save activity is not folded into a section's effective-behavior summary.
 - Clearing an ordinary numeric Default and leaving the field—or pressing Enter—saves `null` to use the shipped value. An explicit `0` remains distinct, History keeps its blank `Keep forever` meaning while displaying `days` beside numeric values, and nonempty invalid or negative values continue to surface validation errors.
 - The sidebar ends with one compact status control. Healthy state stays quiet; saving, failure, fallback, and disconnection remain explicit. Its popover shows the selected configuration filename, bounded Copy/Reveal actions, and Appearance. The full path stays available through the filename tooltip and Copy path. Failure, fallback, and disconnection add explanatory copy plus a Copy diagnostics action containing the path, schema, revision, generation, fingerprint, and disk state; raw technical metadata is absent from the healthy panel and primary page chrome.
 - Start with Defaults, then select an Insert and a URL action. Open Editor details to compare System, Light, and Dark.
 - Change a discrete choice and observe its pending acknowledgement. Type into
   a text control and leave it to commit; there is no global Save button.
-- Add and remove an action override, and compare an intentionally empty payload
-  with a built-in template. Removing an override must restore Use Defaults, and
+- Add and remove an action override, verify the Add menu and configured rows
+  follow alphabetical display-label order, and compare an intentionally empty
+  payload with a built-in template. Removing an override must restore Use Defaults, and
   stored sibling settings and conditions must survive payload-mode changes while
   the protected template behavior remains explicit.
 - Open Conditions on an empty and configured custom action. Verify its
-  plain-language rows, that Add condition offers only Payload and eligible
-  explicitly configured settings, and that an unmet setting uses Defaults while
+  plain-language rows, that Add condition offers Payload for Insert and URL
+  content plus eligible explicitly configured settings in display-label order,
+  and that an unmet setting uses Defaults while
   an unmet Payload rule skips the payload. Confirm inert saved rules remain
   visible with a route to configure their target, and unusual expressions keep
   their exact saved value until deliberate exceptional recovery.
-- Create and edit a URL action, including its name, URL template, `openWith`,
-  `openBackground`, triggers, eligible conditions, overrides, and chain. Confirm
+- Create an Insert and a URL from their sidebar controls, then confirm the
+  forms ask only for a name, the Insert starts with `{{swResult}}`, the URL
+  starts empty, and both are created only after submission. A failed creation
+  must keep its form error with the name draft, while a successful creation
+  must not leave a persistent `Saved` header. Create and edit a URL action,
+  including its name, URL template, `openWith`, `openBackground`, triggers,
+  eligible conditions, overrides, and chain. Confirm
   the payload choices read **Open a URL** and **Do nothing**, and the field
   accepts a complete address. A website can use `https://`; `://` is not
   required, and `mailto:`, `tel:`, or app-specific schemes are accepted. Confirm
@@ -185,7 +192,10 @@ or expand placeholders against private runtime context.
   textarea, and inspector form one editing boundary.
 - Exercise validation, conflict, empty-list, and disconnected fixtures. The
   empty-list fixture is a healthy configuration with no Inserts and presents a
-  creation prompt rather than a disk error. A rejected write must retain the
+  creation prompt rather than a disk error. An empty URL Action settings section
+  says **No settings added** while retaining Add setting. URL opening choices
+  remain available when **Open a URL** is selected but the address is empty,
+  but have no effect until a URL is configured. A rejected write must retain the
   draft and must not display a successful save.
 - Open Triggers on empty, configured, regular-expression, malformed-separator,
   unreadable-expression, and invalid-logic fixtures. Confirm that opening or

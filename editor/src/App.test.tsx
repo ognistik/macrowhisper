@@ -448,6 +448,23 @@ describe('configuration editor interactions', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('creates an Insert from its name and does not carry a success badge to another action', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    await user.click(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /^Inserts/ }))
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    await user.click(within(actionList).getByRole('button', { name: 'New Insert' }))
+    expect(within(actionList).queryByRole('textbox', { name: 'Payload' })).not.toBeInTheDocument()
+    await user.type(within(actionList).getByRole('textbox', { name: 'Name' }), 'newInsert')
+    await user.click(within(actionList).getByRole('button', { name: 'Create Insert' }))
+    await waitFor(() => expect(store.getSnapshot().inserts.newInsert?.action).toBe('{{swResult}}'))
+    expect(screen.getByRole('heading', { name: 'newInsert', level: 1 })).toBeInTheDocument()
+    expect(document.querySelector('.action-lifecycle-slot')).toBeEmptyDOMElement()
+
+    await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
+    expect(document.querySelector('.action-lifecycle-slot')).toBeEmptyDOMElement()
+  })
+
   it('keeps Defaults calm until a section is opened', async () => {
     const user = userEvent.setup()
     renderWithStore()
@@ -897,7 +914,7 @@ describe('configuration editor interactions', () => {
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.simEsc).toBe(true))
   })
 
-  it('keeps newly added overrides in place until the section closes, then restores alphabetical order', async () => {
+  it('keeps newly added and configured overrides alphabetized by visible label', async () => {
     const user = userEvent.setup()
     renderWithStore()
     const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
@@ -930,11 +947,11 @@ describe('configuration editor interactions', () => {
     const visibleLabels = () => Array.from(insertion!.querySelectorAll('.override-label label')).map((label) => label.textContent)
     await user.selectOptions(addOverride, 'simEsc')
     await user.selectOptions(within(insertion!).getByRole('combobox', { name: 'Add override' }), 'actionDelay')
-    expect(visibleLabels()).toEqual(['Simulate Escape', 'Action delay'])
+    expect(visibleLabels()).toEqual(['Action delay', 'Simulate Escape'])
     await user.selectOptions(within(insertion!).getByRole('combobox', { name: 'Action delay mode' }), 'custom')
-    await waitFor(() => expect(visibleLabels()).toEqual(['Simulate Escape', 'Action delay']))
+    await waitFor(() => expect(visibleLabels()).toEqual(['Action delay', 'Simulate Escape']))
     await user.selectOptions(within(insertion!).getByRole('combobox', { name: 'Simulate Escape' }), 'off')
-    await waitFor(() => expect(visibleLabels()).toEqual(['Simulate Escape', 'Action delay']))
+    await waitFor(() => expect(visibleLabels()).toEqual(['Action delay', 'Simulate Escape']))
 
     await user.click(actionOverrides)
     await user.click(actionOverrides)
@@ -1136,7 +1153,7 @@ describe('configuration editor interactions', () => {
     let addCondition = within(conditions).getByRole('combobox', { name: 'Add condition' })
     expect(within(addCondition).getAllByRole('option').map((option) => option.textContent)).toEqual(['Add condition…', 'Payload'])
     await user.selectOptions(addCondition, 'action')
-    const payloadCondition = within(conditions).getByRole('combobox', { name: 'Condition for action' })
+    const payloadCondition = within(conditions).getByRole('combobox', { name: 'Condition for Payload' })
     expect(payloadCondition).toHaveValue('')
     expect(within(conditions).getByText('Choose where this payload should run.')).toBeInTheDocument()
     expect(within(payloadCondition).getByRole('option', { name: 'Choose where…' })).toBeInTheDocument()
@@ -1144,22 +1161,22 @@ describe('configuration editor interactions', () => {
     expect(within(conditions).getByRole('button', { name: 'Cancel adding Payload condition' })).toBeInTheDocument()
 
     await user.click(within(conditions).getByRole('button', { name: 'Cancel adding Payload condition' }))
-    expect(within(conditions).queryByRole('combobox', { name: 'Condition for action' })).not.toBeInTheDocument()
+    expect(within(conditions).queryByRole('combobox', { name: 'Condition for Payload' })).not.toBeInTheDocument()
     addCondition = within(conditions).getByRole('combobox', { name: 'Add condition' })
     await user.selectOptions(addCondition, 'action')
-    await user.selectOptions(within(conditions).getByRole('combobox', { name: 'Condition for action' }), 'inside')
+    await user.selectOptions(within(conditions).getByRole('combobox', { name: 'Condition for Payload' }), 'inside')
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.inputCondition).toBe('action'))
     expect(within(conditions).getByText('Runs only in text fields; other settings still apply.')).toBeInTheDocument()
     expect(within(screen.getByRole('group', { name: 'Effective behavior' })).getByText('Payload only in text fields', { selector: 'dd' })).toBeInTheDocument()
 
-    await user.selectOptions(within(conditions).getByRole('combobox', { name: 'Condition for action' }), 'outside')
+    await user.selectOptions(within(conditions).getByRole('combobox', { name: 'Condition for Payload' }), 'outside')
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.inputCondition).toBe('!action'))
     expect(within(conditions).getByText('Runs only outside text fields; other settings still apply.')).toBeInTheDocument()
     expect(within(screen.getByRole('group', { name: 'Effective behavior' })).getByText('Payload only outside text fields', { selector: 'dd' })).toBeInTheDocument()
 
     await user.click(within(conditions).getByRole('button', { name: 'Remove Payload condition' }))
     await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.inputCondition).toBe(''))
-    expect(within(conditions).queryByRole('combobox', { name: 'Condition for action' })).not.toBeInTheDocument()
+    expect(within(conditions).queryByRole('combobox', { name: 'Condition for Payload' })).not.toBeInTheDocument()
     expect(within(screen.getByRole('group', { name: 'Effective behavior' })).getByText('none', { selector: 'dd' })).toBeInTheDocument()
   })
 
@@ -1210,7 +1227,7 @@ describe('configuration editor interactions', () => {
     expect(exhausted.tagName).toBe('SPAN')
     expect(within(conditions).queryByRole('button', { name: 'All available conditions added' })).not.toBeInTheDocument()
     expect(within(conditions).queryByRole('combobox', { name: 'Add condition' })).not.toBeInTheDocument()
-    expect(within(conditions).getByRole('combobox', { name: 'Condition for action' })).toHaveValue('inside')
+    expect(within(conditions).getByRole('combobox', { name: 'Condition for Payload' })).toHaveValue('inside')
   })
 
   it('preserves inert saved conditions and routes users to configure their target', async () => {
@@ -1227,7 +1244,7 @@ describe('configuration editor interactions', () => {
     const conditions = conditionsHeading.closest('details') as HTMLDetailsElement
 
     expect(within(conditions).getByText('No effect until Press Return after insert has an action override.')).toBeInTheDocument()
-    expect(within(conditions).getByRole('combobox', { name: 'Condition for simReturn' })).toBeDisabled()
+    expect(within(conditions).getByRole('combobox', { name: 'Condition for Press Return after insert' })).toBeDisabled()
     await user.click(within(conditions).getByRole('button', { name: 'Add override' }))
 
     const actionOverridesHeading = screen.getByText('Action settings', { selector: 'strong' })
@@ -1258,8 +1275,8 @@ describe('configuration editor interactions', () => {
 
     await user.click(within(conditions).getByRole('button', { name: 'Replace with visual conditions' }))
     await waitFor(() => expect(store.getSnapshot().inserts.quickReply.inputCondition).toBe('action|!simReturn'))
-    expect(within(conditions).getByRole('combobox', { name: 'Condition for action' })).toHaveValue('inside')
-    expect(within(conditions).getByRole('combobox', { name: 'Condition for simReturn' })).toHaveValue('outside')
+    expect(within(conditions).getByRole('combobox', { name: 'Condition for Payload' })).toHaveValue('inside')
+    expect(within(conditions).getByRole('combobox', { name: 'Condition for Press Return after insert' })).toHaveValue('outside')
   })
 
   it('retains Custom text conditions behind built-in payload behavior', async () => {
@@ -1276,7 +1293,7 @@ describe('configuration editor interactions', () => {
     expect(within(conditions).getByText('Managed by Do nothing')).toBeInTheDocument()
     expect(within(conditions).getByText('Your Custom text conditions are retained and return when you switch modes.')).toBeInTheDocument()
     expect(within(conditions).queryByRole('combobox', { name: 'Add condition' })).not.toBeInTheDocument()
-    expect(within(conditions).queryByRole('combobox', { name: 'Condition for simReturn' })).not.toBeInTheDocument()
+    expect(within(conditions).queryByRole('combobox', { name: 'Condition for Press Return after insert' })).not.toBeInTheDocument()
     expect(store.getSnapshot().inserts.skipOutside.inputCondition).toBe('simReturn')
   })
 
@@ -1657,24 +1674,24 @@ describe('configuration editor interactions', () => {
     expect(readFacts(summary)).toEqual([
       { label: 'Triggers', value: '2 voice phrases, 3 front apps and 1 browser URL (all types must match)' },
       { label: 'Payload', value: 'custom text' },
-      { label: 'Insertion settings', value: '13 overrides' },
+      { label: 'Action settings', value: '13 overrides' },
       { label: 'Conditions', value: '2 rules' },
       { label: 'Chain', value: 'stops after this action' },
     ])
 
     await user.click(within(actionList).getByRole('option', { name: /Do nothing/ }))
     const builtInSummary = readFacts(screen.getByRole('group', { name: 'Effective behavior' }))
-    expect(builtInSummary.map(({ label }) => label)).toEqual(['Triggers', 'Payload', 'Insertion settings', 'Conditions', 'Chain'])
+    expect(builtInSummary.map(({ label }) => label)).toEqual(['Triggers', 'Payload', 'Action settings', 'Conditions', 'Chain'])
     expect(builtInSummary).toContainEqual({ label: 'Triggers', value: '2 voice phrases' })
     expect(builtInSummary).toContainEqual({ label: 'Payload', value: 'none' })
-    expect(builtInSummary).toContainEqual({ label: 'Insertion settings', value: 'built-in behavior' })
+    expect(builtInSummary).toContainEqual({ label: 'Action settings', value: 'built-in behavior' })
     expect(builtInSummary).toContainEqual({ label: 'Conditions', value: 'built-in input behavior' })
     expect(screen.queryByRole('link', { name: 'Syntax guide' })).not.toBeInTheDocument()
 
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
     expect(screen.getByText('Insertion settings: Defaults', { selector: '.source-pill' })).toBeInTheDocument()
     const inheritedSummary = readFacts(screen.getByRole('group', { name: 'Effective behavior' }))
-    expect(inheritedSummary).toContainEqual({ label: 'Insertion settings', value: 'Defaults' })
+    expect(inheritedSummary).toContainEqual({ label: 'Action settings', value: 'Defaults' })
     expect(inheritedSummary).toContainEqual({ label: 'Conditions', value: 'none' })
     expect(inheritedSummary).toContainEqual({ label: 'Chain', value: 'stops (from Defaults)' })
     expect(screen.getByRole('link', { name: 'Syntax guide' })).toBeInTheDocument()
@@ -2937,14 +2954,19 @@ describe('configuration editor interactions', () => {
     const actionList = screen.getByRole('navigation', { name: 'URL actions' })
     await user.click(within(actionList).getByRole('button', { name: 'New URL' }))
 
-    const payloadValue = 'https://example.test/search?q=hello world+plus&prompt={{swResult}}'
     await user.type(within(actionList).getByRole('textbox', { name: 'Name' }), 'searchDocs')
-    fireEvent.change(within(actionList).getByRole('textbox', { name: /URL to open/ }), { target: { value: payloadValue } })
+    expect(within(actionList).queryByRole('textbox', { name: /URL to open/ })).not.toBeInTheDocument()
     await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
 
-    await waitFor(() => expect(store.getSnapshot().urls.searchDocs?.action).toBe(payloadValue))
+    await waitFor(() => expect(store.getSnapshot().urls.searchDocs?.action).toBe(''))
     expect(screen.getByRole('heading', { name: 'searchDocs', level: 1 })).toBeInTheDocument()
     const urlTemplate = screen.getByRole('textbox', { name: /URL to open/ })
+    expect(urlTemplate).toHaveValue('')
+    expect(screen.queryByText('Updated in preview', { selector: '.action-lifecycle-slot *' })).not.toBeInTheDocument()
+    const payloadValue = 'https://example.test/search?q=hello world+plus&prompt={{swResult}}'
+    fireEvent.change(urlTemplate, { target: { value: payloadValue } })
+    fireEvent.blur(urlTemplate)
+    await waitFor(() => expect(store.getSnapshot().urls.searchDocs?.action).toBe(payloadValue))
     expect(urlTemplate).toHaveValue(payloadValue)
     expect(urlTemplate).toHaveAttribute('rows', '8')
     expect(screen.getByText('Enter the full URL; placeholder values are URL-encoded.')).toBeInTheDocument()
@@ -2973,6 +2995,69 @@ describe('configuration editor interactions', () => {
     expect(screen.queryByRole('dialog', { name: /Delete/ })).not.toBeInTheDocument()
   })
 
+  it('offers alphabetized URL opening settings before an address is entered', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    await user.click(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /^URLs/ }))
+    const actionList = screen.getByRole('navigation', { name: 'URL actions' })
+    await user.click(within(actionList).getByRole('button', { name: 'New URL' }))
+    await user.type(within(actionList).getByRole('textbox', { name: 'Name' }), 'blankUrl')
+    await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
+    await waitFor(() => expect(store.getSnapshot().urls.blankUrl?.action).toBe(''))
+    expect(within(actionList).getAllByRole('option').map((option) => option.querySelector('strong')?.textContent)).toEqual(['blankUrl', 'search'])
+    expect(document.querySelector('.action-lifecycle-slot')).toBeEmptyDOMElement()
+    expect(screen.getByText('No settings added', { selector: '.source-pill' })).toBeInTheDocument()
+    expect(within(actionList).getByRole('option', { name: 'blankUrl No URL entered' })).toBeInTheDocument()
+
+    const settingsHeading = screen.getByText('Action settings', { selector: 'strong' })
+    await user.click(settingsHeading)
+    const settings = settingsHeading.closest('details') as HTMLDetailsElement
+    expect(within(settings).getByText('No settings added', { selector: '.insertion-empty-copy strong' })).toBeInTheDocument()
+    const addSetting = within(settings).getByRole('combobox', { name: 'Add URL setting' })
+    expect(within(addSetting).getAllByRole('option').slice(1).map((option) => option.textContent)).toEqual([
+      'Action delay',
+      'Clipboard attachments',
+      'Clipboard restore delay',
+      'Icon',
+      'Move recording',
+      'Open in background',
+      'Open with',
+      'Restore clipboard',
+      'Simulate Escape',
+      'Stack clipboard context',
+    ])
+    await user.selectOptions(addSetting, 'openBackground')
+    await user.selectOptions(within(settings).getByRole('combobox', { name: 'Open in background' }), 'on')
+    await waitFor(() => expect(store.getSnapshot().urls.blankUrl?.openBackground).toBe(true))
+    await user.selectOptions(within(settings).getByRole('combobox', { name: 'Add URL setting' }), 'openWith')
+    const openWith = within(settings).getByRole('textbox', { name: 'Open with' })
+    await user.type(openWith, 'Safari')
+    fireEvent.blur(openWith)
+    await waitFor(() => expect(store.getSnapshot().urls.blankUrl?.openWith).toBe('Safari'))
+    expect(store.getSnapshot().urls.blankUrl?.action).toBe('')
+    expect(Array.from(settings.querySelectorAll('.override-label label')).map((label) => label.textContent)).toEqual(['Open in background', 'Open with'])
+  })
+
+  it('keeps a failed URL creation in the name form and allows a retry', async () => {
+    const user = userEvent.setup()
+    const store = new FixtureStore('populated')
+    vi.spyOn(store, 'createUrl').mockRejectedValueOnce(new Error('Could not save this URL.'))
+    render(<App store={store} />)
+    await user.click(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /^URLs/ }))
+    const actionList = screen.getByRole('navigation', { name: 'URL actions' })
+    await user.click(within(actionList).getByRole('button', { name: 'New URL' }))
+    await user.type(within(actionList).getByRole('textbox', { name: 'Name' }), 'retryUrl')
+    await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
+    expect(await within(actionList).findByRole('alert')).toHaveTextContent('Could not save this URL.')
+    expect(within(actionList).getByRole('textbox', { name: 'Name' })).toHaveValue('retryUrl')
+    expect(screen.queryByRole('heading', { name: 'retryUrl', level: 1 })).not.toBeInTheDocument()
+    expect(store.getSnapshot().urls.retryUrl).toBeUndefined()
+
+    await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
+    await waitFor(() => expect(store.getSnapshot().urls.retryUrl?.action).toBe(''))
+    expect(screen.getByRole('heading', { name: 'retryUrl', level: 1 })).toBeInTheDocument()
+  })
+
   it('keeps multiline URL drafts intact and blocks saving them until they are repaired', async () => {
     const user = userEvent.setup()
     const store = renderWithStore()
@@ -2982,7 +3067,9 @@ describe('configuration editor interactions', () => {
     await user.click(within(actionList).getByRole('button', { name: 'New URL' }))
 
     await user.type(within(actionList).getByRole('textbox', { name: 'Name' }), 'lineBreakTest')
-    const payload = within(actionList).getByRole('textbox', { name: /URL to open/ }) as HTMLTextAreaElement
+    await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
+    await waitFor(() => expect(store.getSnapshot().urls.lineBreakTest?.action).toBe(''))
+    const payload = screen.getByRole('textbox', { name: /URL to open/ }) as HTMLTextAreaElement
     const multiline = 'https://example.test/search?q=first\r\nsecond'
     fireEvent.change(payload, { target: { value: multiline } })
     expect(payload.value.split(/\r\n|\r|\n/)).toEqual(['https://example.test/search?q=first', 'second'])
@@ -2992,13 +3079,13 @@ describe('configuration editor interactions', () => {
     expect(enter.defaultPrevented).toBe(true)
     expect(payload.value.split(/\r\n|\r|\n/)).toEqual(['https://example.test/search?q=first', 'second'])
 
-    await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
+    fireEvent.blur(payload)
     expect(screen.getAllByText(/URL templates must be one line/).length).toBeGreaterThan(0)
     expect(payload.value.split(/\r\n|\r|\n/)).toEqual(['https://example.test/search?q=first', 'second'])
-    expect(store.getSnapshot().urls.lineBreakTest).toBeUndefined()
+    expect(store.getSnapshot().urls.lineBreakTest?.action).toBe('')
 
     fireEvent.change(payload, { target: { value: 'https://example.test/search?q={{swResult}}' } })
-    await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
+    fireEvent.blur(payload)
     await waitFor(() => expect(store.getSnapshot().urls.lineBreakTest?.action).toBe('https://example.test/search?q={{swResult}}'))
   })
 
@@ -3054,6 +3141,7 @@ describe('configuration editor interactions', () => {
     expect(replacement).toHaveValue('line one\nline two')
 
     const findPattern = screen.getByRole('textbox', { name: 'Find pattern 1' })
+    findPattern.focus()
     fireEvent.change(findPattern, { target: { value: 'center' } })
     expect(payload).toHaveValue('https://example.test/search?q={{swResult||center||line one\\nline two}}')
     await user.click(screen.getByText('Action settings', { selector: 'strong' }).closest('summary')!)
@@ -3080,28 +3168,37 @@ describe('configuration editor interactions', () => {
     await user.click(within(screen.getByRole('listbox', { name: 'Placeholder occurrences' })).getByRole('option', { name: /Result/i }))
     const replacement = screen.getByRole('textbox', { name: 'Replacement text 1' })
     expect(replacement).toHaveValue('literal\\\\n')
-    fireEvent.change(screen.getByRole('textbox', { name: 'Find pattern 1' }), { target: { value: 'center' } })
+    const findPattern = screen.getByRole('textbox', { name: 'Find pattern 1' })
+    findPattern.focus()
+    fireEvent.change(findPattern, { target: { value: 'center' } })
     await user.click(screen.getByText('Action settings', { selector: 'strong' }).closest('summary')!)
     await waitFor(() => expect(store.getSnapshot().urls.search.action).toBe('https://example.test/search?q={{swResult||center||literal\\\\n}}'))
     expect(payload).toHaveValue('https://example.test/search?q={{swResult||center||literal\\\\n}}')
   })
 
-  it('shows a nonblocking scheme hint only for obvious static addresses without a scheme', async () => {
+  it('keeps URL typing in order with the caret after each character and saves without a scheme warning', async () => {
     const user = userEvent.setup()
     const store = new FixtureStore('populated')
-    store.externalChange({ path: ['urls', 'search', 'action'], operation: 'set', value: 'example.test/search' })
     render(<App store={store} />)
 
     const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
     await user.click(within(navigation).getByRole('button', { name: /^URLs/ }))
-    await user.click(within(screen.getByRole('navigation', { name: 'URL actions' })).getByRole('option', { name: /search/ }))
-    const payload = screen.getByRole('textbox', { name: 'URL to open' })
-    expect(screen.getByText(/Include a scheme such as https:/)).toBeInTheDocument()
-
-    fireEvent.change(payload, { target: { value: '{{swResult}}/search' } })
+    const actionList = screen.getByRole('navigation', { name: 'URL actions' })
+    await user.click(within(actionList).getByRole('button', { name: 'New URL' }))
+    await user.type(within(actionList).getByRole('textbox', { name: 'Name' }), 'typedUrl')
+    await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
+    await waitFor(() => expect(store.getSnapshot().urls.typedUrl?.action).toBe(''))
+    const payload = screen.getByRole('textbox', { name: 'URL to open' }) as HTMLTextAreaElement
+    payload.focus()
+    for (const [index, character] of Array.from('google.com').entries()) {
+      await user.type(payload, character)
+      expect(payload).toHaveValue(`google.com`.slice(0, index + 1))
+      expect(payload.selectionStart).toBe(index + 1)
+    }
     expect(screen.queryByText(/Include a scheme such as https:/)).not.toBeInTheDocument()
-    fireEvent.change(payload, { target: { value: 'mailto:hello@example.test' } })
-    expect(screen.queryByText(/Include a scheme such as https:/)).not.toBeInTheDocument()
+    expect(screen.getByText('Enter the full URL; placeholder values are URL-encoded.')).toBeInTheDocument()
+    fireEvent.blur(payload)
+    await waitFor(() => expect(store.getSnapshot().urls.typedUrl?.action).toBe('google.com'))
   })
 
   it('turns newly typed URL replacement slash-n into a Return and keeps the caret in place', async () => {
@@ -3222,15 +3319,15 @@ describe('configuration editor interactions', () => {
       'Clipboard restore delay',
       'Move recording',
       'Next action',
+      'Payload',
       'Restore clipboard',
       'Simulate Escape',
-      'URL',
     ])
     for (const excluded of ['Press Return after insert', 'Type instead of paste', 'Smart casing', 'Open with', 'Open in background']) {
       expect(within(addCondition).queryByRole('option', { name: excluded })).not.toBeInTheDocument()
     }
     await user.selectOptions(addCondition, 'actionDelay')
-    await user.selectOptions(within(conditions).getByRole('combobox', { name: 'Condition for actionDelay' }), 'inside')
+    await user.selectOptions(within(conditions).getByRole('combobox', { name: 'Condition for Action delay' }), 'inside')
     await waitFor(() => expect(store.getSnapshot().urls.search.inputCondition).toBe('actionDelay'))
 
     const triggersHeading = screen.getByText('Triggers', { selector: 'strong' })

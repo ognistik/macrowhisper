@@ -16,22 +16,27 @@ The connected, writable slice covers Defaults, Inserts, and URLs:
 | --- | --- |
 | Defaults | Review shared behavior in concise section summaries, then open one area at a time to change paths, timing, clipboard, recording, and chain controls. Defaults starts fully collapsed whenever you enter it. |
 | Inserts | Create, duplicate, rename, edit, and delete Insert actions; add only the overrides, triggers, conditions, and links that differ from normal behavior. Conditions use plain-language inside/outside choices and can target Payload or an eligible setting that the action explicitly configures. |
-| URLs | Create, duplicate, rename, edit, and delete URL actions. Edit the URL, opening choices, configured overrides, conditions, triggers, and chain links. A real line feed is allowed inside the replacement portion of a complete supported placeholder; line breaks elsewhere remain visible for repair and block saving rather than being silently removed. |
+| URLs | Create, duplicate, rename, edit, and delete URL actions. Edit the URL, opening choices, configured overrides, conditions, triggers, and chain links. Conditions label the URL-content target **Payload**, as they do for Inserts. A real line feed is allowed inside the replacement portion of a complete supported placeholder; line breaks elsewhere remain visible for repair and block saving rather than being silently removed. |
 | Shortcuts, Shell, AppleScript | Names and counts come from the authenticated live snapshot, but the type-specific panels remain read-only until their editor slices are implemented. In the standalone Vite preview, these values are fixtures. |
 
 Names from every action group can still appear in the Defaults, Insert, and URL
 pickers. In the sidebar root, action search finds names across all five groups.
+Within each group's unfiltered sidebar list, actions appear alphabetically by
+their stored names, including actions just created or renamed.
 Inside a group, search filters only that group's actions while keeping its
 heading and Back control visible. **New Insert** and **New URL** are available
 before searching in their respective groups; once a query is entered, a divider
-takes the creation control's place above the results. The query
+takes the creation control's place above the results. Choosing a creation
+control opens a name-only form: a new Insert starts with `{{swResult}}` as its
+payload, and a new URL starts with an empty URL payload. The action is created
+only after the name is submitted. The query
 and results remain visible after selecting an action. Selecting a pinned action
 or root search result keeps the root sidebar open; selecting a group result
 keeps that group list open. Leaving a group clears its search query. An
 unmatched Inserts or URLs search can offer **Create Insert “<query>”** or
 **Create URL “<query>”** when the name is unused across all groups; the creation
 form opens with the name prefilled, and the action is created only after the
-form is completed and submitted. The read-only action groups have no create
+name is submitted. The read-only action groups have no create
 control. Defaults and action pickers keep the
 no-action/inheritance choices explicit and support arrow-key selection. In
 action rows, the stored action name is always primary. An action's overflow
@@ -80,10 +85,15 @@ group matches when none of its values match.
 
 The URL action offers **Open a URL** and **Do nothing**. With **Open a URL**
 selected, enter the complete address to open. For a website, starting with
-`https://` is helpful guidance, but the editor does not require `://` or block
-an address based on its scheme. Other schemes such as `mailto:`, `tel:`, and
-app-specific links are accepted. The URL action also has its own `openWith` and
-`openBackground` choices; Insert-only controls are not shown.
+`https://` is helpful, but the editor does not require `://`, show a scheme
+warning while typing, or block an address based on its scheme. The field's
+neutral footer says **Enter the full URL; placeholder values are URL-encoded.**
+Other schemes such as `mailto:`, `tel:`, and app-specific links are accepted.
+The URL action also has its own `openWith` and
+`openBackground` choices; Insert-only controls are not shown. These choices
+remain available when **Open a URL** is selected but the URL field is empty, so
+they can be prepared in advance. They have no effect until the action has a
+URL payload.
 
 The URL field keeps the address as configuration text. During Macrowhisper
 placeholder expansion, static characters such as schemes, query separators,
@@ -128,7 +138,9 @@ Choosing `.none` disables the payload, `inputCondition`, `simEsc`, and
 and become available again if you restore a custom payload. The URL opening
 choices have no effect without a payload. Triggers, action delay, `nextAction`,
 and `moveTo` can still apply. An empty custom payload (`""`) remains distinct
-from `.none`.
+from `.none`. When a URL action has no configured overrides, its Action
+settings section says **No settings added** and keeps the Add setting control
+available.
 
 ## Open the editor
 
@@ -277,6 +289,11 @@ Textarea placeholder
 tools are part of the same editing boundary, so choosing a placeholder does not
 save halfway through an insertion.
 
+Creating an action has its own **Creating…** state and does not leave a
+persistent `Saved` header after success. A failed create stays in the creation
+form with its error shown there, so the name can be corrected or the request
+retried.
+
 The standalone Vite development preview uses deliberately different language:
 it shows **Preview mode**, **Updating preview…**, and **Updated in preview**.
 Its persistent notice and Editor details both explain that the sample values
@@ -386,7 +403,9 @@ previously open section, and choosing another action resets the set. Opening a
 settings section shows configured entries first and offers an explicit Add
 control for another exception. Conditions offer **Payload** plus eligible
 settings that this action explicitly configures; inherited-only settings do not
-appear in that menu. A newly added override or condition asks for an explicit
+appear in that menu. **Payload** is the content target for both Inserts and
+URLs; setting targets are ordered alphabetically by their displayed labels. A
+newly added override or condition asks for an explicit
 value before it changes the configuration. Its choices identify the value that
 currently comes from **Defaults**, but choosing that value still saves an
 explicit override. When an inherited icon or recording destination is custom,
@@ -399,13 +418,11 @@ Insert starts the chain; later steps do not inherit it. An explicitly selected
 action that currently matches Defaults is marked **(current Default)** but
 remains explicit if Defaults changes. **Stop chain** stores an intentional
 empty value. Choices that would create a loop stay visible but unavailable.
-The Add override menu and established override rows use the same alphabetical
-label order. Newly added rows keep their insertion order while Action settings
-stays open, including when a later row receives its value before an earlier
-one. Closing the section, switching to another disclosure, or leaving the
-action discards untouched rows that still have no value and returns saved rows
-to alphabetical order. These untouched rows are local editing state: they are
-not written to the configuration and also disappear after reload.
+The Add override menu and configured Action settings rows use the same
+alphabetical order by displayed label. This ordering is independent of the
+configuration's internal field names. Untouched rows that have no value remain
+local editing state and disappear when the section closes, the action changes,
+or the editor reloads.
 Removing an override resumes inheritance from **Defaults**; removing a condition
 removes that inside/outside rule. When a setting's condition does not match, the
 setting uses **Defaults**; when a Payload condition does not match, the payload
