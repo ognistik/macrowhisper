@@ -421,7 +421,6 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .action-item-copy { display: grid; min-width: 0; flex: 1; gap: 2px; }
 .action-item-copy strong { overflow: hidden; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .action-item-copy small { overflow: hidden; color: var(--text-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.action-item:hover .action-item-copy small, .action-item:focus-visible .action-item-copy small { overflow: visible; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
 .source-badge, .coming-badge { display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 19px; padding: 0 6px; border-radius: 4px; font-size: 13px; font-weight: 700; letter-spacing: .01em; }
 .source-custom { color: var(--text-soft); background: var(--surface-muted); }
 .source-inherited { color: var(--text-soft); background: var(--surface-muted); }

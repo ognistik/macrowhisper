@@ -36,9 +36,9 @@ trigger displays only an ellipsis and retains an accessible label. For Insert
 actions,
 **Auto-paste** or **Do nothing** appears as secondary template detail when the
 stored payload uses `.autoPaste` or `.none`; the detail never replaces the
-stored name. Long secondary descriptions expand when the row is hovered or
-reached by keyboard focus, and the full text is available as a tooltip. This
-lets an Insert link to an existing action without pretending
+stored name. Long secondary descriptions stay on one truncated line when the
+row is hovered or reached by keyboard focus; the full text is available as a
+tooltip. This lets an Insert link to an existing action without pretending
 that the type-specific editor is finished. The runtime action behavior itself
 is unchanged. Manual JSON editing and the existing CLI remain available for
 URL, Shortcut, Shell, and AppleScript actions.
