@@ -1306,7 +1306,6 @@ describe('configuration editor interactions', () => {
     for (const [number, label] of [['1', 'Inserts'], ['2', 'URLs'], ['3', 'Shortcuts'], ['4', 'Shell'], ['5', 'AppleScript']]) {
       expect(shortcutGuide).toMatch(new RegExp(`${number}\\s*${label}`, 'i'))
     }
-    expect(shortcutGuide).toMatch(/inactive while typing/i)
     expect(within(details).queryByText('Technical details')).not.toBeInTheDocument()
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog', { name: 'Editor details' })).not.toBeInTheDocument()

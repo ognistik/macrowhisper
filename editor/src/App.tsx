@@ -1321,7 +1321,7 @@ function EditorStatusControl({
             <ThemeControl theme={theme} onChange={onThemeChange} />
           </div>
 
-          <div className="editor-details-section editor-details-shortcuts">
+          <div className="editor-details-section">
             <span className="editor-details-label">Keyboard shortcuts</span>
             <dl className="editor-shortcut-list">
               <div><dt><kbd>⌘ K</kbd></dt><dd>Search</dd></div>
@@ -1333,7 +1333,6 @@ function EditorStatusControl({
               <div><dt><kbd>4</kbd></dt><dd>Shell</dd></div>
               <div><dt><kbd>5</kbd></dt><dd>AppleScript</dd></div>
             </dl>
-            <span className="editor-details-feedback">Number shortcuts are inactive while typing.</span>
           </div>
         </div>
       )}
