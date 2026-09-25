@@ -43,7 +43,13 @@ One icon-only sidebar toggle appears before the breadcrumbs at every width. It
 has no persistent square border and shows an indication on hover or keyboard
 focus. Its accessible name is **Hide sidebar** or **Show sidebar**, according
 to its state. On desktop, it collapses or reveals the navigation rail; at
-narrow widths, it opens or closes the navigation drawer. Press **⌘K** to reveal
+narrow widths, it opens or closes the navigation drawer. Press **⌘⇧S** to toggle
+it at either width. At narrow widths, the shortcut leaves editor focus where
+it was, rather than selecting the drawer's close button or the header toggle. If focus moves
+into the drawer while it is open, the shortcut restores the prior editor focus
+when closing it. Resizing into the narrow layout hides the sidebar without
+moving keyboard focus to the toggle; if focus was inside the sidebar, it moves
+to the editor heading. Press **⌘K** to reveal
 the sidebar if needed and focus its search without changing scope: at the root
 it searches across all five action groups, and inside a group it searches that
 group's actions. Focusing an empty search leaves the current sidebar contents

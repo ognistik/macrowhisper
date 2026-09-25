@@ -344,6 +344,56 @@ describe('configuration editor interactions', () => {
     expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
   })
 
+  it('toggles the desktop sidebar with Cmd+Shift+S and moves focus out of a hidden rail', async () => {
+    renderWithStore()
+    await act(async () => {})
+    const search = screen.getByRole('combobox', { name: 'Search all actions' })
+    act(() => search.focus())
+
+    fireEvent.keyDown(document, { key: 'S', metaKey: true, shiftKey: true })
+    const toggle = screen.getByRole('button', { name: 'Show sidebar' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveFocus()
+
+    fireEvent.keyDown(document, { key: 'S', metaKey: true, shiftKey: true })
+    expect(screen.getByRole('button', { name: 'Hide sidebar' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
+  })
+
+  it('hides the sidebar on a narrow resize without focusing its toggle', async () => {
+    const media = installMediaQuery(false)
+    renderWithStore()
+    await act(async () => {})
+    const fallback = screen.getByRole('combobox', { name: 'Current fallback action' })
+    act(() => fallback.focus())
+
+    const onChange = media.addEventListener.mock.calls.find(([type]) => type === 'change')?.[1] as (() => void) | undefined
+    act(() => {
+      media.matches = true
+      onChange?.()
+    })
+
+    expect(screen.getByRole('button', { name: 'Show sidebar' })).toHaveAttribute('aria-expanded', 'false')
+    expect(fallback).toHaveFocus()
+  })
+
+  it('moves focus into the editor when a narrow resize hides the focused sidebar', async () => {
+    const media = installMediaQuery(false)
+    renderWithStore()
+    await act(async () => {})
+    const search = screen.getByRole('combobox', { name: 'Search all actions' })
+    act(() => search.focus())
+
+    const onChange = media.addEventListener.mock.calls.find(([type]) => type === 'change')?.[1] as (() => void) | undefined
+    act(() => {
+      media.matches = true
+      onChange?.()
+    })
+
+    expect(screen.getByRole('heading', { name: 'Defaults', level: 1 })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Show sidebar' })).not.toHaveFocus()
+  })
+
   it('searches typed global destinations for actions and creation entries', async () => {
     const user = userEvent.setup()
     renderWithStore()
@@ -406,6 +456,89 @@ describe('configuration editor interactions', () => {
     const heading = await screen.findByRole('heading', { name: 'dailyNotes', level: 1 })
     await waitFor(() => expect(heading).toHaveFocus())
     expect(screen.queryByRole('dialog', { name: 'Configuration navigation' })).not.toBeInTheDocument()
+  })
+
+  it('toggles the narrow navigation drawer with Cmd+Shift+S without moving editor focus', async () => {
+    installMediaQuery(true)
+    renderWithStore()
+    await act(async () => {})
+    const fallback = screen.getByRole('combobox', { name: 'Current fallback action' })
+    act(() => fallback.focus())
+
+    fireEvent.keyDown(document, { key: 'S', metaKey: true, shiftKey: true })
+    const drawer = screen.getByRole('dialog', { name: 'Configuration navigation' })
+    const closeNavigation = within(drawer).getByRole('button', { name: 'Close navigation' })
+    const focusAfterOpen = {
+      closeNavigation: document.activeElement === closeNavigation,
+      editor: document.activeElement === fallback,
+    }
+    expect(drawer).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Hide sidebar' })).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.keyDown(document, { key: 'S', metaKey: true, shiftKey: true })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Configuration navigation' })).not.toBeInTheDocument())
+    const focusAfterClose = {
+      showSidebar: document.activeElement === screen.getByRole('button', { name: 'Show sidebar' }),
+      editor: document.activeElement === fallback,
+    }
+    expect({ open: focusAfterOpen, close: focusAfterClose }).toEqual({
+      open: { closeNavigation: false, editor: true },
+      close: { showSidebar: false, editor: true },
+    })
+  })
+
+  it('preserves editor focus when Cmd+Shift+S opens the drawer after a wide-to-narrow resize', async () => {
+    const media = installMediaQuery(false)
+    renderWithStore()
+    await act(async () => {})
+    const fallback = screen.getByRole('combobox', { name: 'Current fallback action' })
+    act(() => fallback.focus())
+
+    const onChange = media.addEventListener.mock.calls.find(([type]) => type === 'change')?.[1] as (() => void) | undefined
+    act(() => {
+      media.matches = true
+      onChange?.()
+    })
+    expect(screen.getByRole('button', { name: 'Show sidebar' })).toHaveAttribute('aria-expanded', 'false')
+    expect(fallback).toHaveFocus()
+
+    fireEvent.keyDown(document, { key: 'S', metaKey: true, shiftKey: true })
+    const drawer = screen.getByRole('dialog', { name: 'Configuration navigation' })
+    const closeNavigation = within(drawer).getByRole('button', { name: 'Close navigation' })
+    const focusAfterOpen = {
+      closeNavigation: document.activeElement === closeNavigation,
+      editor: document.activeElement === fallback,
+    }
+
+    fireEvent.keyDown(document, { key: 'S', metaKey: true, shiftKey: true })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Configuration navigation' })).not.toBeInTheDocument())
+    const focusAfterClose = {
+      showSidebar: document.activeElement === screen.getByRole('button', { name: 'Show sidebar' }),
+      editor: document.activeElement === fallback,
+    }
+    expect({ open: focusAfterOpen, close: focusAfterClose }).toEqual({
+      open: { closeNavigation: false, editor: true },
+      close: { showSidebar: false, editor: true },
+    })
+  })
+
+  it('restores the editor control when shortcut closing a drawer that received focus', async () => {
+    installMediaQuery(true)
+    renderWithStore()
+    await act(async () => {})
+    const fallback = screen.getByRole('combobox', { name: 'Current fallback action' })
+    act(() => fallback.focus())
+
+    fireEvent.keyDown(document, { key: 'S', metaKey: true, shiftKey: true })
+    const drawer = screen.getByRole('dialog', { name: 'Configuration navigation' })
+    const closeNavigation = within(drawer).getByRole('button', { name: 'Close navigation' })
+    act(() => closeNavigation.focus())
+    expect(closeNavigation).toHaveFocus()
+
+    fireEvent.keyDown(document, { key: 'S', metaKey: true, shiftKey: true })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Configuration navigation' })).not.toBeInTheDocument())
+    expect(fallback).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Show sidebar' })).not.toHaveFocus()
   })
 
   it('opens the existing delete confirmation from a focused action row only', async () => {

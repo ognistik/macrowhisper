@@ -1472,6 +1472,12 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const [payloadRecovery, setPayloadRecovery] = useState<Record<string, string>>({})
   const [navPrompt, setNavPrompt] = useState<NavigationPrompt | null>(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [shortcutDrawerPassive, setShortcutDrawerPassive] = useState(false)
+  const wasMobileNavOpenRef = useRef(false)
+  const shortcutOpenedDrawerRef = useRef(false)
+  const shortcutClosedDrawerRef = useRef(false)
+  const shortcutCloseFocusedDrawerRef = useRef(false)
+  const shortcutReturnFocusRef = useRef<HTMLElement | null>(null)
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false)
   const [pointerNavigation, setPointerNavigation] = useState(false)
   const [isNarrow, setIsNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 780px)').matches)
@@ -1568,11 +1574,53 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   useEffect(() => {
     const media = window.matchMedia?.('(max-width: 780px)')
     if (!media) return
-    const update = () => setIsNarrow(media.matches)
+    const update = () => {
+      setIsNarrow(media.matches)
+      if (!media.matches) {
+        setMobileNavOpen(false)
+        setShortcutDrawerPassive(false)
+        shortcutOpenedDrawerRef.current = false
+        shortcutClosedDrawerRef.current = false
+        shortcutCloseFocusedDrawerRef.current = false
+      }
+    }
     update()
     media.addEventListener?.('change', update)
     return () => media.removeEventListener?.('change', update)
   }, [])
+
+  const toggleSidebar = useCallback((fromShortcut = false) => {
+    if (isNarrow) {
+      if (fromShortcut) {
+        if (mobileNavOpen) {
+          shortcutClosedDrawerRef.current = true
+          shortcutCloseFocusedDrawerRef.current = Boolean(sidebarRef.current?.contains(document.activeElement))
+          setShortcutDrawerPassive(false)
+        } else {
+          const active = document.activeElement
+          shortcutReturnFocusRef.current = active instanceof HTMLElement && !sidebarRef.current?.contains(active) ? active : null
+          shortcutOpenedDrawerRef.current = true
+          setShortcutDrawerPassive(true)
+        }
+      } else {
+        setShortcutDrawerPassive(false)
+      }
+      setMobileNavOpen((open) => !open)
+      return
+    }
+    if (!desktopSidebarCollapsed && sidebarRef.current?.contains(document.activeElement)) sidebarToggleRef.current?.focus()
+    setDesktopSidebarCollapsed((collapsed) => !collapsed)
+  }, [desktopSidebarCollapsed, isNarrow, mobileNavOpen])
+
+  useEffect(() => {
+    const handleSidebarShortcut = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey || event.key.toLocaleLowerCase() !== 's') return
+      event.preventDefault()
+      if (!event.repeat) toggleSidebar(true)
+    }
+    document.addEventListener('keydown', handleSidebarShortcut)
+    return () => document.removeEventListener('keydown', handleSidebarShortcut)
+  }, [toggleSidebar])
 
   useEffect(() => {
     const focusGlobalSearch = (event: KeyboardEvent) => {
@@ -1582,7 +1630,10 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
       event.preventDefault()
       const activeElement = document.activeElement
       if (activeElement instanceof HTMLElement && activeElement !== globalSearchRef.current) searchReturnFocusRef.current = activeElement
-      if (isNarrow) setMobileNavOpen(true)
+      if (isNarrow) {
+        setShortcutDrawerPassive(false)
+        setMobileNavOpen(true)
+      }
       else if (desktopSidebarCollapsed) setDesktopSidebarCollapsed(false)
       requestAnimationFrame(() => globalSearchRef.current?.focus())
     }
@@ -1591,17 +1642,27 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   }, [desktopSidebarCollapsed, isNarrow])
 
   useEffect(() => {
+    const wasOpen = wasMobileNavOpenRef.current
+    wasMobileNavOpenRef.current = mobileNavOpen
     if (!isNarrow) return
     if (mobileNavOpen) {
-      const firstControl = sidebarRef.current?.querySelector<HTMLElement>('button, a, input, select, textarea, summary')
-      firstControl?.focus()
+      if (!shortcutOpenedDrawerRef.current) {
+        const firstControl = sidebarRef.current?.querySelector<HTMLElement>('button, a, input, select, textarea, summary')
+        firstControl?.focus()
+      }
       const closeOnEscape = (event: KeyboardEvent) => {
         if (event.key === 'Escape') {
           event.preventDefault()
+          if (shortcutDrawerPassive) {
+            shortcutClosedDrawerRef.current = true
+            shortcutCloseFocusedDrawerRef.current = Boolean(sidebarRef.current?.contains(document.activeElement))
+            setShortcutDrawerPassive(false)
+          }
           setMobileNavOpen(false)
           return
         }
         if (event.key !== 'Tab') return
+        if (!sidebarRef.current?.contains(document.activeElement)) return
         const controls = Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary') ?? [])
         if (controls.length === 0) return
         const current = document.activeElement
@@ -1614,8 +1675,25 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
       document.addEventListener('keydown', closeOnEscape)
       return () => document.removeEventListener('keydown', closeOnEscape)
     }
-    if (pendingNavigationFocusRef.current?.kind !== 'main-heading') sidebarToggleRef.current?.focus()
-  }, [isNarrow, mobileNavOpen])
+    if (wasOpen) {
+      if (shortcutClosedDrawerRef.current) {
+        if (shortcutCloseFocusedDrawerRef.current) {
+          const returnFocus = shortcutReturnFocusRef.current
+          const target = returnFocus?.isConnected && !returnFocus.closest('[inert]')
+            ? returnFocus
+            : document.querySelector<HTMLElement>('main h1, main .empty-state h2')
+          target?.focus({ preventScroll: true })
+        }
+      } else if (pendingNavigationFocusRef.current?.kind !== 'main-heading') {
+        sidebarToggleRef.current?.focus()
+      }
+    } else if (sidebarRef.current?.contains(document.activeElement)) {
+      document.querySelector<HTMLElement>('main h1, main .empty-state h2')?.focus({ preventScroll: true })
+    }
+    shortcutOpenedDrawerRef.current = false
+    shortcutClosedDrawerRef.current = false
+    shortcutCloseFocusedDrawerRef.current = false
+  }, [isNarrow, mobileNavOpen, shortcutDrawerPassive])
 
   useEffect(() => {
     const destination = pendingNavigationFocusRef.current
@@ -2406,9 +2484,10 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         onPointerMove={handleSidebarPointerMove}
         aria-hidden={isNarrow ? !mobileNavOpen : desktopSidebarCollapsed}
         role={isNarrow && mobileNavOpen ? 'dialog' : undefined}
-        aria-modal={isNarrow && mobileNavOpen ? true : undefined}
+        aria-modal={isNarrow && mobileNavOpen && !shortcutDrawerPassive ? true : undefined}
         aria-label={isNarrow && mobileNavOpen ? 'Configuration navigation' : undefined}
         inert={isNarrow ? !mobileNavOpen : desktopSidebarCollapsed}
+        onFocusCapture={() => { if (shortcutDrawerPassive) setShortcutDrawerPassive(false) }}
       >
         <div className="brand-row">
           <div className="brand-mark" aria-hidden="true">MW</div>
@@ -2484,7 +2563,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
 
       <main className="main-panel">
         <header className="topbar">
-          <button ref={sidebarToggleRef} type="button" className="sidebar-toggle" aria-label={sidebarToggleLabel} title={sidebarToggleLabel} aria-expanded={sidebarIsOpen} aria-controls="configuration-navigation" onClick={() => { if (isNarrow) setMobileNavOpen((open) => !open); else setDesktopSidebarCollapsed((collapsed) => !collapsed) }}>
+          <button ref={sidebarToggleRef} type="button" className="sidebar-toggle" aria-label={sidebarToggleLabel} title={`${sidebarToggleLabel} (⌘⇧S)`} aria-expanded={sidebarIsOpen} aria-controls="configuration-navigation" onClick={() => toggleSidebar()}>
             <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5" /><path d="M5.25 2.5v11" /></svg>
           </button>
           <div className="breadcrumb"><span>Macrowhisper</span><span className="breadcrumb-separator">/</span><span>{screen === 'defaults' ? 'Defaults' : currentGroup?.label}</span>{currentAction && <><span className="breadcrumb-separator">/</span><strong title={selectedName}>{selectedName}</strong></>}</div>
