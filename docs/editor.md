@@ -44,13 +44,15 @@ has no persistent square border and shows an indication on hover or keyboard
 focus. Its accessible name is **Hide sidebar** or **Show sidebar**, according
 to its state. On desktop, it collapses or reveals the navigation rail; at
 narrow widths, it opens or closes the navigation drawer. Press **⌘⇧S** to toggle
-it at either width. At narrow widths, the shortcut leaves editor focus where
-it was, rather than selecting the drawer's close button or the header toggle. If focus moves
-into the drawer while it is open, the shortcut restores the prior editor focus
-when closing it. Resizing into the narrow layout hides the sidebar without
-moving keyboard focus to the toggle; if focus was inside the sidebar, it moves
-to the editor heading. Press **⌘K** to reveal
-the sidebar if needed and focus its search without changing scope: at the root
+it at either width without focusing the drawer's close button or the header
+toggle. At desktop widths, if focus is in the sidebar when you press it, focus
+moves to the editor heading; if focus is outside the sidebar, it stays where
+it is. At narrow widths, the shortcut keeps editor focus when opening the
+drawer; if focus enters the drawer, closing it with the shortcut restores the
+prior editor focus when available. Resizing into the narrow layout hides the
+sidebar without moving keyboard focus to the toggle; if focus was inside the
+sidebar, it moves to the editor heading. Press **⌘K** to reveal the sidebar if
+needed and focus its search without changing scope: at the root
 it searches across all five action groups, and inside a group it searches that
 group's actions. Focusing an empty search leaves the current sidebar contents
 in place. Names from every action group can still appear in the Defaults,
@@ -106,10 +108,10 @@ Defaults; **1–5** open the Inserts, URLs, Shortcuts, Shell, and AppleScript
 lists, in that order. If the desktop rail is collapsed or the narrow drawer is
 closed, the shortcut reveals it and focuses the destination. These shortcuts
 leave the main editor unchanged and are ignored while typing in a field or
-using a dialog or menu outside the navigation drawer. Small number hints show **1–5** beside the root group
-destinations, and **0** beside the root Workspace heading and **All sections**
-inside a group. Defaults has no number hint. The existing Up/Down and Return
-navigation continues to work.
+using a dialog or menu outside the navigation drawer. The **⌘⇧S**, **⌘K**, and
+**0–5** keyboard shortcuts are listed in the **Editor details** popover at the
+bottom left of the sidebar. The sidebar no longer displays number hint
+badges. The existing Up/Down and Return navigation continues to work.
 
 Voice triggers use one ordered list that can mix **Phrase** and **Regular
 expression** rows. Phrase rows can match at the **Beginning** or **End** of a
@@ -383,6 +385,7 @@ color in addition to text. Open it for the current configuration filename,
 **Copy path**, **Reveal**, and Appearance. The full path remains available from
 the filename tooltip and Copy path without occupying the normal panel. Healthy
 connection copy is omitted because the trigger already communicates that state.
+The **Editor details** popover also includes its keyboard shortcut reference.
 When the editor is disconnected, using runtime fallback, or cannot save, the
 panel adds an explanation and **Copy diagnostics**. Those diagnostics include
 the full path, schema version, revision, generation, fingerprint, and disk state

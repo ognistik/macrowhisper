@@ -468,20 +468,31 @@ describe('configuration editor interactions', () => {
     expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
   })
 
-  it('toggles the desktop sidebar with Cmd+Shift+S and moves focus out of a hidden rail', async () => {
+  it('preserves outside focus and focuses the main heading when Cmd+Shift+S collapses the desktop sidebar', async () => {
     renderWithStore()
     await act(async () => {})
-    const search = screen.getByRole('combobox', { name: 'Search all actions' })
-    act(() => search.focus())
+    const fallback = screen.getByRole('combobox', { name: 'Current fallback action' })
+    act(() => fallback.focus())
 
     fireEvent.keyDown(document, { key: 'S', metaKey: true, shiftKey: true })
     const toggle = screen.getByRole('button', { name: 'Show sidebar' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(toggle).toHaveFocus()
+    expect(fallback).toHaveFocus()
+    expect(toggle).not.toHaveFocus()
 
     fireEvent.keyDown(document, { key: 'S', metaKey: true, shiftKey: true })
     expect(screen.getByRole('button', { name: 'Hide sidebar' })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
+    expect(fallback).toHaveFocus()
+
+    const defaults = within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: 'Defaults' })
+    act(() => defaults.focus())
+    expect(defaults).toHaveFocus()
+
+    fireEvent.keyDown(document, { key: 'S', metaKey: true, shiftKey: true })
+    expect(screen.getByRole('button', { name: 'Show sidebar' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('heading', { name: 'Defaults', level: 1 })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Show sidebar' })).not.toHaveFocus()
   })
 
   it('hides the sidebar on a narrow resize without focusing its toggle', async () => {
@@ -1287,10 +1298,38 @@ describe('configuration editor interactions', () => {
     expect(within(details).queryByRole('button', { name: 'Copy path' })).not.toBeInTheDocument()
     expect(within(details).queryByRole('button', { name: 'Reveal' })).not.toBeInTheDocument()
     expect(within(details).getByRole('radiogroup', { name: 'Appearance' })).toBeInTheDocument()
+    const shortcutGuide = details.textContent?.replace(/\s+/g, ' ') ?? ''
+    expect(within(details).getByText(/Keyboard shortcuts/i)).toBeInTheDocument()
+    expect(shortcutGuide).toMatch(/⌘\s*K[\s\S]*Search/i)
+    expect(shortcutGuide).toMatch(/⌘\s*⇧\s*S[\s\S]*Toggle sidebar/i)
+    expect(shortcutGuide).toMatch(/0\s*All sections/i)
+    for (const [number, label] of [['1', 'Inserts'], ['2', 'URLs'], ['3', 'Shortcuts'], ['4', 'Shell'], ['5', 'AppleScript']]) {
+      expect(shortcutGuide).toMatch(new RegExp(`${number}\\s*${label}`, 'i'))
+    }
+    expect(shortcutGuide).toMatch(/inactive while typing/i)
     expect(within(details).queryByText('Technical details')).not.toBeInTheDocument()
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog', { name: 'Editor details' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Preview mode' })).toHaveFocus()
+  })
+
+  it('keeps numeric navigation shortcuts documented without visible sidebar number hints', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+
+    const sections = screen.getByRole('navigation', { name: 'Configuration sections' })
+    expect(sections.querySelectorAll('.nav-hint')).toHaveLength(0)
+    await user.click(within(sections).getByRole('button', { name: /^Inserts/ }))
+    const insertActions = screen.getByRole('navigation', { name: 'Insert actions' })
+    expect(insertActions.querySelectorAll('.nav-hint')).toHaveLength(0)
+
+    await user.click(screen.getByRole('button', { name: 'Preview mode' }))
+    const details = screen.getByRole('dialog', { name: 'Editor details' })
+    expect(details).toHaveTextContent(/0\s*All sections/i)
+    const shortcutGuide = details.textContent?.replace(/\s+/g, ' ') ?? ''
+    for (const [number, label] of [['1', 'Inserts'], ['2', 'URLs'], ['3', 'Shortcuts'], ['4', 'Shell'], ['5', 'AppleScript']]) {
+      expect(shortcutGuide).toMatch(new RegExp(`${number}\\s*${label}`, 'i'))
+    }
   })
 
   it('preserves canonical Connected and Saved labels for a live store', async () => {

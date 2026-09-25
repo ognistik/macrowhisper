@@ -1320,6 +1320,21 @@ function EditorStatusControl({
             <span className="editor-details-label">Appearance</span>
             <ThemeControl theme={theme} onChange={onThemeChange} />
           </div>
+
+          <div className="editor-details-section editor-details-shortcuts">
+            <span className="editor-details-label">Keyboard shortcuts</span>
+            <dl className="editor-shortcut-list">
+              <div><dt><kbd>⌘ K</kbd></dt><dd>Search</dd></div>
+              <div><dt><kbd>⌘ ⇧ S</kbd></dt><dd>Toggle sidebar</dd></div>
+              <div><dt><kbd>0</kbd></dt><dd>All sections</dd></div>
+              <div><dt><kbd>1</kbd></dt><dd>Inserts</dd></div>
+              <div><dt><kbd>2</kbd></dt><dd>URLs</dd></div>
+              <div><dt><kbd>3</kbd></dt><dd>Shortcuts</dd></div>
+              <div><dt><kbd>4</kbd></dt><dd>Shell</dd></div>
+              <div><dt><kbd>5</kbd></dt><dd>AppleScript</dd></div>
+            </dl>
+            <span className="editor-details-feedback">Number shortcuts are inactive while typing.</span>
+          </div>
         </div>
       )}
     </div>
@@ -1610,7 +1625,10 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
       setMobileNavOpen((open) => !open)
       return
     }
-    if (!desktopSidebarCollapsed && sidebarRef.current?.contains(document.activeElement)) sidebarToggleRef.current?.focus()
+    if (fromShortcut && !desktopSidebarCollapsed && sidebarRef.current?.contains(document.activeElement)) {
+      const heading = document.querySelector<HTMLElement>('main h1, main .empty-state h2')
+      heading?.focus({ preventScroll: true })
+    }
     setDesktopSidebarCollapsed((collapsed) => !collapsed)
   }, [desktopSidebarCollapsed, isNarrow, mobileNavOpen])
 
@@ -2581,7 +2599,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
           />
         ) : (
           <nav className="sidebar-nav" aria-label="Configuration sections" aria-keyshortcuts="0" onKeyDown={handleRootNavigationKeyDown}>
-            <div className="nav-label">Workspace <kbd className="nav-hint" aria-hidden="true">0</kbd></div>
+            <div className="nav-label">Workspace</div>
             <button type="button" data-sidebar-destination="defaults" data-search-match={globalSearch.trim() && searchDestinations.some((destination) => destination.kind === 'defaults') ? 'true' : undefined} className={screen === 'defaults' ? 'nav-item is-active' : 'nav-item'} aria-current={screen === 'defaults' ? 'page' : undefined} onClick={goToDefaults}>
               <GearIcon aria-hidden="true" /><span>Defaults</span>
             </button>
@@ -2602,7 +2620,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
                     aria-current={screen === group.id ? 'page' : undefined}
                     onClick={() => browseGroup(group)}
                   >
-                    {group.icon}<span>{group.label}</span><kbd className="nav-hint" aria-hidden="true">{index + 1}</kbd><span className="nav-count">{count}</span>
+                    {group.icon}<span>{group.label}</span><span className="nav-count">{count}</span>
                   </button>
                 )
               })}
@@ -3318,7 +3336,7 @@ function ActionList({ group, snapshot, selectedName, query, matchedNames, active
   }
   return (
     <nav className="action-list" aria-label={`${group.shortLabel} actions`} onKeyDown={onNavigationKeyDown}>
-      <button type="button" data-action-list-destination="true" className="context-back-button" aria-keyshortcuts="0" onClick={onBack}><ArrowLeftIcon aria-hidden="true" /> All sections <kbd className="nav-hint" aria-hidden="true">0</kbd></button>
+      <button type="button" data-action-list-destination="true" className="context-back-button" aria-keyshortcuts="0" onClick={onBack}><ArrowLeftIcon aria-hidden="true" /> All sections</button>
       <div className="action-list-heading"><div><h1>{group.label}</h1></div><span className="section-count" aria-label={filtering ? `${names.length} of ${Object.keys(actions).length} actions match` : undefined}>{filtering ? `${names.length}/${Object.keys(actions).length}` : Object.keys(actions).length}</span></div>
       <p className="list-description">{group.description}</p>
       {filtering ? <div className="action-list-search-divider" aria-hidden="true" /> : supportsLifecycle && <div className="action-list-tools"><div className="list-action-buttons"><button type="button" data-action-list-destination="true" className="primary-button compact" onClick={onCreate} disabled={readOnly}><PlusIcon aria-hidden="true" /> New {actionNoun}</button></div></div>}
