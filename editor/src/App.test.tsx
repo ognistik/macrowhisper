@@ -226,6 +226,130 @@ describe('configuration editor interactions', () => {
     expect(within(logic).queryByRole('option', { name: /explicit empty/ })).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['1', 'Insert actions'],
+    ['2', 'URL actions'],
+    ['3', 'Shortcut actions'],
+    ['4', 'Shell actions'],
+    ['5', 'AppleScript actions'],
+  ])('uses %s to browse its action group without replacing the editor', async (key, navigationName) => {
+    renderWithStore()
+    const defaultsHeading = screen.getByRole('heading', { name: 'Defaults', level: 1 })
+
+    fireEvent.keyDown(document, { key })
+
+    const navigation = await screen.findByRole('navigation', { name: navigationName })
+    const firstAction = within(navigation).getAllByRole('option')[0]
+    await waitFor(() => expect(firstAction).toHaveFocus())
+    expect(screen.getByRole('heading', { name: 'Defaults', level: 1 })).toBe(defaultsHeading)
+  })
+
+  it('uses 0 to return to All sections and focus Defaults without changing the editor', async () => {
+    renderWithStore()
+    const defaultsHeading = screen.getByRole('heading', { name: 'Defaults', level: 1 })
+
+    fireEvent.keyDown(document, { key: '1' })
+    await screen.findByRole('navigation', { name: 'Insert actions' })
+    fireEvent.keyDown(document, { key: '0' })
+
+    const root = await screen.findByRole('navigation', { name: 'Configuration sections' })
+    const defaults = within(root).getByRole('button', { name: 'Defaults' })
+    await waitFor(() => expect(defaults).toHaveFocus())
+    expect(screen.getByRole('heading', { name: 'Defaults', level: 1 })).toBe(defaultsHeading)
+  })
+
+  it('reveals a collapsed desktop rail and focuses the requested group destination', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    expect(screen.queryByRole('navigation', { name: 'Configuration sections' })).not.toBeInTheDocument()
+    fireEvent.keyDown(document, { key: '2' })
+
+    const navigation = await screen.findByRole('navigation', { name: 'URL actions' })
+    const firstAction = within(navigation).getAllByRole('option')[0]
+    await waitFor(() => expect(firstAction).toHaveFocus())
+    expect(screen.getByRole('button', { name: 'Hide sidebar' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('heading', { name: 'Defaults', level: 1 })).toBeInTheDocument()
+  })
+
+  it('opens the narrow drawer and focuses the requested group destination', async () => {
+    installMediaQuery(true)
+    renderWithStore()
+
+    fireEvent.keyDown(document, { key: '5' })
+
+    const drawer = await screen.findByRole('dialog', { name: 'Configuration navigation' })
+    const navigation = within(drawer).getByRole('navigation', { name: 'AppleScript actions' })
+    const firstAction = within(navigation).getAllByRole('option')[0]
+    await waitFor(() => expect(firstAction).toHaveFocus())
+    expect(screen.getByRole('heading', { name: 'Defaults', level: 1 })).toBeInTheDocument()
+  })
+
+  it('ignores number shortcuts while an input, textarea, select, or editable region is active', async () => {
+    renderWithStore()
+    await act(async () => {})
+    const targets: HTMLElement[] = [
+      document.createElement('input'),
+      document.createElement('textarea'),
+      document.createElement('select'),
+    ]
+    const editable = document.createElement('div')
+    editable.setAttribute('contenteditable', 'true')
+    targets.push(editable)
+
+    for (const target of targets) {
+      document.body.append(target)
+      target.focus()
+      fireEvent.keyDown(target, { key: '1' })
+      expect(screen.queryByRole('navigation', { name: 'Insert actions' })).not.toBeInTheDocument()
+      target.remove()
+    }
+  })
+
+  it('ignores modified, repeated, and composing number keys', async () => {
+    renderWithStore()
+    const ignoredEvents = [
+      { key: '1', metaKey: true },
+      { key: '1', ctrlKey: true },
+      { key: '1', altKey: true },
+      { key: '1', shiftKey: true },
+      { key: '1', repeat: true },
+      { key: '1', isComposing: true },
+    ]
+
+    for (const event of ignoredEvents) {
+      fireEvent.keyDown(document, event)
+      expect(screen.queryByRole('navigation', { name: 'Insert actions' })).not.toBeInTheDocument()
+    }
+
+    fireEvent.keyDown(document, { key: '1' })
+    expect(await screen.findByRole('navigation', { name: 'Insert actions' })).toBeInTheDocument()
+  })
+
+  it('ignores number shortcuts from a non-sidebar dialog or menu', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+
+    await user.click(screen.getByText('Recordings', { selector: 'strong' }))
+    const watch = screen.getByRole('textbox', { name: 'Superwhisper folder' })
+    await user.click(within(watch.closest('.setting-row') as HTMLElement).getByRole('button', { name: 'Choose Superwhisper folder' }))
+    const dialog = screen.getByRole('dialog', { name: 'Folder picker preview' })
+    fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Continue typing' }), { key: '1' })
+    expect(screen.queryByRole('navigation', { name: 'Insert actions' })).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Continue typing' }))
+
+    const sections = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(sections).getByRole('button', { name: /^Inserts/ }))
+    const insertList = screen.getByRole('navigation', { name: 'Insert actions' })
+    await user.click(within(insertList).getByRole('option', { name: /dailyNotes/ }))
+    await user.click(screen.getByRole('button', { name: 'More actions for dailyNotes' }))
+    const menu = screen.getByRole('menu', { name: 'Actions for dailyNotes' })
+    fireEvent.keyDown(within(menu).getByRole('menuitem', { name: 'Pin action' }), { key: '3' })
+    expect(screen.getByRole('navigation', { name: 'Insert actions' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Shortcut actions' })).not.toBeInTheDocument()
+  })
+
   it('includes All sections and New Insert or New URL in group arrow navigation', async () => {
     const user = userEvent.setup()
     renderWithStore()

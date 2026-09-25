@@ -100,8 +100,16 @@ heading. Escape clears a nonempty query first. Press Escape again with an empty
 query to leave search on desktop or close the drawer and return focus to the
 sidebar toggle at narrow widths. When an Insert or URL action row has keyboard
 focus, Delete or Backspace opens its existing deletion confirmation; these keys do not delete
-while typing in search or another field. Number-key shortcuts for opening
-Defaults, groups, or actions are not available.
+while typing in search or another field. Use the plain number keys to browse
+the rail: **0** returns to the root **All sections** view without opening
+Defaults; **1–5** open the Inserts, URLs, Shortcuts, Shell, and AppleScript
+lists, in that order. If the desktop rail is collapsed or the narrow drawer is
+closed, the shortcut reveals it and focuses the destination. These shortcuts
+leave the main editor unchanged and are ignored while typing in a field or
+using a dialog or menu outside the navigation drawer. Small number hints show **1–5** beside the root group
+destinations, and **0** beside the root Workspace heading and **All sections**
+inside a group. Defaults has no number hint. The existing Up/Down and Return
+navigation continues to work.
 
 Voice triggers use one ordered list that can mix **Phrase** and **Regular
 expression** rows. Phrase rows can match at the **Beginning** or **End** of a

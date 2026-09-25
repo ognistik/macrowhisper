@@ -1473,6 +1473,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const [navPrompt, setNavPrompt] = useState<NavigationPrompt | null>(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [shortcutDrawerPassive, setShortcutDrawerPassive] = useState(false)
+  const [sidebarFocusRequest, setSidebarFocusRequest] = useState(0)
   const wasMobileNavOpenRef = useRef(false)
   const shortcutOpenedDrawerRef = useRef(false)
   const shortcutClosedDrawerRef = useRef(false)
@@ -1503,6 +1504,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const globalSearchRef = useRef<HTMLInputElement>(null)
   const searchReturnFocusRef = useRef<HTMLElement | null>(null)
   const pendingNavigationFocusRef = useRef<
+    | { kind: 'defaults-root' }
     | { kind: 'group-actions'; group: ActionGroup }
     | { kind: 'group-root'; group: ActionGroup }
     | { kind: 'action-row'; group: ActionGroup; name: string }
@@ -1699,7 +1701,10 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     const destination = pendingNavigationFocusRef.current
     if (!destination) return
     let target: HTMLElement | null = null
-    if (destination.kind === 'group-actions') {
+    if (destination.kind === 'defaults-root') {
+      if (railGroup) return
+      target = sidebarRef.current?.querySelector<HTMLElement>('button[data-sidebar-destination="defaults"]') ?? null
+    } else if (destination.kind === 'group-actions') {
       if (railGroup !== destination.group) return
       const list = sidebarRef.current?.querySelector<HTMLElement>(`[data-action-group="${destination.group}"]`)
       target = list?.querySelector<HTMLElement>('[role="option"]') ?? list ?? null
@@ -1717,7 +1722,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     if (!target) return
     pendingNavigationFocusRef.current = null
     target.focus({ preventScroll: true })
-  }, [mobileNavOpen, railGroup, screen, selectedName])
+  }, [mobileNavOpen, railGroup, screen, selectedName, sidebarFocusRequest])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -1750,6 +1755,54 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     setGlobalSearch(value)
     setSearchActiveIndex(-1)
   }, [])
+
+  useEffect(() => {
+    const handleSidebarDestinationShortcut = (event: KeyboardEvent) => {
+      if (!/^[0-5]$/.test(event.key) || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      if (event.repeat || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return
+
+      const eventElement = event.target instanceof Element ? event.target : null
+      const activeElement = document.activeElement instanceof Element ? document.activeElement : null
+      const isEditableTarget = (element: Element | null) => Boolean(element?.closest(
+        'input, textarea, select, [role="combobox"], [contenteditable]:not([contenteditable="false"])',
+      )) || (element instanceof HTMLElement && element.isContentEditable)
+      if (isEditableTarget(eventElement) || isEditableTarget(activeElement)) return
+
+      const isOutsideSidebarOverlay = (element: Element | null) => {
+        const overlay = element?.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"]')
+        return Boolean(overlay && !sidebarRef.current?.contains(overlay))
+      }
+      if (isOutsideSidebarOverlay(eventElement) || isOutsideSidebarOverlay(activeElement)) return
+
+      const shortcut = Number(event.key)
+      const group = shortcut > 0 ? groups[shortcut - 1] : undefined
+      if (shortcut > 0 && !group) return
+
+      event.preventDefault()
+      setPointerNavigation(false)
+      pendingNavigationFocusRef.current = group
+        ? { kind: 'group-actions', group: group.id }
+        : { kind: 'defaults-root' }
+      setSidebarFocusRequest((request) => request + 1)
+      setRailGroup(group?.id ?? null)
+      updateSidebarSearch('')
+
+      if (isNarrow) {
+        const active = document.activeElement
+        if (active instanceof HTMLElement && !sidebarRef.current?.contains(active)) shortcutReturnFocusRef.current = active
+        shortcutOpenedDrawerRef.current = true
+        shortcutClosedDrawerRef.current = false
+        shortcutCloseFocusedDrawerRef.current = false
+        setShortcutDrawerPassive(false)
+        setMobileNavOpen(true)
+      } else {
+        setDesktopSidebarCollapsed(false)
+      }
+    }
+
+    document.addEventListener('keydown', handleSidebarDestinationShortcut)
+    return () => document.removeEventListener('keydown', handleSidebarDestinationShortcut)
+  }, [isNarrow, updateSidebarSearch])
 
   const valueFor = useCallback((path: string[]): FieldValue => {
     const entry = draftsRef.current[pathKey(path)]
@@ -2527,8 +2580,8 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
             readOnly={updateRequired}
           />
         ) : (
-          <nav className="sidebar-nav" aria-label="Configuration sections" onKeyDown={handleRootNavigationKeyDown}>
-            <div className="nav-label">Workspace</div>
+          <nav className="sidebar-nav" aria-label="Configuration sections" aria-keyshortcuts="0" onKeyDown={handleRootNavigationKeyDown}>
+            <div className="nav-label">Workspace <kbd className="nav-hint" aria-hidden="true">0</kbd></div>
             <button type="button" data-sidebar-destination="defaults" data-search-match={globalSearch.trim() && searchDestinations.some((destination) => destination.kind === 'defaults') ? 'true' : undefined} className={screen === 'defaults' ? 'nav-item is-active' : 'nav-item'} aria-current={screen === 'defaults' ? 'page' : undefined} onClick={goToDefaults}>
               <GearIcon aria-hidden="true" /><span>Defaults</span>
             </button>
@@ -2536,19 +2589,20 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
             <div className="nav-label nav-label-spaced">Actions</div>
             {globalSearch.trim()
               ? <SidebarSearchDestinations query={globalSearch} destinations={searchDestinations} pins={pinnedActions} screen={screen} selectedName={selectedName} onSelect={handleSelectDestination} onRequestDelete={(group, name) => void requestDeleteAction(group, name)} />
-              : groups.map((group) => {
+              : groups.map((group, index) => {
                 const count = Object.keys(snapshot[group.id]).length
                 return (
                   <button
                     type="button"
                     key={group.id}
+                    aria-keyshortcuts={String(index + 1)}
                     data-sidebar-destination="group"
                     data-action-group={group.id}
                     className={screen === group.id ? 'nav-item is-active' : 'nav-item'}
                     aria-current={screen === group.id ? 'page' : undefined}
                     onClick={() => browseGroup(group)}
                   >
-                    {group.icon}<span>{group.label}</span><span className="nav-count">{count}</span>
+                    {group.icon}<span>{group.label}</span><kbd className="nav-hint" aria-hidden="true">{index + 1}</kbd><span className="nav-count">{count}</span>
                   </button>
                 )
               })}
@@ -3264,7 +3318,7 @@ function ActionList({ group, snapshot, selectedName, query, matchedNames, active
   }
   return (
     <nav className="action-list" aria-label={`${group.shortLabel} actions`} onKeyDown={onNavigationKeyDown}>
-      <button type="button" data-action-list-destination="true" className="context-back-button" onClick={onBack}><ArrowLeftIcon aria-hidden="true" /> All sections</button>
+      <button type="button" data-action-list-destination="true" className="context-back-button" aria-keyshortcuts="0" onClick={onBack}><ArrowLeftIcon aria-hidden="true" /> All sections <kbd className="nav-hint" aria-hidden="true">0</kbd></button>
       <div className="action-list-heading"><div><h1>{group.label}</h1></div><span className="section-count" aria-label={filtering ? `${names.length} of ${Object.keys(actions).length} actions match` : undefined}>{filtering ? `${names.length}/${Object.keys(actions).length}` : Object.keys(actions).length}</span></div>
       <p className="list-description">{group.description}</p>
       {filtering ? <div className="action-list-search-divider" aria-hidden="true" /> : supportsLifecycle && <div className="action-list-tools"><div className="list-action-buttons"><button type="button" data-action-list-destination="true" className="primary-button compact" onClick={onCreate} disabled={readOnly}><PlusIcon aria-hidden="true" /> New {actionNoun}</button></div></div>}
