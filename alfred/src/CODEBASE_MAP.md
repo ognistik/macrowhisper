@@ -78,7 +78,7 @@ This Swift CLI runs inside an Alfred Script Filter. It reads a Macrowhisper conf
 
 ### Workflow wiring
 - Script Filter → Run Script (or equivalent) that invokes the binary again (no args needed). This second invocation carries selection variables (`pressMods`, `theAction`, plus any other env vars) so the app can execute the side-effect commands.
-- The single external trigger `mw` passes through an Alfred Conditional utility. Exact `editor-open` and `editor-copy` arguments route to dedicated Run Script nodes; the else path retains the Script Filter behavior for empty or other arguments. Keyword searches bypass this conditional, so typing a query cannot invoke an editor command. The packaged workflow includes the lower-case `macrowhisper alfred` executable referenced by its Run Script nodes.
+- The single external trigger `mw` passes through an Alfred Conditional utility. The exact `editor-copy` argument routes to a Run Script node that copies a fresh editor link; the else path retains the Script Filter behavior for empty or other arguments. Open Editor remains a `:` menu item and a direct CLI command. Keyword searches bypass this conditional, so typing a query cannot invoke the copy command. The packaged workflow includes the lower-case `macrowhisper alfred` executable referenced by its Run Script nodes.
 
 ### UX Notes
  - Typing `@` shows categories; fuzzy narrows them inline (`@u` → `URL`). Pressing Tab/Return autocompletes to `@URL `, after which the full category list is shown immediately and fuzzy search applies to action names as you type.

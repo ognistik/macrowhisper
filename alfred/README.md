@@ -45,14 +45,7 @@ When Notifications is enabled, a macOS notification confirms copied links and se
 - **Start Service** starts Macrowhisper when needed; selecting it while a daemon is already running does not stop that daemon. **Stop Service** stops Macrowhisper, and reports when it is already stopped. **Restart Service** restarts the service. These actions check their state when selected and report errors directly.
 - **Reveal Configuration** opens the active configuration in Finder and reports an error if it cannot.
 
-The editor actions are also available through one Alfred external trigger:
-
-| Action | Invocation |
-| --- | --- |
-| Open Editor | `mw` with argument `editor-open` |
-| Copy Editor Link | `mw` with argument `editor-copy` |
-
-Use the `mw` trigger with either argument when wiring the actions to Alfred Remote or another workflow. With no argument, the trigger keeps its default behavior. The CLI commands behind the menu are `--editor`, `--editor url`, `--start-service`, `--stop-service`, `--restart-service`, and `--reveal-config`.
+To copy a fresh editor link from Alfred Remote or another workflow, call the existing external trigger `mw` with the argument `editor-copy`. With no argument, `mw` keeps opening the action menu. To open the editor directly from Terminal, use `macrowhisper --editor`; Open Editor also remains in the `mw :` menu. The CLI commands behind the menu are `--editor`, `--editor url`, `--start-service`, `--stop-service`, `--restart-service`, and `--reveal-config`.
 
 ### Superwhisper modes and dictation
 - When you choose an option that starts or prepares dictation, the workflow can set Superwhisper’s mode using the mode key.

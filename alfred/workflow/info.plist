@@ -139,18 +139,6 @@
 		<array>
 			<dict>
 				<key>destinationuid</key>
-				<string>8BA1EB4F-47C6-42BD-8B21-8F24E0FFADC3</string>
-				<key>modifiers</key>
-				<integer>0</integer>
-				<key>modifiersubtext</key>
-				<string></string>
-				<key>sourceoutputuid</key>
-				<string>2831A2DD-D291-42CE-8BA5-43FA7677EB96</string>
-				<key>vitoclose</key>
-				<false/>
-			</dict>
-			<dict>
-				<key>destinationuid</key>
 				<string>37E6EFA2-0D9A-4A5A-A833-F81F6CA7FC8B</string>
 				<key>modifiers</key>
 				<integer>0</integer>
@@ -196,29 +184,6 @@
 	<string>Macrowhisper</string>
 	<key>objects</key>
 	<array>
-		<dict>
-			<key>config</key>
-			<dict>
-				<key>concurrently</key>
-				<false/>
-				<key>escaping</key>
-				<integer>0</integer>
-				<key>script</key>
-				<string>./macrowhisper\ alfred --utility open-editor</string>
-				<key>scriptargtype</key>
-				<integer>1</integer>
-				<key>scriptfile</key>
-				<string></string>
-				<key>type</key>
-				<integer>11</integer>
-			</dict>
-			<key>type</key>
-			<string>alfred.workflow.action.script</string>
-			<key>uid</key>
-			<string>8BA1EB4F-47C6-42BD-8B21-8F24E0FFADC3</string>
-			<key>version</key>
-			<integer>2</integer>
-		</dict>
 		<dict>
 			<key>config</key>
 			<dict>
@@ -321,20 +286,6 @@
 			<dict>
 				<key>conditions</key>
 				<array>
-					<dict>
-						<key>inputstring</key>
-						<string>{query}</string>
-						<key>matchcasesensitive</key>
-						<true/>
-						<key>matchmode</key>
-						<integer>0</integer>
-						<key>matchstring</key>
-						<string>editor-open</string>
-						<key>outputlabel</key>
-						<string>Open Editor</string>
-						<key>uid</key>
-						<string>2831A2DD-D291-42CE-8BA5-43FA7677EB96</string>
-					</dict>
 					<dict>
 						<key>inputstring</key>
 						<string>{query}</string>
@@ -761,7 +712,7 @@ Type your workflow keyword (default `mw`) followed by `:` to see the tools menu 
 
 Open Editor and Copy Editor Link require a running daemon and ready editor listener; failed commands report why. If editor hosting is disabled, use the CLI to change that preference; this workflow does not offer an enable control. **Start Service** leaves an already running Macrowhisper alone. **Stop Service** reports when nothing is running. **Restart Service** requires a loaded launchd job. **Reveal Configuration** opens the effective Macrowhisper configuration in Finder.
 
-The existing external trigger `mw` accepts `editor-open` to open the editor and `editor-copy` to copy its link. With no argument, it keeps opening the action menu. These commands require the Macrowhisper CLI on Alfred’s PATH.
+The existing external trigger `mw` accepts `editor-copy` to copy a fresh editor link. With no argument, it keeps opening the action menu. Open Editor remains available in the tools menu or through `macrowhisper --editor`. These commands require the Macrowhisper CLI on Alfred’s PATH.
 
 ### Superwhisper modes and dictation
 - When you choose an option that starts or prepares dictation, the workflow can set Superwhisper’s mode using the mode key.
@@ -843,13 +794,6 @@ The existing external trigger `mw` accepts `editor-open` to open the editor and 
 			<real>335</real>
 			<key>ypos</key>
 			<real>60</real>
-		</dict>
-		<key>8BA1EB4F-47C6-42BD-8B21-8F24E0FFADC3</key>
-		<dict>
-			<key>xpos</key>
-			<real>1170</real>
-			<key>ypos</key>
-			<real>25</real>
 		</dict>
 		<key>A8E727B0-CD53-434E-8F85-52FC30EAD1D0</key>
 		<dict>
