@@ -116,7 +116,9 @@ describe('configuration editor interactions', () => {
   })
 
   it('keeps rendered field metadata aligned with the generated schema', () => {
-    const defaultControls = defaultFieldGroups.flatMap((section) => section.fields)
+    // The fallback remains schema-backed, but its only editor control now
+    // lives in the sticky top bar rather than among the Defaults fields.
+    const defaultControls = [...defaultFieldGroups.flatMap((section) => section.fields), 'activeAction']
     const insertControls = [
       ...overrideFields,
       'action',
@@ -133,13 +135,15 @@ describe('configuration editor interactions', () => {
     expect([...new Set(insertControls)].sort()).toEqual(Object.keys(insertSchema).sort())
   })
 
-  it('presents one root default choice while preserving serialized field changes', async () => {
+  it('keeps one sticky fallback picker while preserving serialized field changes', async () => {
     const user = userEvent.setup()
-    renderWithStore()
+    const store = renderWithStore()
 
-    const fallback = screen.getByRole('combobox', { name: 'Fallback action' })
+    const fallback = screen.getByRole('combobox', { name: 'Current fallback action' })
+    expect(screen.getAllByRole('combobox', { name: /fallback action/i })).toHaveLength(1)
+    expect(screen.queryByRole('combobox', { name: 'Fallback action' })).not.toBeInTheDocument()
     await user.click(fallback)
-    const fallbackChoices = screen.getByRole('listbox', { name: 'Fallback action choices' })
+    const fallbackChoices = screen.getByRole('listbox', { name: 'Current fallback action choices' })
     expect(within(fallbackChoices).getByRole('option', { name: /No fallback/ })).toBeInTheDocument()
     expect(within(fallbackChoices).queryByRole('option', { name: /explicit/ })).not.toBeInTheDocument()
     expect(within(fallbackChoices).queryByRole('option', { name: 'Use built-in (autoPaste)' })).not.toBeInTheDocument()
@@ -152,7 +156,11 @@ describe('configuration editor interactions', () => {
     // second write against the first result instead of surfacing a stale error.
     await user.selectOptions(notifications, 'on')
     await user.selectOptions(updates, 'on')
-    await waitFor(() => expect(screen.getAllByText('Updated in preview').length).toBeGreaterThanOrEqual(3))
+    await waitFor(() => {
+      expect(store.getSnapshot().defaults.activeAction).toBe('quickReply')
+      expect(store.getSnapshot().defaults.muteNotifications).toBe(true)
+      expect(store.getSnapshot().defaults.disableUpdateCheck).toBe(true)
+    })
     expect(fallback).toHaveTextContent('quickReply')
     expect(notifications).toHaveValue('on')
     expect(updates).toHaveValue('on')
@@ -160,16 +168,31 @@ describe('configuration editor interactions', () => {
     expect(updates.closest('.select-metadata-stack')).not.toHaveTextContent('Built-in')
   })
 
+  it('changes the fallback from the sticky top bar without duplicating it in Defaults', async () => {
+    const user = userEvent.setup()
+    const store = renderWithStore()
+    const topbarFallback = screen.getByRole('combobox', { name: 'Current fallback action' })
+
+    await user.click(topbarFallback)
+    const choices = screen.getByRole('listbox', { name: 'Current fallback action choices' })
+    await user.click(within(choices).getByRole('option', { name: /No fallback/ }))
+
+    await waitFor(() => expect(store.getSnapshot().defaults.activeAction).toBe(''))
+    expect(topbarFallback).toHaveTextContent('No fallback')
+    expect(screen.getAllByRole('combobox', { name: /fallback action/i })).toHaveLength(1)
+    expect(screen.queryByRole('combobox', { name: 'Fallback action' })).not.toBeInTheDocument()
+  })
+
   it('separates built-in action choices from explicit values', async () => {
     const user = userEvent.setup()
     renderWithStore()
 
-    const fallback = screen.getByRole('combobox', { name: 'Fallback action' })
+    const fallback = screen.getByRole('combobox', { name: 'Current fallback action' })
     const updates = screen.getByRole('combobox', { name: 'Automatic update checks' })
     const moveRecording = screen.getByRole('combobox', { name: 'Move recording mode' })
 
     await user.click(fallback)
-    const fallbackChoices = screen.getByRole('listbox', { name: 'Fallback action choices' })
+    const fallbackChoices = screen.getByRole('listbox', { name: 'Current fallback action choices' })
     expect(within(fallbackChoices).getByRole('group', { name: 'Built-in value' })).toHaveTextContent('Auto-paste')
     expect(within(fallbackChoices).getByRole('group', { name: 'Actions' })).toHaveTextContent('No fallback')
     expect(updates.querySelector('optgroup[label="Built-in value"] + hr + optgroup[label="Explicit values"]')).toBeInTheDocument()
@@ -203,6 +226,177 @@ describe('configuration editor interactions', () => {
     expect(within(logic).queryByRole('option', { name: /explicit empty/ })).not.toBeInTheDocument()
   })
 
+  it('includes All sections and New Insert or New URL in group arrow navigation', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+
+    const enterGroupAndCreate = async (group: 'Inserts' | 'URLs', noun: 'Insert' | 'URL') => {
+      const root = screen.getByRole('navigation', { name: 'Configuration sections' })
+      await user.click(within(root).getByRole('button', { name: new RegExp(`^${group}`) }))
+
+      const navigation = screen.getByRole('navigation', { name: noun === 'Insert' ? 'Insert actions' : 'URL actions' })
+      const firstAction = within(navigation).getAllByRole('option')[0]
+      await waitFor(() => expect(firstAction).toHaveFocus())
+      await user.keyboard('{ArrowUp}')
+      const create = within(navigation).getByRole('button', { name: `New ${noun}` })
+      expect(create).toHaveFocus()
+      await user.keyboard('{Enter}')
+      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus()
+      await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+      firstAction.focus()
+      await user.keyboard('{Home}')
+      const allSections = within(navigation).getByRole('button', { name: 'All sections' })
+      expect(allSections).toHaveFocus()
+      await user.keyboard('{Enter}')
+      expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
+    }
+
+    await enterGroupAndCreate('Inserts', 'Insert')
+    await enterGroupAndCreate('URLs', 'URL')
+  })
+
+  it('keeps root navigation in place and uses keyboard search within the selected group', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+
+    fireEvent.keyDown(document, { key: 'k', metaKey: true })
+    const search = screen.getByRole('combobox', { name: 'Search all actions' })
+    await waitFor(() => expect(search).toHaveFocus())
+    const root = screen.getByRole('navigation', { name: 'Configuration sections' })
+    expect(within(root).getByRole('button', { name: 'Defaults' })).toBeInTheDocument()
+    expect(within(root).getByRole('button', { name: /^Inserts/ })).toBeInTheDocument()
+    expect(screen.queryByRole('listbox', { name: 'Navigation destinations' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Navigate to')).not.toBeInTheDocument()
+    expect(within(root).getAllByRole('button').filter((button) => button.classList.contains('is-keyboard-active'))).toHaveLength(0)
+
+    await user.keyboard('{ArrowDown}')
+    expect(within(root).getByRole('button', { name: 'Defaults' })).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    const insertsButton = within(root).getByRole('button', { name: /^Inserts/ })
+    expect(insertsButton).toHaveFocus()
+    await user.keyboard('{Enter}')
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    const first = within(actionList).getByRole('option', { name: /autoPaste/ })
+    await waitFor(() => expect(first).toHaveFocus())
+
+    const scopedSearch = screen.getByRole('combobox', { name: 'Search Inserts' })
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+    await waitFor(() => expect(scopedSearch).toHaveFocus())
+    expect(screen.getByRole('navigation', { name: 'Insert actions' })).toBe(actionList)
+    await user.type(scopedSearch, 'daily')
+    const dailyNotes = within(actionList).getByRole('option', { name: /dailyNotes/ })
+    expect(screen.queryByRole('listbox', { name: 'Matching destinations' })).not.toBeInTheDocument()
+    expect(dailyNotes).not.toHaveClass('is-keyboard-active')
+    await user.keyboard('{ArrowDown}')
+    expect(dailyNotes).toHaveClass('is-keyboard-active')
+    expect(dailyNotes).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('heading', { name: 'dailyNotes', level: 1 })).toBeInTheDocument()
+    expect(dailyNotes).toHaveFocus()
+  })
+
+  it('reveals and focuses desktop search when Cmd+K is pressed with the sidebar hidden', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    expect(screen.queryByRole('navigation', { name: 'Configuration sections' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeInTheDocument()
+
+    fireEvent.keyDown(document, { key: 'k', metaKey: true })
+    const search = await screen.findByRole('combobox', { name: 'Search all actions' })
+    await waitFor(() => expect(search).toHaveFocus())
+    expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }))
+    expect(screen.queryByRole('navigation', { name: 'Configuration sections' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Show sidebar' }))
+    expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
+  })
+
+  it('searches typed global destinations for actions and creation entries', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+    const search = screen.getByRole('combobox', { name: 'Search all actions' })
+    await waitFor(() => expect(search).toHaveFocus())
+    await user.type(search, 'dailyNotes')
+    const results = screen.getByRole('listbox', { name: 'Matching destinations' })
+    const dailyNotes = within(results).getByRole('option', { name: /dailyNotes.*Insert/ })
+    expect(dailyNotes).toBeInTheDocument()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'dailyNotes', level: 1 })).toBeInTheDocument())
+    expect(dailyNotes).toHaveFocus()
+
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+    await waitFor(() => expect(search).toHaveFocus())
+    await user.keyboard('{Escape}')
+    expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    await user.keyboard('{Escape}')
+    const heading = screen.getByRole('heading', { name: 'dailyNotes', level: 1 })
+    await waitFor(() => expect(heading).toHaveFocus())
+
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+    await waitFor(() => expect(search).toHaveFocus())
+    await user.clear(search)
+    await user.type(search, 'new insert')
+    const createResult = within(screen.getByRole('listbox', { name: 'Matching destinations' })).getByRole('option', { name: /New Insert.*Create action/ })
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus()
+    expect(createResult).not.toBeInTheDocument()
+  })
+
+  it('clears search before leaving it and restores focus when the mobile drawer closes', async () => {
+    installMediaQuery(true)
+    const user = userEvent.setup()
+    renderWithStore()
+
+    const menu = screen.getByRole('button', { name: /Menu/ })
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+    const search = screen.getByRole('combobox', { name: 'Search all actions' })
+    const navigation = await screen.findByRole('dialog', { name: 'Configuration navigation' })
+    await waitFor(() => expect(search).toHaveFocus())
+    await user.type(search, 'dailyNotes')
+    await user.keyboard('{Escape}')
+    expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    expect(navigation).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Configuration navigation' })).not.toBeInTheDocument())
+    expect(menu).toHaveFocus()
+
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+    await waitFor(() => expect(search).toHaveFocus())
+    await user.type(search, 'dailyNotes')
+    await user.keyboard('{Enter}')
+    const heading = await screen.findByRole('heading', { name: 'dailyNotes', level: 1 })
+    await waitFor(() => expect(heading).toHaveFocus())
+    expect(screen.queryByRole('dialog', { name: 'Configuration navigation' })).not.toBeInTheDocument()
+  })
+
+  it('opens the existing delete confirmation from a focused action row only', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+    const sections = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(sections).getByRole('button', { name: /^Inserts/ }))
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    const quickReply = within(actionList).getByRole('option', { name: /quickReply/ })
+    quickReply.focus()
+    await user.keyboard('{Delete}')
+    expect(await screen.findByRole('heading', { name: 'Delete “quickReply”?' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    const search = screen.getByRole('combobox', { name: /Search.*Inserts/i })
+    await user.click(search)
+    await user.type(search, 'quick')
+    await user.keyboard('{Backspace}')
+    expect(search).toHaveValue('quic')
+    expect(screen.queryByRole('heading', { name: 'Delete “quickReply”?' })).not.toBeInTheDocument()
+  })
+
   it('keeps the open editor while browsing another action group', async () => {
     const user = userEvent.setup()
     renderWithStore()
@@ -232,7 +426,7 @@ describe('configuration editor interactions', () => {
 
     const search = screen.getByRole('combobox', { name: 'Search all actions' })
     await user.type(search, 'e')
-    const results = screen.getByRole('listbox', { name: 'Matching actions' })
+    const results = screen.getByRole('listbox', { name: 'Matching destinations' })
     expect(within(results).getByRole('option', { name: /dailyNotes.*Insert/ })).toBeInTheDocument()
     expect(within(results).getByRole('option', { name: /search.*URL/ })).toBeInTheDocument()
     expect(within(results).getByRole('option', { name: /Create task.*Shortcut/ })).toBeInTheDocument()
@@ -243,16 +437,20 @@ describe('configuration editor interactions', () => {
 
     expect(screen.getByRole('heading', { name: 'notify', level: 1 })).toBeInTheDocument()
     expect(search).toHaveValue('e')
-    expect(screen.getByRole('listbox', { name: 'Matching actions' })).toBeInTheDocument()
+    expect(screen.getByRole('listbox', { name: 'Matching destinations' })).toBeInTheDocument()
 
-    await user.click(within(screen.getByRole('listbox', { name: 'Matching actions' })).getByRole('option', { name: /search.*URL/ }))
+    await user.click(within(screen.getByRole('listbox', { name: 'Matching destinations' })).getByRole('option', { name: /search.*URL/ }))
     expect(screen.getByRole('heading', { name: 'search', level: 1 })).toBeInTheDocument()
     expect(search).toHaveValue('e')
-    expect(screen.getByRole('listbox', { name: 'Matching actions' })).toBeInTheDocument()
+    expect(screen.getByRole('listbox', { name: 'Matching destinations' })).toBeInTheDocument()
 
     await user.click(search)
     await user.keyboard('{Escape}')
     expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
+    expect(screen.queryByRole('listbox', { name: 'Navigation destinations' })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
     expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
   })
 
@@ -277,6 +475,23 @@ describe('configuration editor interactions', () => {
     expect(search).toHaveValue('daily')
     expect(within(actionList).getByRole('option', { name: /dailyNotes/ })).toBeInTheDocument()
     expect(within(actionList).queryByRole('option', { name: /quickReply/ })).not.toBeInTheDocument()
+  })
+
+  it('clears the keyboard preselection when the pointer moves over a group result', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+    await user.click(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /^Inserts/ }))
+
+    const actionList = screen.getByRole('navigation', { name: 'Insert actions' })
+    const search = screen.getByRole('combobox', { name: 'Search Inserts' })
+    await user.type(search, 'a')
+    const results = within(actionList).getByRole('listbox', { name: 'Available Inserts' })
+    await user.keyboard('{ArrowDown}')
+    expect(within(results).getAllByRole('option').some((option) => option.classList.contains('is-keyboard-active'))).toBe(true)
+
+    const hovered = within(results).getAllByRole('option').at(-1) as HTMLElement
+    await user.hover(hovered)
+    expect(within(results).getAllByRole('option').filter((option) => option.classList.contains('is-keyboard-active'))).toHaveLength(0)
   })
 
   it('offers a prefilled Insert form for a no-match Insert query without creating it', async () => {
@@ -325,6 +540,12 @@ describe('configuration editor interactions', () => {
     const root = screen.getByRole('navigation', { name: 'Configuration sections' })
     expect(within(root).getByText('Pinned')).toBeInTheDocument()
     expect(within(root).getByRole('button', { name: /quickReply.*Insert/ })).toBeInTheDocument()
+    const search = screen.getByRole('combobox', { name: 'Search all actions' })
+    await user.click(search)
+    expect(within(root).getByRole('button', { name: /quickReply.*Insert/ })).toBeInTheDocument()
+    await user.type(search, 'quickReply')
+    expect(within(root).getByRole('button', { name: /quickReply.*Insert/ })).toBeInTheDocument()
+    expect(within(root).getAllByText('quickReply')).toHaveLength(1)
     await user.click(within(root).getByRole('button', { name: /quickReply.*Insert/ }))
     expect(screen.getByRole('navigation', { name: 'Configuration sections' })).toBeInTheDocument()
     expect(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /quickReply.*Insert/ })).toBeInTheDocument()
@@ -459,10 +680,11 @@ describe('configuration editor interactions', () => {
     await user.click(within(actionList).getByRole('button', { name: 'Create Insert' }))
     await waitFor(() => expect(store.getSnapshot().inserts.newInsert?.action).toBe('{{swResult}}'))
     expect(screen.getByRole('heading', { name: 'newInsert', level: 1 })).toBeInTheDocument()
-    expect(document.querySelector('.action-lifecycle-slot')).toBeEmptyDOMElement()
+    expect(within(actionList).getByRole('option', { name: /newInsert/ })).toHaveFocus()
+    expect(document.querySelector('.action-overview-feedback')).not.toBeInTheDocument()
 
     await user.click(within(actionList).getByRole('option', { name: /dailyNotes/ }))
-    expect(document.querySelector('.action-lifecycle-slot')).toBeEmptyDOMElement()
+    expect(document.querySelector('.action-overview-feedback')).not.toBeInTheDocument()
   })
 
   it('keeps Defaults calm until a section is opened', async () => {
@@ -625,10 +847,10 @@ describe('configuration editor interactions', () => {
   it('groups root actions by each field’s shipped built-in value', async () => {
     const user = userEvent.setup()
     renderWithStore()
-    const active = screen.getByRole('combobox', { name: 'Fallback action' })
+    const active = screen.getByRole('combobox', { name: 'Current fallback action' })
     const next = screen.getByRole('combobox', { name: 'Default next action' })
     await user.click(active)
-    const activeChoices = screen.getByRole('listbox', { name: 'Fallback action choices' })
+    const activeChoices = screen.getByRole('listbox', { name: 'Current fallback action choices' })
     expect(within(activeChoices).getByRole('group', { name: 'Built-in value' })).toHaveTextContent('Auto-paste')
     expect(within(activeChoices).getByRole('group', { name: 'Actions' })).toHaveTextContent('Do nothing')
     await user.keyboard('{Escape}')
@@ -636,16 +858,17 @@ describe('configuration editor interactions', () => {
     const nextChoices = screen.getByRole('listbox', { name: 'Default next action choices' })
     expect(within(nextChoices).getByRole('group', { name: 'Built-in value' })).toHaveTextContent('No next action')
     expect(within(nextChoices).getByRole('group', { name: 'Actions' })).toHaveTextContent('Auto-paste')
-    expect(active.closest('.select-control-wrapper')).toHaveTextContent('Built-in')
-    expect(next.closest('.select-control-wrapper')).toHaveTextContent('Built-in')
-    expect(active).toHaveAccessibleDescription('Built-in')
+    await user.keyboard('{Escape}')
+    const nextWrapper = next.closest('.select-control-wrapper') as HTMLElement
+    expect(nextWrapper.querySelectorAll('.built-in-pill')).toHaveLength(1)
+    expect(next.querySelector('.action-picker-value small')).not.toBeInTheDocument()
     expect(next).toHaveAccessibleDescription('Built-in')
   })
 
   it('keeps fallback picker previews concise while preserving option descriptions', async () => {
     const user = userEvent.setup()
     const store = renderWithStore()
-    const fallback = screen.getByRole('combobox', { name: 'Fallback action' })
+    const fallback = screen.getByRole('combobox', { name: 'Current fallback action' })
 
     const expectPreview = (title: string, subtitle?: string) => {
       const value = fallback.querySelector('.action-picker-value') as HTMLElement
@@ -656,7 +879,7 @@ describe('configuration editor interactions', () => {
 
     expectPreview('autoPaste', 'Insert')
     await user.click(fallback)
-    let choices = screen.getByRole('listbox', { name: 'Fallback action choices' })
+    let choices = screen.getByRole('listbox', { name: 'Current fallback action choices' })
     expect(within(choices).getByRole('option', { name: /^autoPaste Insert · Auto-paste template$/ })).toBeInTheDocument()
     expect(within(choices).getByRole('option', { name: /^skipOutside Insert · Do nothing template$/ })).toBeInTheDocument()
     await user.click(within(choices).getByRole('option', { name: /skipOutside/ }))
@@ -664,7 +887,7 @@ describe('configuration editor interactions', () => {
     expectPreview('skipOutside', 'Insert')
 
     await user.click(fallback)
-    choices = screen.getByRole('listbox', { name: 'Fallback action choices' })
+    choices = screen.getByRole('listbox', { name: 'Current fallback action choices' })
     const noFallback = within(choices).getByRole('option', { name: /^No fallback Do nothing when no trigger matches$/ })
     expect(noFallback).toBeInTheDocument()
     await user.click(noFallback)
@@ -675,25 +898,25 @@ describe('configuration editor interactions', () => {
   it('filters action choices and selects the active result from the keyboard', async () => {
     const user = userEvent.setup()
     const store = renderWithStore()
-    await user.click(screen.getByRole('combobox', { name: 'Fallback action' }))
-    const searchActions = screen.getByRole('searchbox', { name: 'Search fallback action' })
+    await user.click(screen.getByRole('combobox', { name: 'Current fallback action' }))
+    const searchActions = screen.getByRole('searchbox', { name: 'Search current fallback action' })
     await user.type(searchActions, 'notify')
-    const choices = screen.getByRole('listbox', { name: 'Fallback action choices' })
+    const choices = screen.getByRole('listbox', { name: 'Current fallback action choices' })
     expect(within(choices).getAllByRole('option')).toHaveLength(1)
     expect(within(choices).getByRole('option', { name: /notify/ })).toBeInTheDocument()
     await user.keyboard('{Enter}')
     await waitFor(() => expect(store.getSnapshot().defaults.activeAction).toBe('notify'))
-    expect(screen.getByRole('combobox', { name: 'Fallback action' })).toHaveTextContent('notify')
+    expect(screen.getByRole('combobox', { name: 'Current fallback action' })).toHaveTextContent('notify')
   })
 
   it('closes an action picker with Escape and returns focus to its trigger', async () => {
     const user = userEvent.setup()
     renderWithStore()
-    const fallback = screen.getByRole('combobox', { name: 'Fallback action' })
+    const fallback = screen.getByRole('combobox', { name: 'Current fallback action' })
     await user.click(fallback)
-    await waitFor(() => expect(screen.getByRole('searchbox', { name: 'Search fallback action' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('searchbox', { name: 'Search current fallback action' })).toHaveFocus())
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('listbox', { name: 'Fallback action choices' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('listbox', { name: 'Current fallback action choices' })).not.toBeInTheDocument()
     expect(fallback).toHaveFocus()
   })
 
@@ -2683,6 +2906,7 @@ describe('configuration editor interactions', () => {
     expect(store.getSnapshot().defaults.nextAction).toBe('')
     expect(store.getSnapshot().urls.search.nextAction).toBe('')
     expect(screen.queryByRole('dialog', { name: /Delete/ })).not.toBeInTheDocument()
+    await waitFor(() => expect(within(actionList).getByRole('option', { name: /autoPaste/ })).toHaveFocus())
   })
 
   it('uses the mobile navigation as a sequential action browser', async () => {
@@ -2962,7 +3186,7 @@ describe('configuration editor interactions', () => {
     expect(screen.getByRole('heading', { name: 'searchDocs', level: 1 })).toBeInTheDocument()
     const urlTemplate = screen.getByRole('textbox', { name: /URL to open/ })
     expect(urlTemplate).toHaveValue('')
-    expect(screen.queryByText('Updated in preview', { selector: '.action-lifecycle-slot *' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Updated in preview', { selector: '.action-overview-feedback *' })).not.toBeInTheDocument()
     const payloadValue = 'https://example.test/search?q=hello world+plus&prompt={{swResult}}'
     fireEvent.change(urlTemplate, { target: { value: payloadValue } })
     fireEvent.blur(urlTemplate)
@@ -3006,7 +3230,7 @@ describe('configuration editor interactions', () => {
     await user.click(within(actionList).getByRole('button', { name: 'Create URL' }))
     await waitFor(() => expect(store.getSnapshot().urls.blankUrl?.action).toBe(''))
     expect(within(actionList).getAllByRole('option').map((option) => option.querySelector('strong')?.textContent)).toEqual(['blankUrl', 'search'])
-    expect(document.querySelector('.action-lifecycle-slot')).toBeEmptyDOMElement()
+    expect(document.querySelector('.action-overview-feedback')).not.toBeInTheDocument()
     expect(screen.getByText('No settings added', { selector: '.source-pill' })).toBeInTheDocument()
     expect(within(actionList).getByRole('option', { name: 'blankUrl No URL entered' })).toBeInTheDocument()
 

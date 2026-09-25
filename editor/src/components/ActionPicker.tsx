@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { CheckIcon, ChevronDownIcon, MagnifyingGlassIcon } from '@radix-ui/react-icons'
 
@@ -45,7 +45,7 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
-  const [placement, setPlacement] = useState({ above: false, maxHeight: 440 })
+  const [placement, setPlacement] = useState({ above: false, maxHeight: 440, left: 0, width: 360 })
 
   const selected = options.find((option) => option.value === value)
   const selectedPreviewDetail = selected?.previewDetail ?? selected?.detail
@@ -75,16 +75,20 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
     return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
   }, [open])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
     const updatePlacement = () => {
       const trigger = triggerRef.current?.getBoundingClientRect()
-      if (!trigger) return
+      const root = rootRef.current?.getBoundingClientRect()
+      if (!trigger || !root) return
+      const gutter = 15
+      const width = Math.min(360, Math.max(0, window.innerWidth - gutter * 2))
+      const viewportLeft = Math.max(gutter, Math.min(trigger.left, window.innerWidth - gutter - width))
       const below = window.innerHeight - trigger.bottom - 12
       const above = trigger.top - 12
       const opensAbove = below < 260 && above > below
       const available = opensAbove ? above : below
-      setPlacement({ above: opensAbove, maxHeight: Math.min(440, Math.max(180, available)) })
+      setPlacement({ above: opensAbove, maxHeight: Math.min(440, Math.max(180, available)), left: viewportLeft - root.left, width })
     }
     updatePlacement()
     window.addEventListener('resize', updatePlacement)
@@ -190,7 +194,7 @@ export function ActionPicker({ id, label, value, options, onChange, describedBy,
       </button>
 
       {open && (
-        <div className={`action-picker-popover${placement.above ? ' opens-above' : ''}`} style={{ maxHeight: placement.maxHeight }}>
+        <div className={`action-picker-popover${placement.above ? ' opens-above' : ''}`} style={{ maxHeight: placement.maxHeight, left: placement.left, width: placement.width }}>
           <label className="action-picker-search" htmlFor={searchId}>
             <MagnifyingGlassIcon aria-hidden="true" />
             <span className="sr-only">Search {label.toLocaleLowerCase()}</span>

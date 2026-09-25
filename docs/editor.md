@@ -19,18 +19,37 @@ The connected, writable slice covers Defaults, Inserts, and URLs:
 | URLs | Create, duplicate, rename, edit, and delete URL actions. Edit the URL, opening choices, configured overrides, conditions, triggers, and chain links. Conditions label the URL-content target **Payload**, as they do for Inserts. A real line feed is allowed inside the replacement portion of a complete supported placeholder; line breaks elsewhere remain visible for repair and block saving rather than being silently removed. |
 | Shortcuts, Shell, AppleScript | Names and counts come from the authenticated live snapshot, but the type-specific panels remain read-only until their editor slices are implemented. In the standalone Vite preview, these values are fixtures. |
 
-Names from every action group can still appear in the Defaults, Insert, and URL
-pickers. In the sidebar root, action search finds names across all five groups.
+The compact, sticky header keeps a **Fallback** picker (accessible name
+**Current fallback action**) visible on every editor screen. This is the only
+editable control for `defaults.activeAction`; the Defaults General section does
+not repeat it. The picker shows the selected action name or **No fallback** and
+saves a selected action immediately. Choosing one sets the fallback without
+running or testing it. Brief save feedback stays beside the picker without
+moving the page. The header compacts on narrow screens, where controls can wrap
+to a second row, and the picker menu stays within the viewport.
+**No fallback** means no action runs as the runtime fallback:
+`null` or `""` in `defaults.activeAction` means no fallback, not inheritance or
+a reset to a built-in action. The control is unavailable while the configuration
+cannot be safely edited, such as when the file is invalid, the editor is
+disconnected, or migration is required.
+
+On desktop, a sidebar control hides and reveals the navigation sidebar. On
+mobile, **Menu** opens the sidebar as a drawer. Press **⌘K** to reveal the
+sidebar if needed and focus its search without changing scope: at the root it
+searches across all five action groups, and inside a group it searches that
+group's actions. Focusing an empty search leaves the current sidebar contents
+in place. Names from every action group can still appear in the Defaults,
+Insert, and URL pickers.
 Within each group's unfiltered sidebar list, actions appear alphabetically by
 their stored names, including actions just created or renamed.
-Inside a group, search filters only that group's actions while keeping its
+Inside a group, search filters the existing action list once, keeping its
 heading and Back control visible. **New Insert** and **New URL** are available
 before searching in their respective groups; once a query is entered, a divider
 takes the creation control's place above the results. Choosing a creation
 control opens a name-only form: a new Insert starts with `{{swResult}}` as its
 payload, and a new URL starts with an empty URL payload. The action is created
-only after the name is submitted. The query
-and results remain visible after selecting an action. Selecting a pinned action
+only after the name is submitted. The query and results remain visible after
+selecting an action. Selecting a pinned action
 or root search result keeps the root sidebar open; selecting a group result
 keeps that group list open. Leaving a group clears its search query. An
 unmatched Inserts or URLs search can offer **Create Insert “<query>”** or
@@ -40,7 +59,8 @@ name is submitted. The read-only action groups have no create
 control. Defaults and action pickers keep the
 no-action/inheritance choices explicit and support arrow-key selection. In
 action rows, the stored action name is always primary. An action's overflow
-trigger displays only an ellipsis and retains an accessible label. For Insert
+trigger displays only an ellipsis, stays at the top right on narrow screens, and
+retains an accessible label. For Insert
 actions,
 **Auto-paste** or **Do nothing** appears as secondary template detail when the
 stored payload uses `.autoPaste` or `.none`; the detail never replaces the
@@ -50,6 +70,22 @@ truncated line when the row is hovered or reached by keyboard focus; the full
 text is available as a tooltip. Cross-group pickers can link to actions whose type-specific editor is
 still read-only. Manual JSON editing and the existing CLI remain available for
 Shortcut, Shell, and AppleScript actions.
+
+Use the Up and Down arrows to move the keyboard highlight through visible
+sidebar entries and Return to open the highlighted destination. At the root,
+this includes Defaults and all five action groups; inside a group, it starts
+with **All sections**, then **New Insert** or **New URL** when shown, followed
+by the visible actions. Moving the
+pointer over a sidebar row clears the keyboard highlight. The current page
+marker stays quieter than the keyboard target. Choosing
+a group focuses its action list. Choosing an action keeps its row focused on
+desktop; on mobile, the navigation drawer closes and focus moves to the editor
+heading. Escape clears a nonempty query first. Press Escape again with an empty
+query to leave search on desktop or close the drawer and return focus to Menu
+on mobile. When an Insert or URL action row has keyboard focus, Delete or
+Backspace opens its existing deletion confirmation; these keys do not delete
+while typing in search or another field. Number-key shortcuts for opening
+Defaults, groups, or actions are not available.
 
 Voice triggers use one ordered list that can mix **Phrase** and **Regular
 expression** rows. Phrase rows can match at the **Beginning** or **End** of a
@@ -146,7 +182,8 @@ choices have no effect without a payload. Triggers, action delay, `nextAction`,
 and `moveTo` can still apply. An empty custom payload (`""`) remains distinct
 from `.none`. When a URL action has no configured overrides, its Action
 settings section says **No settings added** and keeps the Add setting control
-available.
+available. Its subtitle is **Add opening choices or override Defaults for this
+action.**
 
 ## Open the editor
 
@@ -310,9 +347,10 @@ configuration write.
 Long Defaults sections are divided by quiet internal headings so related
 decisions scan together without adding nested panels. Root timing values remain
 visible beside their related behaviors because they can still be inherited by
-action-level overrides. **Return delay** also controls the Return press forced
-by one-shot CLI auto-return, even when the default **Press Return after insert**
-setting is off.
+action-level overrides. The Default next-action setting describes its effective
+destination without repeating a second inline **Built-in** detail. **Return
+delay** also controls the Return press forced by one-shot CLI auto-return, even
+when the default **Press Return after insert** setting is off.
 
 The compact status control at the bottom of the navigation stays quiet while
 the editor is connected, changes to Saving or Not saved when a write needs
@@ -354,6 +392,7 @@ the custom value and saves the change; it is distinct from Revert. Configuration
 values retain their JSON meaning:
 
 - `null` or an omitted action override means inherit from Defaults;
+- `defaults.activeAction: null` or `""` means **No fallback**;
 - `null` or an omitted ordinary numeric Default means use its shipped value;
 - a blank ordinary numeric Default saves that built-in state, while `0` remains
   an explicit numeric zero;
