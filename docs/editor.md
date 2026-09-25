@@ -386,6 +386,8 @@ color in addition to text. Open it for the current configuration filename,
 the filename tooltip and Copy path without occupying the normal panel. Healthy
 connection copy is omitted because the trigger already communicates that state.
 The **Editor details** popover also includes its keyboard shortcut reference.
+It stays in front of the editor when it extends beyond the sidebar in a narrow
+desktop window, and its contents scroll when the window is short.
 When the editor is disconnected, using runtime fallback, or cannot save, the
 panel adds an explanation and **Copy diagnostics**. Those diagnostics include
 the full path, schema version, revision, generation, fingerprint, and disk state
