@@ -256,6 +256,34 @@ describe('configuration editor interactions', () => {
     await enterGroupAndCreate('URLs', 'URL')
   })
 
+  it('restores keyboard focus to the exited group when returning to root sections', async () => {
+    const user = userEvent.setup()
+    renderWithStore()
+
+    const root = screen.getByRole('navigation', { name: 'Configuration sections' })
+    const defaults = within(root).getByRole('button', { name: 'Defaults' })
+    defaults.focus()
+    await user.keyboard('{ArrowDown}')
+    const inserts = within(root).getByRole('button', { name: /^Inserts/ })
+    expect(inserts).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+    const actions = screen.getByRole('navigation', { name: 'Insert actions' })
+    const firstAction = within(actions).getAllByRole('option')[0]
+    await waitFor(() => expect(firstAction).toHaveFocus())
+    await user.keyboard('{Home}')
+
+    const allSections = within(actions).getByRole('button', { name: 'All sections' })
+    expect(allSections).toHaveFocus()
+    await user.keyboard('{Enter}')
+
+    const returnedRoot = screen.getByRole('navigation', { name: 'Configuration sections' })
+    const returnedInserts = within(returnedRoot).getByRole('button', { name: /^Inserts/ })
+    await waitFor(() => expect(returnedInserts).toHaveFocus())
+    await user.keyboard('{ArrowDown}')
+    expect(within(returnedRoot).getByRole('button', { name: /^URLs/ })).toHaveFocus()
+  })
+
   it('keeps root navigation in place and uses keyboard search within the selected group', async () => {
     const user = userEvent.setup()
     renderWithStore()

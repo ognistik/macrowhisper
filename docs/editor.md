@@ -25,15 +25,16 @@ editable control for `defaults.activeAction`; the Defaults General section does
 not repeat it. The picker shows the selected action name or **No fallback** and
 saves a selected action immediately. Choosing one sets the fallback without
 running or testing it. Brief save feedback stays beside the picker without
-moving the page. The header compacts on narrow screens, where controls can wrap
-to a second row, and the picker menu stays within the viewport.
+moving the page. The header keeps the controls on one row while they fit and
+wraps them when space runs out; the picker menu stays within the viewport.
 **No fallback** means no action runs as the runtime fallback:
 `null` or `""` in `defaults.activeAction` means no fallback, not inheritance or
 a reset to a built-in action. The control is unavailable while the configuration
 cannot be safely edited, such as when the file is invalid, the editor is
 disconnected, or migration is required.
 
-On desktop, a sidebar control hides and reveals the navigation sidebar. On
+On desktop, an icon button named **Hide sidebar** or **Show sidebar** hides and
+reveals the navigation sidebar. On
 mobile, **Menu** opens the sidebar as a drawer. Press **⌘K** to reveal the
 sidebar if needed and focus its search without changing scope: at the root it
 searches across all five action groups, and inside a group it searches that
@@ -75,10 +76,11 @@ Use the Up and Down arrows to move the keyboard highlight through visible
 sidebar entries and Return to open the highlighted destination. At the root,
 this includes Defaults and all five action groups; inside a group, it starts
 with **All sections**, then **New Insert** or **New URL** when shown, followed
-by the visible actions. Moving the
-pointer over a sidebar row clears the keyboard highlight. The current page
-marker stays quieter than the keyboard target. Choosing
-a group focuses its action list. Choosing an action keeps its row focused on
+by the visible actions. Moving the pointer over a sidebar row clears the
+keyboard highlight. The current page marker stays quieter than the keyboard
+target. Choosing a group focuses its action list; choosing **All sections**
+returns focus to that group's entry at the root, so the arrows can continue
+from there. Choosing an action keeps its row focused on
 desktop; on mobile, the navigation drawer closes and focus moves to the editor
 heading. Escape clears a nonempty query first. Press Escape again with an empty
 query to leave search on desktop or close the drawer and return focus to Menu

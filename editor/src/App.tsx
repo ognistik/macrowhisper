@@ -1498,6 +1498,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const searchReturnFocusRef = useRef<HTMLElement | null>(null)
   const pendingNavigationFocusRef = useRef<
     | { kind: 'group-actions'; group: ActionGroup }
+    | { kind: 'group-root'; group: ActionGroup }
     | { kind: 'action-row'; group: ActionGroup; name: string }
     | { kind: 'main-heading'; group?: ActionGroup }
     | null
@@ -1624,6 +1625,9 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
       if (railGroup !== destination.group) return
       const list = sidebarRef.current?.querySelector<HTMLElement>(`[data-action-group="${destination.group}"]`)
       target = list?.querySelector<HTMLElement>('[role="option"]') ?? list ?? null
+    } else if (destination.kind === 'group-root') {
+      if (railGroup) return
+      target = sidebarRef.current?.querySelector<HTMLElement>(`button[data-sidebar-destination="group"][data-action-group="${destination.group}"]`) ?? null
     } else if (destination.kind === 'action-row') {
       const buttons = sidebarRef.current?.querySelectorAll<HTMLElement>('[data-sidebar-destination="action"]') ?? []
       target = Array.from(buttons).find((button) => button.dataset.actionGroup === destination.group && button.dataset.actionName === destination.name) ?? null
@@ -2144,6 +2148,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   }
 
   const showSectionNavigation = () => {
+    if (railGroup) pendingNavigationFocusRef.current = { kind: 'group-root', group: railGroup }
     setRailGroup(null)
     updateSidebarSearch('')
   }
