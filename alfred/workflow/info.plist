@@ -87,7 +87,7 @@
 		<array>
 			<dict>
 				<key>destinationuid</key>
-				<string>37E6EFA2-0D9A-4A5A-A833-F81F6CA7FC8B</string>
+				<string>EC08BEAE-52E3-4F5D-B978-3201B251484F</string>
 				<key>modifiers</key>
 				<integer>0</integer>
 				<key>modifiersubtext</key>
@@ -135,6 +135,43 @@
 				<false/>
 			</dict>
 		</array>
+		<key>EC08BEAE-52E3-4F5D-B978-3201B251484F</key>
+		<array>
+			<dict>
+				<key>destinationuid</key>
+				<string>8BA1EB4F-47C6-42BD-8B21-8F24E0FFADC3</string>
+				<key>modifiers</key>
+				<integer>0</integer>
+				<key>modifiersubtext</key>
+				<string></string>
+				<key>sourceoutputuid</key>
+				<string>2831A2DD-D291-42CE-8BA5-43FA7677EB96</string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+			<dict>
+				<key>destinationuid</key>
+				<string>37E6EFA2-0D9A-4A5A-A833-F81F6CA7FC8B</string>
+				<key>modifiers</key>
+				<integer>0</integer>
+				<key>modifiersubtext</key>
+				<string></string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+			<dict>
+				<key>destinationuid</key>
+				<string>1CC04FF6-495A-49C6-BD87-E201E9FEAE9D</string>
+				<key>modifiers</key>
+				<integer>0</integer>
+				<key>modifiersubtext</key>
+				<string></string>
+				<key>sourceoutputuid</key>
+				<string>8426036E-B24E-44F7-935F-0CA54A947F29</string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+		</array>
 		<key>ECB51972-0915-4166-8C5F-0D790D0CD47C</key>
 		<array>
 			<dict>
@@ -162,17 +199,25 @@
 		<dict>
 			<key>config</key>
 			<dict>
-				<key>availableviaurlhandler</key>
+				<key>concurrently</key>
 				<false/>
-				<key>triggerid</key>
-				<string>mw</string>
+				<key>escaping</key>
+				<integer>0</integer>
+				<key>script</key>
+				<string>./macrowhisper\ alfred --utility open-editor</string>
+				<key>scriptargtype</key>
+				<integer>1</integer>
+				<key>scriptfile</key>
+				<string></string>
+				<key>type</key>
+				<integer>11</integer>
 			</dict>
 			<key>type</key>
-			<string>alfred.workflow.trigger.external</string>
+			<string>alfred.workflow.action.script</string>
 			<key>uid</key>
-			<string>7705963D-C476-424D-B528-23708223F608</string>
+			<string>8BA1EB4F-47C6-42BD-8B21-8F24E0FFADC3</string>
 			<key>version</key>
-			<integer>1</integer>
+			<integer>2</integer>
 		</dict>
 		<dict>
 			<key>config</key>
@@ -182,7 +227,7 @@
 				<key>escaping</key>
 				<integer>102</integer>
 				<key>script</key>
-				<string>./Macrowhisper\ Alfred "$1"</string>
+				<string>./macrowhisper\ alfred "$1"</string>
 				<key>scriptargtype</key>
 				<integer>1</integer>
 				<key>scriptfile</key>
@@ -251,6 +296,90 @@
 		<dict>
 			<key>config</key>
 			<dict>
+				<key>concurrently</key>
+				<false/>
+				<key>escaping</key>
+				<integer>0</integer>
+				<key>script</key>
+				<string>./macrowhisper\ alfred --utility copy-editor-link</string>
+				<key>scriptargtype</key>
+				<integer>1</integer>
+				<key>scriptfile</key>
+				<string></string>
+				<key>type</key>
+				<integer>11</integer>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.action.script</string>
+			<key>uid</key>
+			<string>1CC04FF6-495A-49C6-BD87-E201E9FEAE9D</string>
+			<key>version</key>
+			<integer>2</integer>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>conditions</key>
+				<array>
+					<dict>
+						<key>inputstring</key>
+						<string>{query}</string>
+						<key>matchcasesensitive</key>
+						<true/>
+						<key>matchmode</key>
+						<integer>0</integer>
+						<key>matchstring</key>
+						<string>editor-open</string>
+						<key>outputlabel</key>
+						<string>Open Editor</string>
+						<key>uid</key>
+						<string>2831A2DD-D291-42CE-8BA5-43FA7677EB96</string>
+					</dict>
+					<dict>
+						<key>inputstring</key>
+						<string>{query}</string>
+						<key>matchcasesensitive</key>
+						<true/>
+						<key>matchmode</key>
+						<integer>0</integer>
+						<key>matchstring</key>
+						<string>editor-copy</string>
+						<key>outputlabel</key>
+						<string>Copy Editor Link</string>
+						<key>uid</key>
+						<string>8426036E-B24E-44F7-935F-0CA54A947F29</string>
+					</dict>
+				</array>
+				<key>elselabel</key>
+				<string>Menu</string>
+				<key>hideelse</key>
+				<false/>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.utility.conditional</string>
+			<key>uid</key>
+			<string>EC08BEAE-52E3-4F5D-B978-3201B251484F</string>
+			<key>version</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>availableviaurlhandler</key>
+				<false/>
+				<key>triggerid</key>
+				<string>mw</string>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.trigger.external</string>
+			<key>uid</key>
+			<string>7705963D-C476-424D-B528-23708223F608</string>
+			<key>version</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
 				<key>action</key>
 				<integer>0</integer>
 				<key>argument</key>
@@ -304,6 +433,9 @@ function url_exists {
 }
 
 function notification {
+  case "${notifications-1}" in
+    0|false|False|FALSE|no|NO|off|OFF|'') return ;;
+  esac
   local -r notificator="$(find . -type f -name 'notificator')"
 
   if [[ -f "${notificator}" &amp;&amp; "$(/usr/bin/file --brief --mime-type "${notificator}")" == 'text/x-shellscript' ]]; then
@@ -599,6 +731,7 @@ This Alfred workflow lets you run your [Macrowhisper](https://by.afadingthought.
 - **Set as Active**: Make an action the current active action. Keep dictating over time and each new transcription will be sent to that action. You don’t have to start dictation immediately (but you can).
 - **Set as Active &amp; Dictate**: Make an action active and kick off dictation right away. An active action will not deactivate itself until you do it through the CLI, this workflow, or directly in Macrowhisper's configuration file.
 - **Execute Action**: Run the selected action using the last valid transcription result.
+- **Service and editor tools**: Type `mw :` to open or copy an editor link, manage the service, or reveal the configuration file.
 
 You can also trigger an optional update to the Keyboard Maestro macro that shows your current active action and Superwhisper’s mode in your menu bar.
 
@@ -614,12 +747,21 @@ Set these in the workflow’s configuration:
 - **Macrowhisper's Actions**: Pick your own actions in the dropdowns. You choose what each item does when you trigger it, with or without modifier keys.
 - **Dictation Mode** (optional): Superwhisper's “mode key” to use when starting or preparing to dictate. If you leave this blank, the workflow will NOT change Superwhisper’s mode.
   - To get the mode key: [open your Superwhisper’s mode JSON](https://superwhisper.com/docs/modes/switching-modes#deep-links) and copy the `key` for the mode you want. 
-- **KM Macro** (optional): Toggle this to trigger the "MW Mbar" Keyboard Maestro macro after setting an action active. This macro shows the active action and Superwhisper mode in your menu bar. You can download it from the [Macrowhisper's documentation](https://by.afadingthought.com/macrowhisper). It’s optional and not required for the workflow to function.
+- **KM Macro** (optional): Toggle this to trigger the "MW Mbar" Keyboard Maestro macro after setting an action active. This macro shows the active action and Superwhisper mode in your menu bar. You can download it [here](https://github.com/ognistik/macrowhisper/blob/main/samples/MWMbar.kmmacros). It’s optional and not required for the workflow to function.
+
+- **Notifications**: Turn this off to suppress notifications from the workflow, including tool results, errors, and update notices. Macrowhisper's own notifications are separate.
 
 ### Using the list and search
 - Type `@` to browse by category (URL, Shortcut, Insert, AppleScript, Shell). Keep typing to fuzzy-match category names and press Tab/Return to autocomplete (e.g., `@URL `).
 - After selecting a category (or if you don’t use `@`), type to fuzzy-search action names.
 - Each item’s subtitle shows the available actions for different keys:
+
+### Service and editor tools
+Type your workflow keyword (default `mw`) followed by `:` to see the tools menu immediately. All tools are listed; the workflow checks availability when you select one. **Open Editor** opens a fresh authenticated browser session. **Copy Editor Link** copies a fresh, short-lived, one-use link. Treat the copied link as a secret.
+
+Open Editor and Copy Editor Link require a running daemon and ready editor listener; failed commands report why. If editor hosting is disabled, use the CLI to change that preference; this workflow does not offer an enable control. **Start Service** leaves an already running Macrowhisper alone. **Stop Service** reports when nothing is running. **Restart Service** requires a loaded launchd job. **Reveal Configuration** opens the effective Macrowhisper configuration in Finder.
+
+The existing external trigger `mw` accepts `editor-open` to open the editor and `editor-copy` to copy its link. With no argument, it keeps opening the action menu. These commands require the Macrowhisper CLI on Alfred’s PATH.
 
 ### Superwhisper modes and dictation
 - When you choose an option that starts or prepares dictation, the workflow can set Superwhisper’s mode using the mode key.
@@ -632,12 +774,19 @@ Set these in the workflow’s configuration:
 - No actions listed: Check that `configPath` points to a valid configuration JSON and that the file is readable.</string>
 	<key>uidata</key>
 	<dict>
+		<key>1CC04FF6-495A-49C6-BD87-E201E9FEAE9D</key>
+		<dict>
+			<key>xpos</key>
+			<real>1040</real>
+			<key>ypos</key>
+			<real>55</real>
+		</dict>
 		<key>37E6EFA2-0D9A-4A5A-A833-F81F6CA7FC8B</key>
 		<dict>
 			<key>xpos</key>
-			<real>635</real>
+			<real>630</real>
 			<key>ypos</key>
-			<real>60</real>
+			<real>50</real>
 		</dict>
 		<key>3D5BAD80-AED2-48AE-BF82-1F7DAF653400</key>
 		<dict>
@@ -695,6 +844,13 @@ Set these in the workflow’s configuration:
 			<key>ypos</key>
 			<real>60</real>
 		</dict>
+		<key>8BA1EB4F-47C6-42BD-8B21-8F24E0FFADC3</key>
+		<dict>
+			<key>xpos</key>
+			<real>1170</real>
+			<key>ypos</key>
+			<real>25</real>
+		</dict>
 		<key>A8E727B0-CD53-434E-8F85-52FC30EAD1D0</key>
 		<dict>
 			<key>colorindex</key>
@@ -731,7 +887,16 @@ Set these in the workflow’s configuration:
 		<key>E8933CF2-E1D7-4ABB-A976-C45670B96A10</key>
 		<dict>
 			<key>xpos</key>
-			<real>805</real>
+			<real>815</real>
+			<key>ypos</key>
+			<real>50</real>
+		</dict>
+		<key>EC08BEAE-52E3-4F5D-B978-3201B251484F</key>
+		<dict>
+			<key>note</key>
+			<string>Route external trigger arguments</string>
+			<key>xpos</key>
+			<real>465</real>
 			<key>ypos</key>
 			<real>60</real>
 		</dict>
@@ -1038,9 +1203,28 @@ Set these in the workflow’s configuration:
 			<key>variable</key>
 			<string>dictateMode</string>
 		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<true/>
+				<key>required</key>
+				<false/>
+				<key>text</key>
+				<string>Enabled</string>
+			</dict>
+			<key>description</key>
+			<string>Show notifications for tool results, errors, and workflow updates.</string>
+			<key>label</key>
+			<string>Notifications</string>
+			<key>type</key>
+			<string>checkbox</string>
+			<key>variable</key>
+			<string>notifications</string>
+		</dict>
 	</array>
 	<key>version</key>
-	<string>1.0.2</string>
+	<string>1.0.3</string>
 	<key>webaddress</key>
 	<string>https://github.com/ognistik/macrowhisper/tree/main/alfred</string>
 </dict>
