@@ -175,31 +175,31 @@ export const defaultFieldGroups: Array<{ key: string; label: string; description
   {
     key: 'insertion',
     label: 'Insertion',
-    description: 'How text is placed into the frontmost application.',
+    description: '',
     fields: ['simEsc', 'simKeypress', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'actionDelay', 'simReturn', 'returnDelay'],
   },
   {
     key: 'clipboard',
     label: 'Clipboard',
-    description: 'Capture and restore behavior for the full action chain.',
+    description: '',
     fields: ['restoreClipboard', 'restoreClipboardDelay', 'clipboardStacking', 'clipboardAttachments', 'clipboardBuffer', 'clipboardIgnore'],
   },
   {
     key: 'recordings',
     label: 'Recordings',
-    description: 'Where processed recordings go and how long they remain available.',
+    description: 'Where recordings are stored, how long they remain available, and how long scheduled actions wait for a recording.',
     fields: ['watch', 'moveTo', 'history', 'scheduledActionTimeout'],
   },
   {
     key: 'scripts',
     label: 'Scripts and triggers',
-    description: 'Global defaults for script execution and trigger matching.',
+    description: '',
     fields: ['scriptAsync', 'scriptWaitTimeout', 'bypassModes', 'muteTriggers'],
   },
   {
     key: 'advanced',
     label: 'Advanced',
-    description: 'Settings that affect maintenance and diagnostic output.',
+    description: '',
     fields: ['icon', 'autoUpdateConfig', 'redactedLogs'],
   },
 ]
@@ -213,7 +213,7 @@ interface DefaultFieldLayoutGroup {
 
 const defaultFieldLayouts: Partial<Record<string, DefaultFieldLayoutGroup[]>> = {
   insertion: [
-    { key: 'before', label: 'Before the action', description: 'Prepare the frontmost app before Macrowhisper inserts anything.', fields: ['simEsc', 'actionDelay'] },
+    { key: 'before', label: 'Action start', description: 'Control what happens before an action begins.', fields: ['simEsc', 'actionDelay'] },
     { key: 'text', label: 'Text handling', description: 'Choose how text is entered and cleaned up at the insertion boundary.', fields: ['simKeypress', 'smartCasing', 'smartPunctuation', 'smartSpacing'] },
     { key: 'after', label: 'After insertion', description: 'Optional behavior after the Insert finishes.', fields: ['simReturn', 'returnDelay'] },
   ],
@@ -224,7 +224,7 @@ const defaultFieldLayouts: Partial<Record<string, DefaultFieldLayoutGroup[]>> = 
   ],
   scripts: [
     { key: 'execution', label: 'Script execution', description: 'Control whether script-like actions continue immediately or wait for completion.', fields: ['scriptAsync', 'scriptWaitTimeout'] },
-    { key: 'matching', label: 'Trigger matching', description: 'Choose which Superwhisper modes participate and whether triggers run at all.', fields: ['bypassModes', 'muteTriggers'] },
+    { key: 'matching', label: 'Processing and triggers', description: 'Choose which Superwhisper modes Macrowhisper processes and whether triggers are evaluated.', fields: ['bypassModes', 'muteTriggers'] },
   ],
 }
 

@@ -634,7 +634,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 .defaults-disclosure .disclosure-summary-meta { grid-column: 1; grid-row: 2; max-width: none; text-align: left; }
 .defaults-disclosure summary > svg { grid-column: 2; grid-row: 1 / span 2; align-self: center; transition-duration: 180ms; }
 .defaults-disclosure[open] summary { min-height: 58px; padding-bottom: 10px; }
-.defaults-screen .defaults-disclosure[open]:has(> .disclosure-body > .defaults-section-description) summary { min-height: 0; padding-bottom: 2px; }
+.defaults-screen .defaults-disclosure[open] summary { min-height: 0; padding-bottom: 2px; }
 .defaults-disclosure[open] .disclosure-summary-meta { display: none !important; }
 .defaults-disclosure .disclosure-body { padding: 0 0 6px; }
 .defaults-disclosure[open] .disclosure-body { animation: defaults-disclosure-in 180ms cubic-bezier(.22, 1, .36, 1); transform-origin: top; }

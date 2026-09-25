@@ -873,7 +873,7 @@ describe('configuration editor interactions', () => {
     renderWithStore()
 
     await user.click(screen.getByText('Insertion', { selector: 'strong' }))
-    expect(screen.getByRole('heading', { name: 'Before the action', level: 3 })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Action start', level: 3 })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Text handling', level: 3 })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'After insertion', level: 3 })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Return delay' })).toBeInTheDocument()
@@ -893,7 +893,7 @@ describe('configuration editor interactions', () => {
 
     await user.click(screen.getByText('Scripts and triggers', { selector: 'strong' }))
     expect(screen.getByRole('heading', { name: 'Script execution', level: 3 })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Trigger matching', level: 3 })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Processing and triggers', level: 3 })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Script wait timeout' })).toBeInTheDocument()
     await user.selectOptions(screen.getByRole('combobox', { name: 'Run scripts asynchronously' }), 'off')
     expect(screen.getByRole('textbox', { name: 'Script wait timeout' })).toBeInTheDocument()
