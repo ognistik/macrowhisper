@@ -169,7 +169,7 @@ export const defaultFieldGroups: Array<{ key: string; label: string; description
   {
     key: 'general',
     label: 'General behavior',
-    description: 'Set the fallback in the header; it runs when no trigger matches. Other settings here apply unless an action overrides them.',
+    description: '',
     fields: ['nextAction', 'disableUpdateCheck', 'muteNotifications'],
   },
   {
@@ -780,7 +780,7 @@ function defaultSectionSummary(sectionKey: string, snapshot: ConfigSnapshot, val
   const text = (field: string) => displayValue(effectiveValue(snapshot, valueFor, field))
   switch (sectionKey) {
     case 'general':
-      return `Fallback: ${effectiveActionLabel(snapshot, valueFor, 'activeAction')} · ${bool('disableUpdateCheck') ? 'Checks off' : 'Checks on'} · ${bool('muteNotifications') ? 'Notifications off' : 'Notifications on'}`
+      return `Next: ${effectiveActionLabel(snapshot, valueFor, 'nextAction')} · ${bool('disableUpdateCheck') ? 'Checks off' : 'Checks on'} · ${bool('muteNotifications') ? 'Notifications off' : 'Notifications on'}`
     case 'insertion':
       return `${bool('simEsc') ? 'Escape on' : 'Escape off'} · ${bool('simKeypress') ? 'Type characters' : 'Paste text'} · Smart text ${bool('smartCasing') && bool('smartPunctuation') && bool('smartSpacing') ? 'on' : 'custom'}`
     case 'clipboard':
@@ -1492,7 +1492,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const epochRef = useRef(0)
   const lifecyclePromiseRef = useRef<Promise<boolean> | null>(null)
   const pinRequestRef = useRef(0)
-  const mobileMenuRef = useRef<HTMLButtonElement>(null)
+  const sidebarToggleRef = useRef<HTMLButtonElement>(null)
   const sidebarRef = useRef<HTMLElement>(null)
   const globalSearchRef = useRef<HTMLInputElement>(null)
   const searchReturnFocusRef = useRef<HTMLElement | null>(null)
@@ -1614,7 +1614,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
       document.addEventListener('keydown', closeOnEscape)
       return () => document.removeEventListener('keydown', closeOnEscape)
     }
-    if (pendingNavigationFocusRef.current?.kind !== 'main-heading') mobileMenuRef.current?.focus()
+    if (pendingNavigationFocusRef.current?.kind !== 'main-heading') sidebarToggleRef.current?.focus()
   }, [isNarrow, mobileNavOpen])
 
   useEffect(() => {
@@ -2369,6 +2369,8 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
 
   const hasDrafts = Object.values(drafts).some((entry) => entry.status === 'dirty' || entry.status === 'saving' || entry.status === 'error')
   const hasSaveError = Object.values(drafts).some((entry) => entry.status === 'error') || Boolean(lifecycleError)
+  const sidebarIsOpen = isNarrow ? mobileNavOpen : !desktopSidebarCollapsed
+  const sidebarToggleLabel = sidebarIsOpen ? 'Hide sidebar' : 'Show sidebar'
   const exitSidebarSearch = () => {
     if (isNarrow) {
       searchReturnFocusRef.current = null
@@ -2482,13 +2484,11 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
 
       <main className="main-panel">
         <header className="topbar">
-          <button ref={mobileMenuRef} type="button" className="mobile-menu-button" aria-expanded={mobileNavOpen} aria-controls="configuration-navigation" onClick={() => setMobileNavOpen(true)}><GearIcon aria-hidden="true" /> Menu</button>
+          <button ref={sidebarToggleRef} type="button" className="sidebar-toggle" aria-label={sidebarToggleLabel} title={sidebarToggleLabel} aria-expanded={sidebarIsOpen} aria-controls="configuration-navigation" onClick={() => { if (isNarrow) setMobileNavOpen((open) => !open); else setDesktopSidebarCollapsed((collapsed) => !collapsed) }}>
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5" /><path d="M5.25 2.5v11" /></svg>
+          </button>
           <div className="breadcrumb"><span>Macrowhisper</span><span className="breadcrumb-separator">/</span><span>{screen === 'defaults' ? 'Defaults' : currentGroup?.label}</span>{currentAction && <><span className="breadcrumb-separator">/</span><strong title={selectedName}>{selectedName}</strong></>}</div>
           <div className="topbar-tools">
-            <button type="button" className="desktop-nav-toggle" aria-label={desktopSidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} title={desktopSidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} aria-expanded={!desktopSidebarCollapsed} aria-controls="configuration-navigation" onClick={() => setDesktopSidebarCollapsed((collapsed) => !collapsed)}>
-              <svg className="desktop-nav-toggle-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5" /><path d="M5.25 2.5v11" /></svg>
-              <span className="desktop-nav-toggle-label">{desktopSidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'}</span>
-            </button>
             <FallbackTopbarControl
               snapshot={snapshot}
               value={valueFor(['defaults', 'activeAction'])}
@@ -2642,7 +2642,7 @@ function DefaultsScreen({ snapshot, valueFor, drafts, textHandlers, setDraftValu
   return (
     <div className="screen-content defaults-screen">
       <div className="screen-intro">
-        <div><h1 tabIndex={-1}>Defaults</h1><p className="screen-description">Set the behavior shared by every action. Built-in marks what Macrowhisper ships with; Use built-in removes a custom value.</p></div>
+        <div><h1 tabIndex={-1}>Defaults</h1><p className="screen-description">Set shared behavior here. The fallback in the header runs when no trigger matches. Actions can override some settings. Built-in marks Macrowhisper’s original value.</p></div>
       </div>
       <div className="defaults-accordion">
         {defaultFieldGroups.map((section) => <DefaultSection key={section.key} {...sectionProps(section)} snapshot={snapshot} valueFor={valueFor} drafts={drafts} textHandlers={textHandlers} setDraftValue={setDraftValue} commitField={commitField} revertField={revertField} retryField={retryField} resyncField={resyncField} folderPickerPreview={folderPickerPreview} chooseDirectory={chooseDirectory} />)}
@@ -2664,7 +2664,7 @@ function DefaultSection({ section, open, onToggle, snapshot, valueFor, drafts, t
   return (
     <section className="settings-section">
       <Disclosure title={section.label} subtitle="" meta={summary} open={open} onToggle={onToggle} variant="defaults">
-        <p className="defaults-section-description">{section.description}</p>
+        {section.description && <p className="defaults-section-description">{section.description}</p>}
         <div className={layout ? 'field-list default-field-groups' : 'field-list'}>
           {layout ? layout.map((group) => {
             const headingId = `defaults-${section.key}-${group.key}`

@@ -328,6 +328,7 @@ describe('configuration editor interactions', () => {
     const user = userEvent.setup()
     renderWithStore()
 
+    expect(document.querySelector('header.topbar')?.firstElementChild).toBe(screen.getByRole('button', { name: 'Hide sidebar' }))
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }))
     expect(screen.queryByRole('navigation', { name: 'Configuration sections' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeInTheDocument()
@@ -382,7 +383,9 @@ describe('configuration editor interactions', () => {
     const user = userEvent.setup()
     renderWithStore()
 
-    const menu = screen.getByRole('button', { name: /Menu/ })
+    const menu = screen.getByRole('button', { name: 'Show sidebar' })
+    expect(document.querySelector('header.topbar')?.firstElementChild).toBe(menu)
+    expect(menu).toHaveAttribute('aria-expanded', 'false')
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
     const search = screen.getByRole('combobox', { name: 'Search all actions' })
     const navigation = await screen.findByRole('dialog', { name: 'Configuration navigation' })
@@ -720,6 +723,9 @@ describe('configuration editor interactions', () => {
     renderWithStore()
 
     expect(screen.getByRole('heading', { name: 'Defaults' })).toBeInTheDocument()
+    const generalSummary = screen.getByText('General behavior', { selector: 'strong' }).closest('summary')
+    expect(generalSummary).toHaveTextContent('Next:')
+    expect(generalSummary).not.toHaveTextContent('Fallback:')
     const insertionField = screen.getByRole('combobox', { name: 'Simulate Escape' })
     expect(insertionField.closest('details')).not.toHaveAttribute('open')
     await user.click(screen.getByText('Insertion', { selector: 'strong' }))
@@ -2941,8 +2947,9 @@ describe('configuration editor interactions', () => {
     installMediaQuery(true)
     const user = userEvent.setup()
     renderWithStore()
-    const menu = screen.getByRole('button', { name: /Menu/ })
+    const menu = screen.getByRole('button', { name: 'Show sidebar' })
     await user.click(menu)
+    expect(menu).toHaveAttribute('aria-expanded', 'true')
 
     const sidebar = screen.getByRole('dialog', { name: 'Configuration navigation' })
     expect(sidebar).toHaveAttribute('aria-modal', 'true')

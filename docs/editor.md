@@ -19,6 +19,12 @@ The connected, writable slice covers Defaults, Inserts, and URLs:
 | URLs | Create, duplicate, rename, edit, and delete URL actions. Edit the URL, opening choices, configured overrides, conditions, triggers, and chain links. Conditions label the URL-content target **Payload**, as they do for Inserts. A real line feed is allowed inside the replacement portion of a complete supported placeholder; line breaks elsewhere remain visible for repair and block saving rather than being silently removed. |
 | Shortcuts, Shell, AppleScript | Names and counts come from the authenticated live snapshot, but the type-specific panels remain read-only until their editor slices are implemented. In the standalone Vite preview, these values are fixtures. |
 
+The Defaults page begins with this introduction: “Set shared behavior here.
+The fallback in the header runs when no trigger matches. Actions can override
+some settings. Built-in marks Macrowhisper’s original value.” The General
+behavior section has no description; its collapsed summary shows the settings
+inside it rather than repeating the fallback from the header.
+
 The compact, sticky header keeps a **Fallback** picker (accessible name
 **Current fallback action**) visible on every editor screen. This is the only
 editable control for `defaults.activeAction`; the Defaults General section does
@@ -33,11 +39,13 @@ a reset to a built-in action. The control is unavailable while the configuration
 cannot be safely edited, such as when the file is invalid, the editor is
 disconnected, or migration is required.
 
-On desktop, an icon button named **Hide sidebar** or **Show sidebar** hides and
-reveals the navigation sidebar. On
-mobile, **Menu** opens the sidebar as a drawer. Press **⌘K** to reveal the
-sidebar if needed and focus its search without changing scope: at the root it
-searches across all five action groups, and inside a group it searches that
+One icon-only sidebar toggle appears before the breadcrumbs at every width. It
+has no persistent square border and shows an indication on hover or keyboard
+focus. Its accessible name is **Hide sidebar** or **Show sidebar**, according
+to its state. On desktop, it collapses or reveals the navigation rail; at
+narrow widths, it opens or closes the navigation drawer. Press **⌘K** to reveal
+the sidebar if needed and focus its search without changing scope: at the root
+it searches across all five action groups, and inside a group it searches that
 group's actions. Focusing an empty search leaves the current sidebar contents
 in place. Names from every action group can still appear in the Defaults,
 Insert, and URL pickers.
@@ -83,9 +91,9 @@ returns focus to that group's entry at the root, so the arrows can continue
 from there. Choosing an action keeps its row focused on
 desktop; on mobile, the navigation drawer closes and focus moves to the editor
 heading. Escape clears a nonempty query first. Press Escape again with an empty
-query to leave search on desktop or close the drawer and return focus to Menu
-on mobile. When an Insert or URL action row has keyboard focus, Delete or
-Backspace opens its existing deletion confirmation; these keys do not delete
+query to leave search on desktop or close the drawer and return focus to the
+sidebar toggle at narrow widths. When an Insert or URL action row has keyboard
+focus, Delete or Backspace opens its existing deletion confirmation; these keys do not delete
 while typing in search or another field. Number-key shortcuts for opening
 Defaults, groups, or actions are not available.
 
