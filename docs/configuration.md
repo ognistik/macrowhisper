@@ -203,7 +203,9 @@ text. In URL, Shortcut, Shell, and AppleScript actions, it canonicalizes only
 placeholder regex replacement text; ordinary URL and script text keeps its
 literal meaning. A single Macrowhisper `\n` in a replacement means a line
 break, and doubled `\\n` requests the literal characters `\n`. The migration
-preserves the previous output of version 2 actions. See
+preserves the previous output of version 2 actions. Canonicalization preserves
+literal backslashes immediately before a raw line feed; for CRLF, it keeps the
+carriage return and encodes the line feed with the v3 token. See
 [Placeholders and context](placeholders-and-context.md#escapes-and-replacement-line-breaks).
 Already-version-3 files keep their existing action text on load. Editing a
 replacement writes its canonical spelling; saving an unrelated setting does

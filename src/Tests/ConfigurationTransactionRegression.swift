@@ -714,9 +714,52 @@ private func runConfigurationTransactionRegressionTests() throws {
         "{{swResult||x||y\\n||ignored}}",
         "dynamic replacements keep their complete stages when a trailing stage is ignored"
     )
+
+    for slashCount in 0...8 {
+        let source = "before" + String(repeating: "\\", count: slashCount) + "\nafter"
+        let v3Insert = canonicalizeMacrowhisperInsertAction(source)
+        assertEqual(
+            decodeMacrowhisperNewlineEscapes(v3Insert),
+            source,
+            "v3 Insert preserves a raw LF after a run of \(slashCount) backslashes"
+        )
+
+        let legacyInsert = canonicalizeLegacyMacrowhisperInsertAction(source)
+        assertEqual(
+            decodeMacrowhisperNewlineEscapes(legacyInsert),
+            source,
+            "legacy Insert preserves a raw LF after a run of \(slashCount) backslashes"
+        )
+
+        let replacement = "{{swResult||x||before" + String(repeating: "\\", count: slashCount) + "\nafter}}"
+        for legacy in [false, true] {
+            let canonical = canonicalizePlaceholderReplacementNewlines(replacement, legacy: legacy)
+            assertEqual(
+                decodeMacrowhisperNewlineEscapes(canonical),
+                replacement,
+                "placeholder replacement preserves a raw LF after \(slashCount) backslashes (legacy: \(legacy))"
+            )
+        }
+    }
+
+    for slashCount in 0...8 {
+        let legacy = "before" + String(repeating: "\\", count: slashCount) + "nafter"
+        let expected = legacy.replacingOccurrences(of: "\\n", with: "\n")
+        let migrated = canonicalizeLegacyMacrowhisperInsertAction(legacy)
+        assertEqual(
+            decodeMacrowhisperNewlineEscapes(migrated),
+            expected,
+            "legacy Insert preserves prior behavior for \(slashCount) backslashes before n"
+        )
+    }
+
     let urlCRLFReplacement = "{{swResult||x||before\r\nafter\r}}"
     let canonicalCRLFReplacement = canonicalizePlaceholderReplacementNewlines(urlCRLFReplacement, legacy: false)
-    assertEqual(canonicalCRLFReplacement, urlCRLFReplacement, "CRLF and standalone CR stay unchanged")
+    assertEqual(
+        canonicalCRLFReplacement,
+        "{{swResult||x||before\r\\nafter\r}}",
+        "replacement CRLF is canonicalized while retaining CR and standalone CR"
+    )
     assertEqual(decodeMacrowhisperNewlineEscapes(canonicalCRLFReplacement), urlCRLFReplacement, "v3 decoder restores the original replacement control bytes")
     let v3RawBytes = String(decoding: try Data(contentsOf: v3RawPath), as: UTF8.self)
     assertTrue(v3RawBytes.contains(#""action" : "before\\nafter""#) || v3RawBytes.contains(#""action": "before\\nafter""#), "v3 JSON writes a double escaped newline token")

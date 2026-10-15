@@ -45,26 +45,37 @@ func decodeMacrowhisperNewlineEscapes(_ value: String) -> String {
 }
 
 /// Converts raw control newlines in an Insert action to the canonical v3
-/// token.  Existing backslash runs are deliberately left untouched; this is
-/// a persistence-layer operation, not runtime escape decoding.
+/// token. Existing backslash runs stay unchanged except immediately before a
+/// raw LF, where they are doubled so decoding preserves them. This is a
+/// persistence-layer operation, not runtime escape decoding.
 func canonicalizeMacrowhisperInsertAction(_ value: String) -> String {
     var result = String()
     result.reserveCapacity(value.count)
 
-    let characters = Array(value)
+    // Unicode scalars distinguish CR from LF when Swift groups CRLF as one
+    // extended grapheme Character.
+    let characters = Array(value.unicodeScalars)
     var index = 0
     while index < characters.count {
-        if characters[index] == "\r" {
-            if index + 1 < characters.count, characters[index + 1] == "\n" {
+        if characters[index] == "\\" {
+            let start = index
+            while index < characters.count, characters[index] == "\\" { index += 1 }
+            let slashCount = index - start
+            if index < characters.count, characters[index] == "\n" {
+                // Preserve preceding literal backslashes under the odd/even
+                // decoder while turning the raw LF into one newline token.
+                result += String(repeating: "\\", count: slashCount * 2 + 1) + "n"
                 index += 1
+            } else {
+                result += String(repeating: "\\", count: slashCount)
             }
-            result += "\\n"
         } else if characters[index] == "\n" {
             result += "\\n"
+            index += 1
         } else {
-            result.append(characters[index])
+            result.unicodeScalars.append(characters[index])
+            index += 1
         }
-        index += 1
     }
     return result
 }
@@ -75,47 +86,37 @@ func canonicalizeMacrowhisperInsertAction(_ value: String) -> String {
 /// Expanding each legacy run to the equivalent odd v3 run keeps that behavior
 /// for configurations that opt out of automatic on-disk migration.
 func canonicalizeLegacyMacrowhisperInsertAction(_ value: String) -> String {
-    let characters = Array(value)
+    let characters = Array(value.unicodeScalars)
     var result = String()
     result.reserveCapacity(value.count)
 
     var index = 0
     while index < characters.count {
-        if characters[index] == "\r" {
-            if index + 1 < characters.count, characters[index + 1] == "\n" {
+        if characters[index] == "\\" {
+            let start = index
+            while index < characters.count, characters[index] == "\\" { index += 1 }
+            let slashCount = index - start
+            if index < characters.count, characters[index] == "n" {
+                // Legacy Insert execution replaced every matching newline
+                // token, including one at the end of an even-length run.
+                // Encode that result through the v3 odd/even parser.
+                result += String(repeating: "\\", count: max(1, slashCount * 2 - 1)) + "n"
                 index += 1
+            } else if index < characters.count, characters[index] == "\n" {
+                // A raw legacy LF already meant an LF. Preserve preceding
+                // literal backslashes while spelling it as a v3 token.
+                result += String(repeating: "\\", count: slashCount * 2 + 1) + "n"
+                index += 1
+            } else {
+                result += String(repeating: "\\", count: slashCount)
             }
+        } else if characters[index] == "\n" {
             result += "\\n"
             index += 1
-            continue
-        }
-        if characters[index] == "\n" {
-            result += "\\n"
-            index += 1
-            continue
-        }
-        guard characters[index] == "\\" else {
-            result.append(characters[index])
-            index += 1
-            continue
-        }
-
-        var slashCount = 0
-        while index < characters.count, characters[index] == "\\" {
-            slashCount += 1
+        } else {
+            result.unicodeScalars.append(characters[index])
             index += 1
         }
-        guard index < characters.count, characters[index] == "n" else {
-            result.append(String(repeating: "\\", count: slashCount))
-            continue
-        }
-
-        // The old replacement removed one slash for every `\\n` token.  A
-        // v3 run of 2n-1 slashes produces n-1 literal slashes plus a line
-        // feed under odd/even decoding.
-        result.append(String(repeating: "\\", count: max(1, slashCount * 2 - 1)))
-        result.append("n")
-        index += 1
     }
 
     return result
@@ -187,7 +188,9 @@ func canonicalizePlaceholderReplacementNewlines(_ action: String, legacy: Bool) 
     }
 
     func rewriteReplacement(_ value: String) -> String {
-        let input = Array(value)
+        // Scalar iteration keeps LF distinct when Swift groups CRLF as one
+        // extended grapheme Character.
+        let input = Array(value.unicodeScalars)
         var output = String()
         var index = 0
         while index < input.count {
@@ -214,7 +217,7 @@ func canonicalizePlaceholderReplacementNewlines(_ action: String, legacy: Bool) 
             if input[index] == "\n" {
                 output += "\\n"
             } else {
-                output.append(input[index])
+                output.unicodeScalars.append(input[index])
             }
             index += 1
         }
