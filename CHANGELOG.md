@@ -4,6 +4,7 @@
 
 ### Added
 * Added privacy-safe `[PasteDiagnostic]` logging for paste events, clipboard writes and restoration, timing, and bounded post-paste accessibility observations.
+* Added privacy-safe recording startup phase logs to help locate future daemon crashes, including native-object cleanup boundaries.
 * **Preferred editor port:** `--set-editor-port`, `--get-editor-port`, and `--reset-editor-port` manage a user-defaults preference. A running daemon moves its editor listener immediately without restarting transcription automation, and reports the actual loopback address when it falls back from an occupied port.
 * **Alfred tools menu:** `mw :` immediately lists all editor, service, and configuration actions without a status row; actions check state when selected and report errors directly. Open Editor and Copy Editor Link are separate actions, and editor hosting remains CLI-only to enable or disable. The existing `mw` external trigger accepts `editor-copy` to copy a fresh editor link while keeping its default behavior when no argument is supplied. Starting an already running daemon leaves it running; stopping an already stopped daemon reports that state.
 
@@ -24,6 +25,9 @@
   a meeting recording for an action command.
 
 ### Fixed
+* Serialized native clipboard transactions and their temporary-object cleanup across watcher, polling, and CLI execution to prevent concurrent access to shared pasteboard state.
+* Fixed a clipboard-monitor teardown crash when its final reference was released on its own session queue.
+* Fixed late main-thread focus reads racing with callers that had already timed out.
 * Improved text-field detection in Chromium browsers and Electron apps that enable accessibility information on demand. Avoids repeated failed focus lookups delaying pastes when the receiving app does not expose a focused field. ([#33](https://github.com/ognistik/macrowhisper/issues/33))
 * When dictation starts outside a text field, Superwhisper's brief clipboard replacement and restoration no longer appear in `{{clipboardContext}}` as user copies. Macrowhisper recognizes only the exact adjacent restore sequence, so ordinary clipboard changes at startup remain available as context.
 * Restarting the service with a current configuration no longer rewrites the file or replaces its recovery backup. Configuration creation, version migration, and ordinary editor saves now use one centralized backup policy: migrations keep one immutable pre-version snapshot, while real edits keep the rolling recovery snapshot.

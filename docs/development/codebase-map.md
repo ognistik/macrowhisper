@@ -186,6 +186,12 @@ Release and installation packaging move that same resource tree into
 
 ### 5. Clipboard and Context Capture
 
+#### [src/macrowhisper/Utils/ClipboardAccess.swift](../../src/macrowhisper/Utils/ClipboardAccess.swift)
+- Serializes complete native clipboard reads and writes across watcher, polling,
+  restoration, attachment handoff, and CLI execution with one recursive lock
+- Drains local autorelease pools before releasing the native access lock; only
+  value snapshots cross this boundary, with no monitor queue waits or callbacks
+
 #### [src/macrowhisper/Utils/ClipboardMonitor.swift](../../src/macrowhisper/Utils/ClipboardMonitor.swift)
 - Maintains two clipboard layers:
   - lightweight global history for pre-recording context
@@ -252,6 +258,8 @@ Release and installation packaging move that same resource tree into
 - Start and poll native folder selection in connected mode while keeping the fixture preview explicitly non-filesystem-backed
 
 ### 9. Supporting Infrastructure
+- [src/macrowhisper/Utils/MainThreadRead.swift](../../src/macrowhisper/Utils/MainThreadRead.swift): bounded main-thread context reads with synchronized result publication and cancellation after timeout
+- [src/macrowhisper/Utils/RuntimeDiagnostics.swift](../../src/macrowhisper/Utils/RuntimeDiagnostics.swift): privacy-safe recording phase markers before work, before local autorelease cleanup, and after cleanup
 - [src/macrowhisper/Utils/SchemaManager.swift](../../src/macrowhisper/Utils/SchemaManager.swift): finds a local schema and manages `$schema` references without requiring network access
 - [src/macrowhisper/History/HistoryManager.swift](../../src/macrowhisper/History/HistoryManager.swift): deletes old recording folders based on `defaults.history`
 - [src/macrowhisper/Utils/ServiceManager.swift](../../src/macrowhisper/Utils/ServiceManager.swift): install/start/stop/restart/uninstall for launchd service mode
