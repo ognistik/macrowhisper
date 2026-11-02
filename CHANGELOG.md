@@ -11,26 +11,44 @@
 ### Improved
 * The Alfred workflow now lets you turn off its notifications when you prefer a quieter experience.
 * Active configuration-editor tabs extend their eight-hour idle session deadline, avoiding a routine cutoff while the tab stays connected. An old tab retains unsaved drafts if a port change disconnects it.
-* **Literal voice suffix triggers:** prefix a voice phrase with `*` (or `!*` for an exception) to match and remove it at the end of the original transcription without writing raw regex. Suffix cleanup removes connector punctuation while preserving existing sentence endings or carrying over the command's final punctuation, and the configuration editor now exposes Beginning and End placement directly.
-* XML placeholders now support the same transforms and ordered regex replacements as other text placeholders, including `raw:` and `json:` forms. Extracted XML is removed consistently from both `llmResult` and `result` before `{{swResult}}` is resolved, and the editor can configure the new XML pipeline directly.
-* **Configuration version 3 makes Insert escaping predictable.** Macrowhisper Insert text uses `\n` for a line break and `\\n` for a literal backslash followed by `n`; their JSON spellings are `\\n` and `\\\\n`. Existing version 1 and 2 files migrate sequentially when automatic updates are enabled, with a pre-v3 backup before the file is rewritten.
 * The configuration editor keeps older files read-only and offers an explicit update to version 3. Users who manage updates manually are reminded when the background service starts; normal CLI actions and live reloads do not interrupt work with that notification.
+* The configuration editor exposes Beginning and End placement for voice triggers, and can configure XML placeholder formatting and replacement rules.
 * The Insert editor now shows ordinary custom text with real line breaks while keeping complete placeholders inline. Returns typed inside a placeholder are normalized to `\n` when the edit is saved, without rewriting text under the cursor.
-* `--check-updates` now prints whether Macrowhisper is current, an update is available, or the check failed. Normal results no longer send users to the logs, while failures include the exact diagnostic log path and return a nonzero exit status.
-* Recording monitoring now recognizes non-empty `.wav` and `.ogg` files for audio arrival, cancellation detection, and the no-audio timeout.
-* Automatic processing, implicit latest-recording selection, and folder lookup
-  commands skip recordings whose metadata `kind`, after trimming surrounding
-  whitespace, matches `meeting` without regard to case. Other kinds and missing
-  `kind` values follow normal selection rules; an explicit `--meta` can select
-  a meeting recording for an action command.
 
 ### Fixed
 * Serialized native clipboard transactions and their temporary-object cleanup across watcher, polling, and CLI execution to prevent concurrent access to shared pasteboard state.
 * Fixed a clipboard-monitor teardown crash when its final reference was released on its own session queue.
 * Fixed late main-thread focus reads racing with callers that had already timed out.
 * Improved text-field detection in Chromium browsers and Electron apps that enable accessibility information on demand. Avoids repeated failed focus lookups delaying pastes when the receiving app does not expose a focused field. ([#33](https://github.com/ognistik/macrowhisper/issues/33))
-* When dictation starts outside a text field, Superwhisper's brief clipboard replacement and restoration no longer appear in `{{clipboardContext}}` as user copies. Macrowhisper recognizes only the exact adjacent restore sequence, so ordinary clipboard changes at startup remain available as context.
-* Restarting the service with a current configuration no longer rewrites the file or replaces its recovery backup. Configuration creation, version migration, and ordinary editor saves now use one centralized backup policy: migrations keep one immutable pre-version snapshot, while real edits keep the rolling recovery snapshot.
+
+---
+## [v2.3.0](https://github.com/ognistik/macrowhisper/releases/tag/v2.3.0) - 2026/10/15
+
+This update supports Superwhisper's new audio format and keeps meeting recordings out of your normal dictation workflow.
+
+### Superwhisper compatibility
+* Supports Superwhisper's new OGG recordings while continuing to work with WAV recordings.
+* Ignores meeting recordings during automatic processing and when choosing your latest dictation, so meetings do not accidentally run your dictation actions. You can still choose a meeting recording manually with `--meta`.
+
+### Added
+* **Voice commands at the end of a dictation:** use a leading `*` in `triggerVoice` to match a spoken command at the end. For example:
+
+  ```json
+  "triggerVoice": "*send it"
+  ```
+
+  Say **“This is a dictation, send it.”** to trigger the action. Macrowhisper removes “send it” and leaves **“This is a dictation.”** for the action to use. For an insert action with `simReturn` enabled, this lets you dictate a message and say “send it” to insert it and press Return. See [voice triggers](https://github.com/ognistik/macrowhisper/blob/v2.3.0/docs/triggers-and-conditions.md#triggervoice) for more examples and exceptions.
+
+### Improved
+* **Configuration version 3:** clearer rules for line breaks and literal backslashes in Insert text. Older configurations upgrade with a backup before each version change, preserving their previous action output. If you have automatic configuration updates turned off, your file stays unchanged; run `--update-config` before using CLI commands that save configuration changes. See [configuration upgrades](https://github.com/ognistik/macrowhisper/blob/v2.3.0/docs/configuration.md#action-newline-escaping-in-version-3) for details.
+* XML placeholders now support text formatting and find-and-replace rules, including `raw:` and `json:` forms. Extracted XML is consistently removed from the remaining transcription text.
+* `--check-updates` now tells you directly whether you are up to date, an update is available, or the check failed. If it fails, it shows where to find the details.
+
+### Fixed
+* Log entries no longer overwrite each other when several parts of Macrowhisper run at once.
+* Restarting the service or running `--update-config` leaves an up-to-date configuration unchanged. Configuration upgrades stop safely if a backup cannot be saved.
+* Configuration monitoring no longer restarts after it has been stopped.
+* Fixed stray text appearing in `{{clipboardContext}}` when dictation starts outside a text field. Content you copy yourself is still kept.
 
 ---
 ## [v2.2.0](https://github.com/ognistik/macrowhisper/releases/tag/v2.2.0) - 2026/09/04
