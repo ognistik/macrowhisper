@@ -17,6 +17,7 @@
 * The Insert editor now shows ordinary custom text with real line breaks while keeping complete placeholders inline. Returns typed inside a placeholder are normalized to `\n` when the edit is saved, without rewriting text under the cursor.
 
 ### Fixed
+* Macrowhisper now waits for Superwhisper 3.4.0 or later to finish voice-only Realtime dictation before running an action.
 * Serialized native clipboard transactions and their temporary-object cleanup across watcher, polling, and CLI execution to prevent concurrent access to shared pasteboard state.
 * Fixed a clipboard-monitor teardown crash when its final reference was released on its own session queue.
 * Fixed late main-thread focus reads racing with callers that had already timed out.
