@@ -90,6 +90,22 @@ private func runSmartInsertBoundaryRegressionTests() {
         "zero-width joiner is classified as an ignorable boundary character"
     )
 
+    assertEqual(
+        SmartInsertBoundary.effectiveLeftContextCharacter(leftCharacter: "❯", leftLinePrefix: "❯ "),
+        nil,
+        "a prompt without text has no preceding prose"
+    )
+    assertEqual(
+        SmartInsertBoundary.effectiveLeftContextCharacter(leftCharacter: "❯", leftLinePrefix: "❯ hello❯"),
+        "o",
+        "a prompt delimiter does not hide existing prose"
+    )
+    assertEqual(
+        SmartInsertBoundary.effectiveRightContextCharacter(in: "❯ Hello"),
+        "H",
+        "right context skips the prompt delimiter"
+    )
+
     assertTrue(
         SmartInsertBoundary.isLineStartBoundary(nil),
         "nil left boundary is treated as line start"

@@ -2,6 +2,14 @@
 
 ## UNRELEASED
 
+### Improved
+* The background service now runs from a stable location in `~/Library/Application Support/Macrowhisper/runtime/` to help macOS retain Accessibility permission across Homebrew upgrades. Run `macrowhisper --restart-service` after upgrading. macOS may ask you to authorize the new location once.
+* `--service-status` now shows the CLI and running daemon versions, the service executable path, and when to restart to refresh the service copy.
+
+### Fixed
+* Smart casing now treats an empty `❯` prompt as the start of a sentence and still recognizes text you’ve already typed after the prompt. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
+* Smart casing, spacing, and punctuation now treat a field as empty when its Accessibility value matches its placeholder and the cursor is at the end. This can prevent an unwanted lowercase letter or leading space in web apps. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
+
 ---
 ## [v2.3.1](https://github.com/ognistik/macrowhisper/releases/tag/v2.3.1) - 2026/11/19
 

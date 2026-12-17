@@ -118,6 +118,8 @@ If Accessibility is unavailable or the insertion context is low-confidence, smar
 
 When the context is available, smart casing lowercases a mid-sentence first letter and uppercases strong sentence or line starts while preserving headings, lists, `I`, and all-uppercase words. Smart punctuation removes conflicting boundary punctuation, including terminal `.`, `!`, or `?` when text is being continued, and does not add punctuation. Smart spacing adjusts word and wrapper boundaries without adding a space where whitespace already exists. Macrowhisper trims surrounding whitespace from the text before these checks.
 
+Prompt delimiters such as `❯` are skipped when looking for preceding text. A prompt with no preceding prose behaves as a line start, while text after the prompt still supplies a continuation boundary. If the focused field's accessibility value matches its own `AXPlaceholderValue` and the collapsed caret is at the end, the smart features treat the field as empty. A single trailing newline or supported invisible layout character is allowed, including a CRLF newline. Fields that do not expose matching placeholder information retain their normal context. An actual value identical to the placeholder at the same caret position is indistinguishable through these attributes.
+
 If an insert also chains with `nextAction`, any required `simReturn` happens before Macrowhisper starts the next step.
 
 The first action selected for a chain controls clipboard stacking and attachment handoff for the whole chain. A later action's override takes effect when that action is invoked as the root action of a separate run.

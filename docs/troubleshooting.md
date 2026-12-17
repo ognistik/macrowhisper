@@ -270,9 +270,18 @@ state and `--version-clear` removes it.
 
 `--service-status` reports the launchd plist, running state, resolved binary,
 and saved config path. `--status` checks the daemon socket and returns a
-not-running response when no daemon is available. `--start-service` installs
-or updates the plist and stops an existing manual daemon before bootstrapping
-launchd. `--uninstall-service` stops the launchd job and removes only the
-plist; the binary, config, and logs remain until removed separately.
+not-running response when no daemon is available. `--start-service` refreshes
+the managed runtime copy and plist and stops an existing manual daemon before
+bootstrapping launchd. `--uninstall-service` stops the launchd job and removes
+the plist and managed runtime directory. The original installation, config,
+and logs remain.
+
+After upgrading, run `macrowhisper --restart-service` to refresh the service
+copy. If insertion or app context stops working after migration, check
+System Settings → Privacy & Security → Accessibility for
+`~/Library/Application Support/Macrowhisper/runtime/bin/macrowhisper`.
+macOS may ask you to authorize this new path once. A consistent signed identity
+helps retain permission across later updates, but macOS may still request it.
+The foreground command continues to use the executable you invoke.
 
 ---
