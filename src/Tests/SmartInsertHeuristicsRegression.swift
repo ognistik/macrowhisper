@@ -9,6 +9,50 @@ private func assertEqual<T: Equatable>(_ actual: T, _ expected: T, _ label: Stri
 }
 
 private func runSmartInsertHeuristicsRegressionTests() {
+    let placeholder = "Type a message"
+    for suffix in ["", "\n", "\r", "\r\n", "\u{2028}", "\u{2029}", "\u{200B}", "\u{2060}", "\u{FEFF}"] {
+        let value = placeholder + suffix
+        for location in [placeholder.utf16.count, value.utf16.count] {
+            assertEqual(
+                SmartInsertHeuristics.isEmptyPlaceholderValue(
+                    value: value, placeholder: placeholder, selectionLocation: location, selectionLength: 0
+                ),
+                true,
+                "matching placeholder with an allowed trailing sentinel at UTF-16 offset \(location)"
+            )
+        }
+    }
+    assertEqual(
+        SmartInsertHeuristics.isEmptyPlaceholderValue(
+            value: "👋 café\n", placeholder: "👋 café", selectionLocation: 7, selectionLength: 0
+        ),
+        true,
+        "placeholder caret offsets use UTF-16"
+    )
+    let rejectedPlaceholderCases: [(String, String?, Int, Int)] = [
+        (placeholder, nil, 14, 0),
+        ("", "", 0, 0),
+        ("  ", "  ", 2, 0),
+        ("\u{200B}", "\u{200B}", 1, 0),
+        (placeholder, placeholder, 3, 0),
+        (placeholder, placeholder, 14, 1),
+        (placeholder + "!", placeholder, 15, 0),
+        (placeholder + " ", placeholder, 15, 0),
+        (placeholder + "\t", placeholder, 15, 0),
+        (placeholder + "\n\n", placeholder, 16, 0),
+        (" " + placeholder, placeholder, 15, 0),
+        ("Type a different message", placeholder, 24, 0)
+    ]
+    for (value, hint, location, length) in rejectedPlaceholderCases {
+        assertEqual(
+            SmartInsertHeuristics.isEmptyPlaceholderValue(
+                value: value, placeholder: hint, selectionLocation: location, selectionLength: length
+            ),
+            false,
+            "ambiguous or differing placeholder evidence is rejected"
+        )
+    }
+
     let stableRootSelection = SmartInsertHeuristics.BrowserRootSelectionEvidence(
         selectionLocation: 29,
         selectionLength: 0,

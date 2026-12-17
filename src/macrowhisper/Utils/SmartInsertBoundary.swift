@@ -19,7 +19,7 @@ enum SmartInsertBoundary {
     }
 
     static func isSkippableTrailingDelimiterForBoundary(_ character: Character) -> Bool {
-        let delimiters = "*_~`()[]{}<>\"'“”‘’«»‹›"
+        let delimiters = "*_~`()[]{}<>\"'“”‘’«»‹›❯"
         return delimiters.contains(character)
     }
 

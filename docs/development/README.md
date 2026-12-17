@@ -257,6 +257,15 @@ swiftc -parse-as-library <compile-inputs> -o .build/regressions/<runner>
 .build/regressions/<runner>
 ```
 
+The service runtime regression uses the signed Release binary as an input.
+It stages copies under a temporary directory and exercises replacement,
+failure handling, and uninstall without loading a LaunchAgent.
+
+```bash
+swiftc -parse-as-library src/macrowhisper/Utils/ServiceRuntime.swift src/Tests/ServiceRuntimeRegression.swift -o .build/regressions/service-runtime
+.build/regressions/service-runtime .build/local-xcode/Build/Products/Release/macrowhisper
+```
+
 The compile inputs and runner names are:
 
 | Runner | Compile inputs |

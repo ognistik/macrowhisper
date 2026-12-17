@@ -757,6 +757,7 @@ private struct InputInsertionContextSnapshot {
     let depth: Int
     let neighborhood: String
     let fullText: String
+    var isPlaceholderValue: Bool = false
 }
 
 private struct BrowserInsertionCandidateCacheEntry {
@@ -883,7 +884,7 @@ private func readInputInsertionContext(insertionText: String?, diagnostics: Past
 
     let isBrowserApp = appVocabularyBrowserBundleIds.contains(frontApp.bundleIdentifier ?? "")
     let rootHash = CFHash(element)
-    let shouldInspectDescendants = isBrowserApp && shouldInspectBrowserDescendants(rootSnapshot)
+    let shouldInspectDescendants = isBrowserApp && !rootSnapshot.isPlaceholderValue && shouldInspectBrowserDescendants(rootSnapshot)
 
     var chosenSnapshot: InputInsertionContextSnapshot
     if shouldInspectDescendants,
@@ -936,7 +937,7 @@ private func readInputInsertionContext(insertionText: String?, diagnostics: Past
         chosenSnapshot = rootSnapshot
     }
 
-    if isBrowserApp && chosenSnapshot.depth == 0 && chosenSnapshot.selectedRange.length == 0 {
+    if isBrowserApp && !chosenSnapshot.isPlaceholderValue && chosenSnapshot.depth == 0 && chosenSnapshot.selectedRange.length == 0 {
         if let corrected = correctBrowserOffByOneUsingDescendants(
             rootSnapshot: chosenSnapshot,
             rootElement: element,
@@ -947,7 +948,7 @@ private func readInputInsertionContext(insertionText: String?, diagnostics: Past
     }
 
     let effectiveSnapshot: InputInsertionContextSnapshot
-    if isBrowserApp {
+    if isBrowserApp && !chosenSnapshot.isPlaceholderValue {
         effectiveSnapshot = resolvedBrowserInsertionContextSnapshot(from: chosenSnapshot)
     } else {
         effectiveSnapshot = chosenSnapshot
@@ -1094,7 +1095,27 @@ private func buildInputInsertionContextSnapshot(
         return nil
     }
 
-    guard let context = deriveInputInsertionContext(fullText: fullText, selectedRange: selectedRange) else {
+    // Only the focused element's own placeholder is authoritative. Descendant
+    // candidates may describe unrelated fields in a browser's accessibility tree.
+    var isPlaceholderValue = false
+    if depth == 0 && selectedRange.length == 0 && !fullText.isEmpty && insertionStart >= max(0, textLength - 2) {
+        var placeholderRef: CFTypeRef?
+        let placeholderError = AXUIElementCopyAttributeValue(element, "AXPlaceholderValue" as CFString, &placeholderRef)
+        let placeholder = placeholderError == .success ? placeholderRef as? String : nil
+        if let placeholder {
+            isPlaceholderValue = SmartInsertHeuristics.isEmptyPlaceholderValue(
+                value: fullText,
+                placeholder: placeholder,
+                selectionLocation: insertionStart,
+                selectionLength: Int(selectedRange.length)
+            )
+        }
+        logDebug("[SmartInsert] Focused placeholder check available=\(placeholder != nil) matched=\(isPlaceholderValue)")
+    }
+
+    let contextText = isPlaceholderValue ? "" : fullText
+    let contextRange = isPlaceholderValue ? CFRange(location: 0, length: 0) : selectedRange
+    guard let context = deriveInputInsertionContext(fullText: contextText, selectedRange: contextRange) else {
         if depth == 0 {
             logDebug("[SmartInsert] Failed to derive insertion context from AXValue")
         }
@@ -1108,8 +1129,9 @@ private func buildInputInsertionContextSnapshot(
         textLength: textLength,
         selectedRange: selectedRange,
         depth: depth,
-        neighborhood: debugCaretNeighborhoodSnippet(fullText: fullText, selectedRange: selectedRange),
-        fullText: fullText
+        neighborhood: isPlaceholderValue ? "[placeholder]" : debugCaretNeighborhoodSnippet(fullText: fullText, selectedRange: selectedRange),
+        fullText: fullText,
+        isPlaceholderValue: isPlaceholderValue
     )
 }
 

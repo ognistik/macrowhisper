@@ -1137,16 +1137,7 @@ if args.contains("--install-service") {
 if args.contains("--start-service") {
     suppressConsoleLogging = true
     let serviceManager = ServiceManager()
-    
-    // Check if there's a running daemon instance and stop it first
-    let daemonResult = serviceManager.stopRunningDaemon()
-    if daemonResult.success && daemonResult.message != "No running daemon instance found" {
-        print("Stopped existing daemon instance: \(daemonResult.message)")
-        // Brief delay to ensure clean shutdown
-        Thread.sleep(forTimeInterval: 1.0)
-    }
-    
-    let result = serviceManager.startService()
+    let result = serviceManager.startService(stopForeground: true)
     if result.success {
         print(result.message)
     } else {
@@ -1215,7 +1206,7 @@ if args.contains("--uninstall-service") {
 
 if args.contains("--service-status") {
     let serviceManager = ServiceManager()
-    print(serviceManager.getServiceStatus())
+    print(serviceManager.getServiceStatus(queryDaemon: true))
     exit(0)
 }
 
@@ -1859,11 +1850,11 @@ func printHelp() {
       --schema-info                 Show JSON schema information and status
 
     SERVICE MANAGEMENT (allows users to run in bg - work without running instance):
-      --install-service             Install macrowhisper as a system service
+      --install-service             Install a signed service copy in Application Support
       --start-service               Start the service (installs if needed, stops existing daemon)
       --stop-service                Stop the service and any running daemon instances
-      --restart-service             Restart the service
-      --uninstall-service           Uninstall the service (stops it first)
+      --restart-service             Refresh the service copy and restart after upgrades
+      --uninstall-service           Stop and remove the service and its managed copy
       --service-status              Show detailed service status information
 
     RUNTIME COMMANDS (require running instance):

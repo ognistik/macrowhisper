@@ -13,7 +13,7 @@ It can paste or type the result, open a URL, run a macOS Shortcut, run a shell c
 
 - macOS 12.4 or later. This is the deployment target configured for the current macOS executable.
 - [Superwhisper](https://superwhisper.link/robert), configured to save recordings.
-- Accessibility permission for the installed `macrowhisper` executable. Macrowhisper uses it for insertion, key simulation, selected text, and app context. Grant it in System Settings → Privacy & Security → Accessibility when macOS prompts you.
+- Accessibility permission for Macrowhisper. It uses this permission for insertion, key simulation, selected text, and app context. Grant it in System Settings → Privacy & Security → Accessibility when macOS prompts you.
 - Automation permission may be requested when you use Shortcuts, AppleScript, or System Events actions.
 
 ## Install
@@ -67,6 +67,8 @@ macrowhisper --service-status
 ```
 
 `--reveal-config` creates the file when it does not exist and opens it in Finder. The default path is `~/.config/macrowhisper/macrowhisper.json`. A generated configuration creates an `autoPaste` insert and uses it as `defaults.activeAction`, so you can dictate into a normal text field immediately after granting Accessibility permission and starting the service.
+
+The background service runs a copy of the executable in `~/Library/Application Support/Macrowhisper/runtime/bin/`. If macOS asks for Accessibility access, authorize that copy. After upgrading an existing installation, run `macrowhisper --restart-service` to refresh the service copy. macOS may ask you to authorize the new path once.
 
 The generated `defaults.watch` value follows Superwhisper's configured folder when it can read that setting. A fresh installation normally uses `~/superwhisper`; existing `~/Documents/superwhisper` and custom locations are supported. The value is the Superwhisper folder containing `recordings`, rather than the `recordings` directory itself.
 

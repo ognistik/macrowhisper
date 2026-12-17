@@ -95,6 +95,41 @@ enum SmartInsertHeuristics {
     private static let recoverableStaticTextDeltaThreshold = 48
     private static let terminalSentencePunctuation = ".!?"
 
+    /// Some accessibility providers expose a placeholder as the field value,
+    /// occasionally followed by a text-layout sentinel. Only trust the field's
+    /// own placeholder and a collapsed caret at the end of that value.
+    static func isEmptyPlaceholderValue(
+        value: String,
+        placeholder: String?,
+        selectionLocation: Int,
+        selectionLength: Int
+    ) -> Bool {
+        guard selectionLength == 0, let placeholder, !placeholder.isEmpty else {
+            return false
+        }
+
+        let sentinelUnits: Set<UInt16> = [0x000A, 0x000D, 0x2028, 0x2029, 0x200B, 0x2060, 0xFEFF]
+        guard placeholder.unicodeScalars.contains(where: {
+            !CharacterSet.whitespacesAndNewlines.contains($0) &&
+                !sentinelUnits.contains(UInt16(exactly: $0.value) ?? 0)
+        }) else {
+            return false
+        }
+
+        let placeholderLength = placeholder.utf16.count
+        let valueLength = value.utf16.count
+        guard valueLength >= placeholderLength, valueLength - placeholderLength <= 2,
+              value.utf16.starts(with: placeholder.utf16) else {
+            return false
+        }
+        let suffix = Array(value.utf16.dropFirst(placeholderLength))
+        let hasAllowedSuffix = suffix.isEmpty ||
+            (suffix.count == 1 && sentinelUnits.contains(suffix[0])) ||
+            suffix == [0x000D, 0x000A]
+        return hasAllowedSuffix &&
+            (selectionLocation == placeholderLength || selectionLocation == valueLength)
+    }
+
     static func isAmbiguousBrowserNewlineBoundary(
         leftCharacter: Character?,
         leftNonWhitespaceCharacter: Character?,

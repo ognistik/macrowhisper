@@ -180,12 +180,20 @@ macrowhisper --uninstall-service
 macrowhisper --service-status
 ```
 
-`--install-service` writes or updates the launchd plist. `--start-service`
-installs or updates it as needed and bootstraps the job; the top-level command
-also stops a manually running daemon first. `--stop-service` stops both the
-launchd job and any daemon reachable through the local socket. `--restart-service`
-stops, waits briefly, and starts again. `--uninstall-service` stops the job and
-removes the plist only; it does not remove the binary, config, or logs.
+`--install-service` copies the signed executable to
+`~/Library/Application Support/Macrowhisper/runtime/bin/macrowhisper`, copies
+the schema and editor assets to `runtime/share/macrowhisper/`, and updates the
+launchd plist. `--start-service` refreshes the service copy and bootstraps
+the job; the top-level command also stops a manually running daemon first.
+`--stop-service` stops both the launchd job and any daemon reachable through the
+local socket. `--restart-service` stops, waits briefly, and starts again using
+the refreshed copy. `--uninstall-service` stops the job and removes the plist
+and managed runtime directory. The original installation, config, and logs remain.
+
+The foreground command still runs the executable you invoke. The background
+copy has a stable path across upgrades. macOS may require Accessibility access
+for that path when migrating an existing service. See
+[service troubleshooting](troubleshooting.md#service-status-and-lifecycle).
 
 ### Action management commands
 
@@ -395,6 +403,11 @@ brew upgrade macrowhisper
 macrowhisper --restart-service
 ```
 
+Restart after upgrading to refresh the managed service copy. Existing service
+users may need to grant Accessibility permission to the new runtime path once.
+The signed identity helps macOS retain permission on later updates, although
+macOS can still request authorization.
+
 ### Script update
 
 ```bash
@@ -418,6 +431,7 @@ Macrowhisper has four main parts:
 
 - the background process
 - usually installed at `~/Library/LaunchAgents/com.aft.macrowhisper.plist`
+- its managed executable and schema are under `~/Library/Application Support/Macrowhisper/runtime/` and are removed by `--uninstall-service`
 
 **The binary**
 

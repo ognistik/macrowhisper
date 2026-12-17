@@ -41,269 +41,100 @@ class ServiceManager {
         }
     }
     
-    /// Get the current binary path (always return absolute path)
-    private func getCurrentBinaryPath() -> String {
-        let originalPath = CommandLine.arguments[0]
-        
-        // Strategy 1: If it's already an absolute path, clean it up and return
-        if originalPath.hasPrefix("/") {
-            return URL(fileURLWithPath: originalPath).standardized.path
-        }
-        
-        // Strategy 2: Try to find the binary in PATH (for Homebrew and other installations)
-        if let pathFromWhich = findBinaryInPath(originalPath) {
-            return pathFromWhich
-        }
-        
-        // Strategy 3: Resolve relative path against current directory
-        let currentDir = FileManager.default.currentDirectoryPath
-        let resolvedPath = URL(fileURLWithPath: currentDir)
-            .appendingPathComponent(originalPath)
-            .standardized
-            .path
-        
-        // Verify the resolved path actually exists
-        if FileManager.default.fileExists(atPath: resolvedPath) {
-            return resolvedPath
-        }
-        
-        // Strategy 4: Try to resolve symlinks if it exists
-        if let realPath = try? FileManager.default.destinationOfSymbolicLink(atPath: resolvedPath) {
-            return URL(fileURLWithPath: realPath).standardized.path
-        }
-        
-        // Fallback: return the resolved path even if we can't verify it exists
-        return resolvedPath
+    // Resolve the running image, including when invoked through a Homebrew link
+    // or by a relative path that shares a name with a different binary on PATH.
+    private var sourceURL: URL {
+        (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0]))
+            .standardizedFileURL
     }
-    
-    /// Find binary in PATH environment variable (useful for Homebrew installations)
-    private func findBinaryInPath(_ binaryName: String) -> String? {
-        // Get the binary name without any path components
-        let executableName = URL(fileURLWithPath: binaryName).lastPathComponent
-        
-        // Get PATH environment variable
-        guard let pathEnv = ProcessInfo.processInfo.environment["PATH"] else {
-            return nil
-        }
-        
-        // Search each directory in PATH
-        for pathDir in pathEnv.components(separatedBy: ":") {
-            let candidatePath = URL(fileURLWithPath: pathDir)
-                .appendingPathComponent(executableName)
-                .standardized
-                .path
-            
-            // Check if file exists and is executable
-            if FileManager.default.fileExists(atPath: candidatePath) {
-                var isDirectory: ObjCBool = false
-                if FileManager.default.fileExists(atPath: candidatePath, isDirectory: &isDirectory),
-                   !isDirectory.boolValue,
-                   FileManager.default.isExecutableFile(atPath: candidatePath) {
-                    return candidatePath
-                }
-            }
-        }
-        
-        return nil
+
+    private var logDirectory: String {
+        ("~/Library/Logs/Macrowhisper" as NSString).expandingTildeInPath
     }
-    
-    /// Get the effective config path for the service
-    private func getEffectiveConfigPath() -> String? {
-        return ConfigurationManager.getSavedConfigPath() ?? ConfigurationManager.getEffectiveConfigPath()
-    }
-    
-    /// Create the launchd plist content
-    private func createPlistContent() -> String {
-        let binaryPath = getCurrentBinaryPath()
-        let logPath = ("~/Library/Logs/Macrowhisper/service.log" as NSString).expandingTildeInPath
-        
-        var arguments = [binaryPath]
-        
-        // Add config path if one is saved
+
+    private var serviceDefinition: [String: Any] {
+        let executable = ServiceRuntime.executableURL
+        var arguments = [executable.path]
         if let configPath = ConfigurationManager.getSavedConfigPath() {
-            arguments.append("--config")
-            arguments.append(configPath)
+            arguments += ["--config", configPath]
         }
-        
-        // Convert arguments array to plist format
-        let argumentsXML = arguments.map { "\t\t<string>\($0)</string>" }.joined(separator: "\n")
-        
-        return """
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key>
-    <string>\(serviceName)</string>
-    <key>ProgramArguments</key>
-    <array>
-\(argumentsXML)
-    </array>
-    <key>EnvironmentVariables</key>
-    <dict>
-        <key>LANG</key>
-        <string>en_US.UTF-8</string>
-        <key>LC_ALL</key>
-        <string>en_US.UTF-8</string>
-    </dict>
-    <key>RunAtLoad</key>
-    <true/>
-    <key>KeepAlive</key>
-    <dict>
-        <key>SuccessfulExit</key>
-        <false/>
-    </dict>
-    <key>ThrottleInterval</key>
-    <integer>10</integer>
-    <key>StandardOutPath</key>
-    <string>\(logPath)</string>
-    <key>StandardErrorPath</key>
-    <string>\(logPath)</string>
-    <key>WorkingDirectory</key>
-    <string>\((binaryPath as NSString).deletingLastPathComponent)</string>
-</dict>
-</plist>
-"""
+        return [
+            "Label": serviceName,
+            "ProgramArguments": arguments,
+            "EnvironmentVariables": ["LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8"],
+            "RunAtLoad": true,
+            "KeepAlive": ["SuccessfulExit": false],
+            "ThrottleInterval": 10,
+            "StandardOutPath": logDirectory + "/service.log",
+            "StandardErrorPath": logDirectory + "/service.log",
+            "WorkingDirectory": executable.deletingLastPathComponent().path
+        ]
     }
-    
-    /// Install the service
+
+    private var installedDefinition: NSDictionary? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: servicePlistPath)) else { return nil }
+        return try? PropertyListSerialization.propertyList(from: data, format: nil) as? NSDictionary
+    }
+
+    private typealias ResultMessage = (success: Bool, message: String)
+
+    // Serialize CLI operations across processes, including the launchctl steps.
+    private func withServiceLock(_ operation: () throws -> ResultMessage) -> ResultMessage {
+        do {
+            let directory = ServiceRuntime.runtimeDirectory.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            guard descriptor >= 0 else {
+                return (false, "Cannot open service directory: \(String(cString: strerror(errno)))")
+            }
+            defer { close(descriptor) }
+            guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+                return (false, "Cannot lock service directory: \(String(cString: strerror(errno)))")
+            }
+            return try operation()
+        } catch {
+            return (false, "Service operation failed: \(error.localizedDescription)")
+        }
+    }
+
     func installService() -> (success: Bool, message: String) {
-        // Ensure LaunchAgents directory exists
-        do {
-            if !FileManager.default.fileExists(atPath: launchAgentsPath) {
-                try FileManager.default.createDirectory(atPath: launchAgentsPath, withIntermediateDirectories: true, attributes: nil)
-            }
-        } catch {
-            let message = "Failed to create LaunchAgents directory: \(error)"
-            logError(message)
-            return (false, message)
-        }
-        
-        // Ensure log directory exists
-        let logDir = ("~/Library/Logs/Macrowhisper" as NSString).expandingTildeInPath
-        do {
-            if !FileManager.default.fileExists(atPath: logDir) {
-                try FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true, attributes: nil)
-            }
-        } catch {
-            let message = "Failed to create log directory: \(error)"
-            logError(message)
-            return (false, message)
-        }
-        
-        // Check if service already exists and validate binary path
-        if isServiceInstalled() {
-            if let (needsUpdate, currentPath) = checkServiceNeedsUpdate() {
-                if needsUpdate {
-                    let currentBinaryPath = getCurrentBinaryPath()
-                    logInfo("Service plist settings changed (current binary: '\(currentPath)', expected binary: '\(currentBinaryPath)'). Updating service.")
-                    
-                    // Stop the service first if it's running
-                    if isServiceRunning() {
-                        let stopResult = stopService()
-                        if !stopResult.success {
-                            return (false, "Failed to stop existing service for update: \(stopResult.message)")
-                        }
-                    }
-                    
-                    // Update the plist file
-                    let plistContent = createPlistContent()
-                    do {
-                        try plistContent.write(toFile: servicePlistPath, atomically: true, encoding: .utf8)
-                        logInfo("Service plist updated successfully")
-                        return (true, "Service updated successfully")
-                    } catch {
-                        let message = "Failed to update service plist: \(error)"
-                        logError(message)
-                        return (false, message)
-                    }
-                } else {
-                    return (true, "Service already installed and up to date")
-                }
-            }
-        }
-        
-        // Create and write the plist file
-        let plistContent = createPlistContent()
-        do {
-            try plistContent.write(toFile: servicePlistPath, atomically: true, encoding: .utf8)
-            logInfo("Service installed successfully at \(servicePlistPath)")
-            return (true, "Service installed successfully")
-        } catch {
-            let message = "Failed to write service plist: \(error)"
-            logError(message)
-            return (false, message)
-        }
+        withServiceLock { try prepareService(restart: false) }
     }
-    
-    /// Check if the service needs to be updated (binary path or environment changed)
-    private func checkServiceNeedsUpdate() -> (needsUpdate: Bool, currentPath: String)? {
-        guard let plistData = try? Data(contentsOf: URL(fileURLWithPath: servicePlistPath)),
-              let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any],
-              let programArguments = plist["ProgramArguments"] as? [String],
-              let currentBinaryPath = programArguments.first else {
-            logWarning("Could not read existing service plist")
-            return nil
-        }
 
-        let newBinaryPath = getCurrentBinaryPath()
-        let binaryPathChanged = currentBinaryPath != newBinaryPath
-        var expectedArguments = [newBinaryPath]
-        if let configPath = ConfigurationManager.getSavedConfigPath() {
-            expectedArguments.append("--config")
-            expectedArguments.append(configPath)
+    private func prepareService(restart: Bool) throws -> ResultMessage {
+        for path in [launchAgentsPath, logDirectory] {
+            try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
         }
-        let argumentsChanged = programArguments != expectedArguments
-        if argumentsChanged {
-            logInfo("Service plist needs update: program arguments changed")
+        let definition = serviceDefinition
+        let updatePlist = installedDefinition?.isEqual(to: definition) != true
+        let data = try PropertyListSerialization.data(fromPropertyList: definition, format: .xml, options: 0)
+        let runtime = try ServiceRuntime.synchronize(from: sourceURL)
+        if updatePlist {
+            try data.write(to: URL(fileURLWithPath: servicePlistPath), options: .atomic)
         }
-
-        // Check if EnvironmentVariables section exists with proper UTF-8 locale
-        var envVarsNeedUpdate = false
-        if let envVars = plist["EnvironmentVariables"] as? [String: String],
-           let lang = envVars["LANG"],
-           let lcAll = envVars["LC_ALL"],
-           lang.contains("UTF-8") && lcAll.contains("UTF-8") {
-            // Environment variables are properly set
-            envVarsNeedUpdate = false
-        } else {
-            // Missing or incorrect environment variables
-            envVarsNeedUpdate = true
-            logInfo("Service plist needs update: missing or incorrect UTF-8 environment variables")
+        if (restart || updatePlist || runtime.changed) && isServiceRunning() {
+            let stopped = stopLoadedService()
+            guard stopped.success else { return stopped }
+            Thread.sleep(forTimeInterval: 1)
         }
-
-        return (binaryPathChanged || envVarsNeedUpdate || argumentsChanged, currentBinaryPath)
+        return (true, "Service installed at \(runtime.url.path)")
     }
-    
-    private func startService(
-        recordLaunchIntent: Bool,
-        launchIntentReason: String
-    ) -> (success: Bool, message: String) {
-        // Install service if it doesn't exist
-        if !isServiceInstalled() {
-            let installResult = installService()
-            if !installResult.success {
-                return installResult
-            }
-        } else {
-            // Check if service needs update
-            if let (needsUpdate, _) = checkServiceNeedsUpdate(), needsUpdate {
-                let updateResult = installService()
-                if !updateResult.success {
-                    return updateResult
-                }
-            }
-        }
-        
-        // Check if already running
+
+    private func launchService(restart: Bool, stopForeground: Bool) throws -> ResultMessage {
+        let prepared = try prepareService(restart: restart)
+        guard prepared.success else { return prepared }
         if isServiceRunning() {
             return (true, "Service is already running")
         }
-
-        if recordLaunchIntent {
-            ServiceLifecycleDiagnostics.shared.recordLaunchIntent(launchIntentReason)
+        if stopForeground, let response = socketCommunication.sendCommand(.quit) {
+            logInfo("Stopped existing daemon instance: \(response)")
+            Thread.sleep(forTimeInterval: 1)
         }
-        
+        let action = restart ? "restart" : "start"
+        ServiceLifecycleDiagnostics.shared.recordLaunchIntent(
+            "service \(action) requested via CLI or socket command"
+        )
+
         // Bootstrap the service
         let task = Process()
         task.launchPath = "/bin/launchctl"
@@ -337,15 +168,16 @@ class ServiceManager {
     }
 
     /// Start the service
-    func startService() -> (success: Bool, message: String) {
-        startService(
-            recordLaunchIntent: true,
-            launchIntentReason: "service start requested via CLI or socket command"
-        )
+    func startService(stopForeground: Bool = false) -> (success: Bool, message: String) {
+        withServiceLock { try launchService(restart: false, stopForeground: stopForeground) }
     }
-    
+
     /// Stop the service
     func stopService() -> (success: Bool, message: String) {
+        withServiceLock { stopLoadedService() }
+    }
+
+    private func stopLoadedService() -> ResultMessage {
         if !isServiceRunning() {
             return (true, "Service is not running")
         }
@@ -380,99 +212,48 @@ class ServiceManager {
         }
     }
     
-    /// Restart the service
     func restartService() -> (success: Bool, message: String) {
-        ServiceLifecycleDiagnostics.shared.recordLaunchIntent("service restart requested via CLI or socket command")
+        withServiceLock { try launchService(restart: true, stopForeground: false) }
+    }
 
-        // Stop the service first
-        let stopResult = stopService()
-        if !stopResult.success && stopResult.message != "Service is not running" {
-            ServiceLifecycleDiagnostics.shared.clearPendingLaunchIntent()
-            return stopResult
-        }
-        
-        // Brief delay to ensure clean shutdown
-        Thread.sleep(forTimeInterval: 1.0)
-        
-        // Start the service
-        let startResult = startService(
-            recordLaunchIntent: false,
-            launchIntentReason: "service restart requested via CLI or socket command"
-        )
-        if !startResult.success {
-            ServiceLifecycleDiagnostics.shared.clearPendingLaunchIntent()
-        }
-        return startResult
-    }
-    
-    /// Uninstall the service
     func uninstallService() -> (success: Bool, message: String) {
-        // Stop the service first if it's running
-        if isServiceRunning() {
-            let stopResult = stopService()
-            if !stopResult.success {
-                return (false, "Failed to stop service before uninstall: \(stopResult.message)")
-            }
-        }
-        
-        // Remove the plist file
-        if isServiceInstalled() {
-            do {
+        withServiceLock {
+            let stopped = stopLoadedService()
+            guard stopped.success else { return stopped }
+            if isServiceInstalled() {
                 try FileManager.default.removeItem(atPath: servicePlistPath)
-                logInfo("Service uninstalled successfully")
-                return (true, "Service uninstalled successfully")
-            } catch {
-                let message = "Failed to remove service plist: \(error)"
-                logError(message)
-                return (false, message)
             }
-        } else {
-            return (true, "Service is not installed")
+            try ServiceRuntime.remove()
+            return (true, "Service uninstalled successfully")
         }
     }
-    
-    /// Get comprehensive service status
-    func getServiceStatus() -> String {
+
+    func getServiceStatus(queryDaemon: Bool = false) -> String {
         let installed = isServiceInstalled()
         let running = isServiceRunning()
-        let binaryPath = getCurrentBinaryPath()
-        let originalPath = CommandLine.arguments[0]
-        
         var status = "Service Status:\n"
         status += "  Installed: \(installed ? "Yes" : "No")\n"
         status += "  Running: \(running ? "Yes" : "No")\n"
-        status += "  Binary Path: \(binaryPath)\n"
-        
-        // Add debugging info about path resolution
-        if originalPath != binaryPath {
-            status += "  Original Path: \(originalPath)\n"
-            
-            // Show which strategy was used
-            if originalPath.hasPrefix("/") {
-                status += "  Resolution: Absolute path (cleaned)\n"
-            } else if let pathFromWhich = findBinaryInPath(originalPath) {
-                if pathFromWhich == binaryPath {
-                    status += "  Resolution: Found in PATH\n"
-                }
-            } else {
-                status += "  Resolution: Relative path (resolved)\n"
-            }
+        status += "  Binary Path: \(sourceURL.path)\n"
+        status += "  CLI version: \(APP_VERSION)\n"
+        if running {
+            // A socket handler cannot query itself.
+            let version = queryDaemon ? socketCommunication.sendCommand(.version) : "macrowhisper version \(APP_VERSION)"
+            status += "  Running daemon: \(version ?? "unavailable")\n"
         }
-        
         if installed {
             status += "  Service File: \(servicePlistPath)\n"
-            
-            // Check if binary path matches
-            if let (needsUpdate, currentPath) = checkServiceNeedsUpdate() {
-                if needsUpdate {
-                    status += "  Status: ⚠️  Service needs update (arguments or environment changed)\n"
-                    status += "  Current Service Binary: \(currentPath)\n"
-                } else {
-                    status += "  Status: ✅ Service is up to date\n"
-                }
+            let definition = installedDefinition
+            let arguments = definition?["ProgramArguments"] as? [String]
+            status += "  Current Service Binary: \(arguments?.first ?? "unknown")\n"
+            if definition?.isEqual(to: serviceDefinition) != true ||
+                !FileManager.default.contentsEqual(atPath: sourceURL.resolvingSymlinksInPath().path, andPath: ServiceRuntime.executableURL.path) {
+                status += "  Status: Run macrowhisper --restart-service to update the service.\n"
+            } else {
+                status += "  Status: Service files are up to date\n"
             }
         }
-        
+
         if let configPath = ConfigurationManager.getSavedConfigPath() {
             status += "  Config Path: \(configPath)\n"
         }

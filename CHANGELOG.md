@@ -10,6 +10,8 @@
 * **Alfred tools menu:** `mw :` immediately lists all editor, service, and configuration actions without a status row; actions check state when selected and report errors directly. Open Editor and Copy Editor Link are separate actions, and editor hosting remains CLI-only to enable or disable. The existing `mw` external trigger accepts `editor-copy` to copy a fresh editor link while keeping its default behavior when no argument is supplied. Starting an already running daemon leaves it running; stopping an already stopped daemon reports that state.
 
 ### Improved
+* The background service now runs from a stable location in `~/Library/Application Support/Macrowhisper/runtime/` to help macOS retain Accessibility permission across Homebrew upgrades. Run `macrowhisper --restart-service` after upgrading. macOS may ask you to authorize the new location once.
+* `--service-status` now shows the CLI and running daemon versions, the service executable path, and when to restart to refresh the service copy.
 * The Alfred workflow now lets you turn off its notifications when you prefer a quieter experience.
 * Active configuration-editor tabs extend their eight-hour idle session deadline, avoiding a routine cutoff while the tab stays connected. An old tab retains unsaved drafts if a port change disconnects it.
 * The configuration editor keeps older files read-only and offers an explicit update to version 3. Users who manage updates manually are reminded when the background service starts; normal CLI actions and live reloads do not interrupt work with that notification.
@@ -17,6 +19,8 @@
 * The Insert editor now shows ordinary custom text with real line breaks while keeping complete placeholders inline. Returns typed inside a placeholder are normalized to `\n` when the edit is saved, without rewriting text under the cursor.
 
 ### Fixed
+* Smart casing now treats an empty `❯` prompt as the start of a sentence and still recognizes text you’ve already typed after the prompt. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
+* Smart casing, spacing, and punctuation now treat a field as empty when its Accessibility value matches its placeholder and the cursor is at the end. This can prevent an unwanted lowercase letter or leading space in web apps. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
 * Macrowhisper now waits for Superwhisper 3.4.0 or later to finish voice-only Realtime dictation before running an action.
 * Serialized native clipboard transactions and their temporary-object cleanup across watcher, polling, and CLI execution to prevent concurrent access to shared pasteboard state.
 * Fixed a clipboard-monitor teardown crash when its final reference was released on its own session queue.
