@@ -195,7 +195,41 @@ struct ClipboardMarkerAlignment {
         guard hasTimedWords, !words.isEmpty,
               zip(words, words.dropFirst()).allSatisfy({ $0.midpoint <= $1.midpoint }) else { return nil }
         Self.repairCollapsedTimes(&words, duration: duration)
+        Self.repairStretchedTimes(&words)
         self.words = words
+    }
+
+    private static func redistribute(_ words: inout [TimedWord], range: Range<Int>, start: Double, end: Double) {
+        let step = (end - start) / Double(range.count)
+        guard step >= 0.12 else { return }
+        for index in range {
+            let offset = Double(index - range.lowerBound)
+            words[index] = TimedWord(normalized: words[index].normalized,
+                                     start: start + offset * step,
+                                     end: start + (offset + 1) * step)
+        }
+    }
+
+    /// An unusually long word alone can be genuine. Only re-time it when
+    /// several tightly packed words immediately follow it. Bound the estimate
+    /// to the original phrase and leave excess time as a pause at its end.
+    private static func repairStretchedTimes(_ words: inout [TimedWord]) {
+        for first in words.indices {
+            let start = words[first].start
+            guard words[first].end - start >= 1.5,
+                  first == 0 || words[first - 1].end <= start else { continue }
+            var limit = first + 1
+            while limit < words.count && limit <= first + 6 {
+                let next = words[limit]
+                guard next.end > next.start, next.end - words[limit - 1].end <= 0.35 else { break }
+                limit += 1
+            }
+            let count = limit - first
+            guard count >= 4 else { continue }
+            let end = words[limit - 1].end
+            guard end - words[first].end <= Double(count - 1) * 0.18 else { continue }
+            redistribute(&words, range: first..<limit, start: start, end: min(end, start + Double(count) * 0.4))
+        }
     }
 
     /// Some transcripts pin the last several words to one instant. Estimate
@@ -229,14 +263,16 @@ struct ClipboardMarkerAlignment {
             // also be displaced. Only borrow time from a conspicuous gap or
             // stretched word, never from a continuous run of normal speech.
             if end - start < 0.12 * Double(count) {
-                for candidate in stride(from: first, through: max(previousRunEnd, first - 3), by: -1) {
+                for candidate in stride(from: first, through: max(previousRunEnd, first - 4), by: -1) {
                     let anchor = candidate == 0 ? 0 : words[candidate - 1].end
                     let word = words[candidate]
                     let gap = word.start - anchor
                     let length = word.end - word.start
+                    // Reach one word farther only for a clearly stretched word.
+                    if first - candidate == 4 && length < 1.5 { continue }
                     guard max(gap, length) >= 0.6 else { continue }
                     let span = Double(cursor - candidate)
-                    let earliest = gap >= 0.6 ? anchor : max(anchor, word.start)
+                    let earliest = gap >= 0.6 && first - candidate <= 3 ? anchor : max(anchor, word.start)
                     let proposed = max(earliest, stamp - span * pace * 1.25)
                     guard stamp - proposed >= 0.12 * span else { continue }
                     start = proposed
@@ -245,14 +281,7 @@ struct ClipboardMarkerAlignment {
                     break
                 }
             }
-            let step = (end - start) / Double(cursor - left)
-            guard step >= 0.12 else { continue }
-            for index in left..<cursor {
-                let offset = Double(index - left)
-                words[index] = TimedWord(normalized: words[index].normalized,
-                                        start: start + offset * step,
-                                        end: start + (offset + 1) * step)
-            }
+            redistribute(&words, range: left..<cursor, start: start, end: end)
         }
     }
 
