@@ -126,6 +126,38 @@ struct ClipboardMarkerAlignmentRegression {
         let middle = [segment("start", 0, 0.9), segment("one two three", 1, 1), segment("finish", 2, 2.4)]
         check(insert([1.3, 1.6], "start one two three finish", middle, 3),
               "start one [copy1] two [copy2] three finish", "repair between two reliable anchors")
+
+        // A stretched word followed by unusually short words can hide the
+        // actual phrase boundary from a marker inside the stretched word.
+        let stretched = [segment("something", 10.172, 12.537),
+                         segment("and", 12.597, 12.657), segment("now", 12.677, 12.737),
+                         segment("I", 12.817, 12.857), segment("will", 12.937, 13.057),
+                         segment("copy.", 13.117, 13.377)]
+        let stretchedText = "something and now I will copy."
+        let stretchedResult = insert([11.409], stretchedText, stretched, 14)
+        check(stretchedResult?.replacingOccurrences(of: " [copy1]", with: ""), stretchedText,
+              "stretched word preserves transcript")
+        check(stretchedResult, "something and now I will copy. [copy1]",
+              "stretched word advances past compressed follower")
+
+        let endingWords = ["I", "will", "copy", "now.", "There,", "I", "copied."]
+        let stretchedEnding = [segment("better.", 20.135, 22.02), segment("I", 22.46, 22.48),
+                               segment("don't", 22.56, 22.68), segment("know.", 22.7, 22.76)] +
+            endingWords.map { segment($0, 23.045, 23.045) }
+        let endingText = "better. I don't know. " + endingWords.joined(separator: " ")
+        let endingResult = insert([20.851], endingText, stretchedEnding, 23.373)
+        check(endingResult?.replacingOccurrences(of: " [copy1]", with: ""), endingText,
+              "stretched ending preserves transcript")
+        check(endingResult, "better. I don't know. [copy1] " + endingWords.joined(separator: " "),
+              "stretched ending advances past know")
+
+        let normalFollowers = [segment("something", 10.172, 12.537),
+                               segment("and", 12.597, 12.957), segment("now", 13.05, 13.37),
+                               segment("I", 13.5, 13.7), segment("will", 13.8, 14.1),
+                               segment("copy.", 14.2, 14.6)]
+        check(insert([11.409], stretchedText, normalFollowers, 15),
+              "something [copy1] and now I will copy.", "long word with normal followers keeps timing")
+
         let cramped = [segment("start", 0, 0.2), segment("one two three", 0.25, 0.25)]
         check(insert([0.23], "start one two three", cramped, 0.3),
               "start [copy1] one two three", "keep original timing when no plausible gap exists")
