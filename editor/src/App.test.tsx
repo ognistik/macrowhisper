@@ -1036,6 +1036,18 @@ describe('configuration editor interactions', () => {
     expect(screen.getByRole('textbox', { name: 'Script wait timeout' })).toBeInTheDocument()
   })
 
+  it('saves both voice-only clipboard marker defaults independently', async () => {
+    const user = userEvent.setup()
+    const store = new FixtureStore('populated', { writeDelayMs: 0 })
+    render(<App store={store} />)
+    await user.click(screen.getByText('Clipboard', { selector: 'strong' }))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Clipboard attachment markers' }), 'on')
+    await waitFor(() => expect(store.getSnapshot().defaults.clipboardAttachmentMarkers).toBe(true))
+    expect(store.getSnapshot().defaults.clipboardContextMarkers).toBe(false)
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Clipboard context markers' }), 'on')
+    await waitFor(() => expect(store.getSnapshot().defaults.clipboardContextMarkers).toBe(true))
+  })
+
   it('switches Defaults sections with one click and lets the current section close', async () => {
     const user = userEvent.setup()
     renderWithStore()
@@ -1482,7 +1494,9 @@ describe('configuration editor interactions', () => {
     const menuLabels = within(addOverride).getAllByRole('option').slice(1).map((option) => option.textContent)
     expect(menuLabels).toEqual([
       'Action delay',
+      'Clipboard attachment markers',
       'Clipboard attachments',
+      'Clipboard context markers',
       'Clipboard restore delay',
       'Icon',
       'Move recording',
@@ -2226,7 +2240,7 @@ describe('configuration editor interactions', () => {
     expect(readFacts(summary)).toEqual([
       { label: 'Triggers', value: '2 voice phrases, 3 front apps and 1 browser URL (all types must match)' },
       { label: 'Payload', value: 'custom text' },
-      { label: 'Action settings', value: '13 overrides' },
+      { label: 'Action settings', value: '15 overrides' },
       { label: 'Conditions', value: '2 rules' },
       { label: 'Chain', value: 'stops after this action' },
     ])
@@ -3571,7 +3585,9 @@ describe('configuration editor interactions', () => {
     const addSetting = within(settings).getByRole('combobox', { name: 'Add URL setting' })
     expect(within(addSetting).getAllByRole('option').slice(1).map((option) => option.textContent)).toEqual([
       'Action delay',
+      'Clipboard attachment markers',
       'Clipboard attachments',
+      'Clipboard context markers',
       'Clipboard restore delay',
       'Icon',
       'Move recording',

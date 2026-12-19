@@ -100,8 +100,8 @@ const groups: GroupDefinition[] = [
 ]
 
 // Action override membership. The editor sorts configured and available fields by visible label.
-export const overrideFields = ['actionDelay', 'clipboardAttachments', 'restoreClipboardDelay', 'icon', 'moveTo', 'simReturn', 'restoreClipboard', 'simEsc', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'clipboardStacking', 'simKeypress']
-const urlOverrideFields = ['actionDelay', 'clipboardAttachments', 'openBackground', 'openWith', 'restoreClipboardDelay', 'icon', 'moveTo', 'restoreClipboard', 'simEsc', 'clipboardStacking']
+export const overrideFields = ['actionDelay', 'clipboardAttachments', 'clipboardAttachmentMarkers', 'clipboardContextMarkers', 'restoreClipboardDelay', 'icon', 'moveTo', 'simReturn', 'restoreClipboard', 'simEsc', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'clipboardStacking', 'simKeypress']
+const urlOverrideFields = ['actionDelay', 'clipboardAttachments', 'clipboardAttachmentMarkers', 'clipboardContextMarkers', 'openBackground', 'openWith', 'restoreClipboardDelay', 'icon', 'moveTo', 'restoreClipboard', 'simEsc', 'clipboardStacking']
 
 const groupById = new Map(groups.map((group) => [group.id, group]))
 
@@ -125,6 +125,8 @@ const booleanFields = new Set([
   'scriptAsync',
   'clipboardStacking',
   'clipboardAttachments',
+  'clipboardAttachmentMarkers',
+  'clipboardContextMarkers',
   'muteTriggers',
   'autoUpdateConfig',
   'redactedLogs',
@@ -145,6 +147,8 @@ const booleanFieldLabels: Record<string, BooleanFieldLabels> = {
   restoreClipboard: { on: 'Restore clipboard', off: 'Keep new clipboard' },
   scriptAsync: { on: 'Run asynchronously', off: 'Wait for script' },
   clipboardStacking: { on: 'Stack clipboard context', off: 'Use one clipboard value' },
+  clipboardAttachmentMarkers: { on: 'Show filenames', off: 'Hide filenames' },
+  clipboardContextMarkers: { on: 'Show text references', off: 'Hide text references' },
   clipboardAttachments: { on: 'Enable attachments', off: 'Disable attachments' },
   muteTriggers: { on: 'Mute trigger matching', off: 'Evaluate triggers' },
   autoUpdateConfig: { on: 'Migrate on startup', off: 'Migrate manually' },
@@ -182,7 +186,7 @@ export const defaultFieldGroups: Array<{ key: string; label: string; description
     key: 'clipboard',
     label: 'Clipboard',
     description: '',
-    fields: ['restoreClipboard', 'restoreClipboardDelay', 'clipboardStacking', 'clipboardAttachments', 'clipboardBuffer', 'clipboardIgnore'],
+    fields: ['restoreClipboard', 'restoreClipboardDelay', 'clipboardStacking', 'clipboardAttachments', 'clipboardAttachmentMarkers', 'clipboardContextMarkers', 'clipboardBuffer', 'clipboardIgnore'],
   },
   {
     key: 'recordings',
@@ -220,6 +224,7 @@ const defaultFieldLayouts: Partial<Record<string, DefaultFieldLayoutGroup[]>> = 
   clipboard: [
     { key: 'capture', label: 'Capture and filter', description: 'Control which recent clipboard changes Macrowhisper can use as context.', fields: ['clipboardBuffer', 'clipboardIgnore'] },
     { key: 'context', label: 'Clipboard context', description: 'Choose how eligible text and attachments are collected for an action chain.', fields: ['clipboardStacking', 'clipboardAttachments'] },
+    { key: 'markers', label: 'Inline markers', description: 'Place references near the words spoken when you copied each item. Requires timed voice dictation without language model output.', fields: ['clipboardAttachmentMarkers', 'clipboardContextMarkers'] },
     { key: 'restore', label: 'After the action chain', description: 'Choose whether and when the original clipboard returns.', fields: ['restoreClipboard', 'restoreClipboardDelay'] },
   ],
   scripts: [
@@ -250,7 +255,9 @@ const defaultFieldLabels: Record<string, { label: string; description: string }>
   scheduledActionTimeout: { label: 'Scheduled action timeout', description: 'How long a scheduled action waits for a session.' },
   scriptAsync: { label: 'Run scripts asynchronously', description: 'Continue immediately instead of waiting for a script.' },
   scriptWaitTimeout: { label: 'Script wait timeout', description: 'Default maximum wait when a script action runs synchronously.' },
-  clipboardStacking: { label: 'Stack clipboard context', description: 'Keep eligible clipboard changes in order.' },
+  clipboardStacking: { label: 'Stack clipboard context', description: 'Keep eligible copies in order. Even one text item gets numbered XML tags.' },
+  clipboardAttachmentMarkers: { label: 'Clipboard attachment markers', description: 'Show filenames in voice-only dictations. Requires clipboard attachments.' },
+  clipboardContextMarkers: { label: 'Clipboard context markers', description: 'Reference copied text in voice-only dictations. Include {{clipboardContext}} to insert the numbered XML blocks.' },
   clipboardAttachments: { label: 'Clipboard attachments', description: 'Allow supported files and images during handoff.' },
   clipboardBuffer: { label: 'Clipboard buffer', description: 'Seconds of clipboard history captured before dictation.' },
   clipboardIgnore: { label: 'Ignore clipboard apps', description: 'App names or bundle IDs to ignore. Separate alternatives with |; regular expressions are supported. Leave empty to capture every app.' },
@@ -275,6 +282,8 @@ const actionFieldLabels: Record<string, { label: string; description: string }> 
   restoreClipboard: { label: 'Restore clipboard', description: 'Override clipboard restoration for this action chain.' },
   restoreClipboardDelay: { label: 'Clipboard restore delay', description: 'Override the delay before clipboard restoration.' },
   clipboardStacking: { label: 'Stack clipboard context', description: 'Override stacking for the chain rooted at this action.' },
+  clipboardAttachmentMarkers: { label: 'Clipboard attachment markers', description: 'Show filenames in voice-only dictations. Requires clipboard attachments.' },
+  clipboardContextMarkers: { label: 'Clipboard context markers', description: 'Reference copied text in voice-only dictations. Include {{clipboardContext}} to insert the numbered XML blocks.' },
   clipboardAttachments: { label: 'Clipboard attachments', description: 'Override attachment handoff for this chain.' },
   scriptAsync: { label: 'Run asynchronously', description: 'Continue without waiting for this script-like action.' },
   scriptWaitTimeout: { label: 'Script wait timeout', description: 'Maximum wait when this action is synchronous.' },

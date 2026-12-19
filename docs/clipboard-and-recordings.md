@@ -56,6 +56,8 @@ For CLI execution (`--exec-action` and `--run-auto`):
 
 During a voice-only dictation, copy a file or a piece of text as you mention it. Macrowhisper uses the observed copy time and Superwhisper's timed words to place a reference in `{{swResult}}` or `{{result}}`. Both marker options default to `false`. Set them in `defaults` or override them on the root action. An omitted or `null` override inherits the default.
 
+In the configuration editor, open **Defaults → Clipboard → Inline markers**. For an individual Insert or URL, open **Action settings** and add a marker override.
+
 This insert action collects multiple copies and adds a blank line before the context only when text is available.
 
 ```json

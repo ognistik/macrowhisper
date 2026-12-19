@@ -53,6 +53,8 @@ export interface DefaultsConfig {
   scriptWaitTimeout: number | null
   clipboardStacking: boolean | null
   clipboardAttachments: boolean | null
+  clipboardAttachmentMarkers: boolean | null
+  clipboardContextMarkers: boolean | null
   clipboardBuffer: number | null
   clipboardIgnore: string | null
   bypassModes: string | null
@@ -82,6 +84,8 @@ export interface InsertConfig {
   restoreClipboardDelay?: number | null
   clipboardStacking?: boolean | null
   clipboardAttachments?: boolean | null
+  clipboardAttachmentMarkers?: boolean | null
+  clipboardContextMarkers?: boolean | null
   inputCondition?: string | null
   nextAction?: string | null
   triggerVoice?: string | null
@@ -113,6 +117,8 @@ export interface UrlConfig {
   restoreClipboardDelay?: number | null
   clipboardStacking?: boolean | null
   clipboardAttachments?: boolean | null
+  clipboardAttachmentMarkers?: boolean | null
+  clipboardContextMarkers?: boolean | null
   inputCondition?: string | null
   nextAction?: string | null
   triggerVoice?: string | null

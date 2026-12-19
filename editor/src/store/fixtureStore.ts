@@ -100,6 +100,8 @@ const commonActionFields: Record<string, FieldDefinition> = {
   restoreClipboardDelay: { kind: 'number', nullable: true, minimum: 0 },
   clipboardStacking: { kind: 'boolean', nullable: true },
   clipboardAttachments: { kind: 'boolean', nullable: true },
+  clipboardAttachmentMarkers: { kind: 'boolean', nullable: true },
+  clipboardContextMarkers: { kind: 'boolean', nullable: true },
   inputCondition: { kind: 'string', nullable: true },
   nextAction: { kind: 'string', nullable: true },
   triggerVoice: { kind: 'string', nullable: true },

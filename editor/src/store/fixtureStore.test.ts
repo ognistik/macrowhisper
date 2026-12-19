@@ -211,7 +211,9 @@ describe('FixtureStore transactions', () => {
     expect(schemaFields).toEqual([
       'action',
       'actionDelay',
+      'clipboardAttachmentMarkers',
       'clipboardAttachments',
+      'clipboardContextMarkers',
       'clipboardStacking',
       'icon',
       'inputCondition',

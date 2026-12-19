@@ -189,6 +189,25 @@ private func runConfigurationTransactionRegressionTests() throws {
     assertTrue(scalarOnDisk.defaults.icon == nil, "remove edit restores nil semantics")
     pumpMainQueue()
 
+    let markerPath = root.appendingPathComponent("marker-editor.json")
+    try write(validConfigurationJSON, to: markerPath)
+    let markerManager = ConfigurationManager(configPath: markerPath.path)
+    let markerEdits = ["clipboardAttachmentMarkers", "clipboardContextMarkers"].flatMap { field in
+        [
+            ConfigurationEdit(path: ["defaults", field], operation: .set, value: .boolean(true)),
+            ConfigurationEdit(path: ["inserts", "autoPaste", field], operation: .set, value: .boolean(false))
+        ]
+    }
+    let markerWrite = markerManager.applyConfigurationEdits(
+        markerEdits, expectedRevision: markerManager.configurationSnapshot().revision
+    )
+    guard case .committed = markerWrite else { fail("marker edits commit") }
+    let markers = try readConfig(at: markerPath)
+    assertTrue(markers.defaults.clipboardAttachmentMarkers && markers.defaults.clipboardContextMarkers,
+               "editor persists marker defaults")
+    assertEqual(markers.inserts["autoPaste"]?.clipboardAttachmentMarkers, false, "attachment marker override persists")
+    assertEqual(markers.inserts["autoPaste"]?.clipboardContextMarkers, false, "context marker override persists")
+
     // URL templates are persisted as configured. Placeholder values are
     // escaped later by the URL execution pipeline, not by editor transactions.
     let urlPath = root.appendingPathComponent("url-editor.json")

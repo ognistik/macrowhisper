@@ -217,7 +217,7 @@ export const defaultsSchema = {
       "boolean",
       "null"
     ],
-    "description": "Default clipboard operation stacking behavior. When enabled, clipboardContext returns eligible text changes in order with XML tags and clipboard attachment handoff accumulates eligible file/image operations. When disabled, the most recent eligible clipboard operation controls both outputs. null or omitted = use built-in default (false).",
+    "description": "Default clipboard operation stacking behavior. When enabled, clipboardContext returns eligible text changes in order with numbered XML tags even for a single item and clipboard attachment handoff accumulates eligible file/image operations. When disabled, the most recent eligible clipboard operation controls both outputs. null or omitted = use built-in default (false).",
     "default": false
   },
   "clipboardAttachments": {
@@ -226,6 +226,22 @@ export const defaultsSchema = {
       "null"
     ],
     "description": "Default native clipboard attachment handoff behavior. When enabled, supported files and raw images from the selected clipboard operation(s) are returned to the clipboard after a successful action, independently of the string-only clipboardContext placeholder. When disabled, the existing text-only behavior is unchanged. null or omitted = use built-in default (false).",
+    "default": false
+  },
+  "clipboardAttachmentMarkers": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. null or omitted = use built-in default (false).",
+    "default": false
+  },
+  "clipboardContextMarkers": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "For timed voice dictations using clipboardContext, insert [clipboard-context-N] references in the result for eligible copied text. Single text is numbered when this is enabled. null or omitted = use built-in default (false).",
     "default": false
   },
   "clipboardBuffer": {
@@ -376,7 +392,7 @@ export const insertSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboard operation stacking for this action and its chain. null or omitted = use defaults.clipboardStacking; true accumulates eligible clipboard text and attachment operations; false lets the most recent eligible operation control both outputs.",
+    "description": "Override clipboard operation stacking for this action and its chain. null or omitted = use defaults.clipboardStacking; true numbers even one text item with XML tags and accumulates eligible clipboard text and attachment operations; false lets the most recent eligible operation control both outputs.",
     "default": null
   },
   "clipboardAttachments": {
@@ -385,6 +401,22 @@ export const insertSchema = {
       "null"
     ],
     "description": "Override native clipboard attachment handoff for this action and its chain. null or omitted = use defaults.clipboardAttachments; true enables supported file/image handoff independently of clipboardContext placeholder use; false keeps the existing text-only behavior.",
+    "default": null
+  },
+  "clipboardAttachmentMarkers": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments.",
+    "default": null
+  },
+  "clipboardContextMarkers": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. For timed voice dictations using clipboardContext, insert [clipboard-context-N] references in the result for eligible copied text. Single text is numbered when this is enabled.",
     "default": null
   },
   "nextAction": {
@@ -607,7 +639,7 @@ export const urlSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboard operation stacking for this action and its chain. null or omitted = use defaults.clipboardStacking; true accumulates eligible clipboard text and attachment operations; false lets the most recent eligible operation control both outputs.",
+    "description": "Override clipboard operation stacking for this action and its chain. null or omitted = use defaults.clipboardStacking; true numbers even one text item with XML tags and accumulates eligible clipboard text and attachment operations; false lets the most recent eligible operation control both outputs.",
     "default": null
   },
   "clipboardAttachments": {
@@ -616,6 +648,22 @@ export const urlSchema = {
       "null"
     ],
     "description": "Override native clipboard attachment handoff for this action and its chain. null or omitted = use defaults.clipboardAttachments; true enables supported file/image handoff independently of clipboardContext placeholder use; false keeps the existing text-only behavior.",
+    "default": null
+  },
+  "clipboardAttachmentMarkers": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments.",
+    "default": null
+  },
+  "clipboardContextMarkers": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. For timed voice dictations using clipboardContext, insert [clipboard-context-N] references in the result for eligible copied text. Single text is numbered when this is enabled.",
     "default": null
   },
   "nextAction": {
