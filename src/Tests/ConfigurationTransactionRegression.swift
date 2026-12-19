@@ -30,11 +30,15 @@ private let validConfigurationJSON = """
   "configVersion": 3,
   "defaults": {
     "watch": "/tmp/macrowhisper-transaction-watch",
-    "activeAction": "autoPaste"
+    "activeAction": "autoPaste",
+    "clipboardAttachmentMarkers": false,
+    "clipboardContextMarkers": false
   },
   "inserts": {
     "autoPaste": {
       "action": "Value 1.23456",
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null,
       "triggerLogic": "or"
     }
   }
@@ -110,6 +114,43 @@ private func runConfigurationTransactionRegressionTests() throws {
         "current configuration creates no rolling backup"
     )
 
+    let sparsePath = root.appendingPathComponent("sparse.json")
+    let sparse = """
+    {"configVersion":3,"defaults":{"autoUpdateConfig":false,"clipboardAttachmentMarkers":true},
+     "inserts":{"example":{"action":"Keep 1.23456","clipboardContextMarkers":null}}}
+    """
+    try write(sparse, to: sparsePath)
+    let sparseManager = ConfigurationManager(configPath: path.path)
+    assertTrue(sparseManager.switchConfigPath(to: sparsePath.path), "switch to manually managed configuration")
+    assertEqual(try Data(contentsOf: sparsePath), Data(sparse.utf8), "manual switch skips marker update")
+    assertEqual(sparseManager.migrateConfigurationIfNeeded(), .migrated, "explicit update adds marker fields")
+    let updatedData = try Data(contentsOf: sparsePath)
+    let updatedRoot = try JSONSerialization.jsonObject(with: updatedData) as! [String: Any]
+    let updatedDefaults = updatedRoot["defaults"] as! [String: Any]
+    let updatedInsert = (updatedRoot["inserts"] as! [String: [String: Any]])["example"]!
+    assertEqual(updatedDefaults["clipboardAttachmentMarkers"] as? Bool, true, "existing marker value preserved")
+    assertEqual(updatedDefaults["clipboardContextMarkers"] as? Bool, false, "new marker default disabled")
+    assertTrue(updatedInsert["clipboardAttachmentMarkers"] is NSNull && updatedInsert["clipboardContextMarkers"] is NSNull,
+               "missing and explicit null action overrides inherit")
+    assertEqual(updatedInsert.count, 3, "unrelated fields remain absent")
+    assertTrue(!FileManager.default.fileExists(atPath: sparsePath.path + ".backup.pre-markers"),
+               "marker update creates no backup")
+    assertEqual(sparseManager.migrateConfigurationIfNeeded(), .alreadyCurrent, "marker update runs once")
+    assertEqual(try Data(contentsOf: sparsePath), updatedData, "second marker update leaves bytes untouched")
+    let automaticPath = root.appendingPathComponent("automatic.json")
+    try write(sparse.replacingOccurrences(of: "false", with: "true"), to: automaticPath)
+    assertTrue(sparseManager.switchConfigPath(to: automaticPath.path), "switch with automatic marker update")
+    assertTrue(try Data(contentsOf: automaticPath).count > sparse.utf8.count, "automatic switch adds missing keys")
+    assertTrue(!FileManager.default.fileExists(atPath: automaticPath.path + ".backup.pre-markers"),
+               "automatic switch creates no marker backup")
+
+    let aliasPath = root.appendingPathComponent("alias.json")
+    try write(#"{"configVersion":3,"defaults":{"noNoti":true}}"#, to: aliasPath)
+    let aliasManager = ConfigurationManager(configPath: aliasPath.path)
+    assertEqual(aliasManager.migrateConfigurationIfNeeded(), .migrated, "current alias normalized")
+    assertTrue(!FileManager.default.fileExists(atPath: aliasPath.path + ".backup.pre-v3"),
+               "same-version alias cleanup creates no version backup")
+
     let numericEdit = ConfigurationEdit(
         path: ["defaults", "actionDelay"],
         operation: .set,
@@ -128,8 +169,8 @@ private func runConfigurationTransactionRegressionTests() throws {
     assertEqual(committedOnDisk.defaults.actionDelay, 1.23456, "numeric edit is persisted")
     assertEqual(committedOnDisk.inserts["autoPaste"]?.action, "Value 1.23456", "numeric serialization does not round payload strings")
     assertTrue(
-        FileManager.default.fileExists(atPath: path.path + ".macrowhisper-backup"),
-        "a real editor write keeps one rolling backup"
+        !FileManager.default.fileExists(atPath: path.path + ".macrowhisper-backup"),
+        "ordinary writes create no rolling backup"
     )
     pumpMainQueue()
     assertEqual(callbackReasons.filter { $0 == "transaction-test" }.count, 1, "successful transaction publishes one callback")

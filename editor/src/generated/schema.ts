@@ -295,7 +295,7 @@ export const defaultsSchema = {
       "boolean",
       "null"
     ],
-    "description": "Automatically migrate an older configuration version on service startup. A current-version file is left unchanged. When false, use --update-config or the editor to migrate manually. null or omitted = use built-in default (true).",
+    "description": "Automatically migrate older versions and fill missing clipboard marker settings at startup or when switching configuration paths. When false, use --update-config. null or omitted = use built-in default (true).",
     "default": true
   },
   "redactedLogs": {

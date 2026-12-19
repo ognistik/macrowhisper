@@ -11,6 +11,7 @@
 * **Alfred tools menu:** `mw :` immediately lists all editor, service, and configuration actions without a status row; actions check state when selected and report errors directly. Open Editor and Copy Editor Link are separate actions, and editor hosting remains CLI-only to enable or disable. The existing `mw` external trigger accepts `editor-copy` to copy a fresh editor link while keeping its default behavior when no argument is supplied. Starting an already running daemon leaves it running; stopping an already stopped daemon reports that state.
 
 ### Changed
+* Automatic updates and `--update-config` add missing clipboard marker settings to existing configurations. Both default to `false` and action overrides inherit with `null`. Ordinary saves and adding marker settings no longer create backup files. Only a configuration version upgrade creates a backup.
 * **Check actions using `clipboardStacking: true`.** A single copied text item now gets `<clipboard-context-1>` tags just like the first of several items, even with markers off. Remove redundant XML wrappers or adjust regex rules that expect plain text. For a plain URL, path or script argument, set both `clipboardStacking` and `clipboardContextMarkers` to `false`. Empty context stays empty.
 
 ### Improved

@@ -263,7 +263,7 @@ const defaultFieldLabels: Record<string, { label: string; description: string }>
   clipboardIgnore: { label: 'Ignore clipboard apps', description: 'App names or bundle IDs to ignore. Separate alternatives with |; regular expressions are supported. Leave empty to capture every app.' },
   bypassModes: { label: 'Bypass modes', description: 'Superwhisper modes to leave untouched. Separate exact names with |. Leave empty to process every mode.' },
   muteTriggers: { label: 'Mute all triggers', description: 'Skip trigger matching and use the fallback action.' },
-  autoUpdateConfig: { label: 'Migrate config on startup', description: 'Migrate older configuration versions automatically. Current versions stay unchanged.' },
+  autoUpdateConfig: { label: 'Migrate config on startup', description: 'Upgrade older configuration versions and add missing clipboard marker settings automatically.' },
   redactedLogs: { label: 'Redact sensitive logs', description: 'Keep dictation, clipboard, and context values out of logs.' },
 }
 

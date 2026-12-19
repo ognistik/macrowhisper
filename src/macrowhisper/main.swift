@@ -1840,8 +1840,8 @@ func printHelp() {
       --reset-config                Persist default config path without starting daemon
                                     (if daemon is running, switches to it immediately)
       --get-config                  Show the currently saved config path
-      --update-config               Migrate an older configuration version
-                                    (current-version files remain unchanged)
+      --update-config               Migrate older configurations and add missing
+                                    clipboard marker settings
       --validate-config             Validate config and print detailed path-based issues
       --reveal-config               Open the configuration file in Finder
                                     (creates default config if none exists)
@@ -2024,13 +2024,12 @@ globalConfigManager = configManager
 var config = configManager.config
 globalState.setNotificationsDisabledSynchronously(config.defaults.muteNotifications)
 
-// Automatically migrate older configuration versions on startup. Current
-// versions remain byte-for-byte unchanged.
+// Automatic updates include missing clipboard marker keys in current files.
 let shouldAutoUpdateConfig = configManager.config.defaults.autoUpdateConfig
 if shouldAutoUpdateConfig {
     switch configManager.migrateConfigurationIfNeeded() {
     case .migrated:
-        logInfo("Configuration file automatically migrated to configVersion \(AppConfiguration.currentConfigVersion)")
+        logInfo("Configuration automatically updated for configVersion \(AppConfiguration.currentConfigVersion)")
     case .alreadyCurrent:
         logDebug("Configuration is already current; startup left it unchanged")
     case .failed:

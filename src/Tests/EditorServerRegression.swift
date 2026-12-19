@@ -1100,7 +1100,7 @@ private func runEditorServerRegression() throws {
     assertTrue(commitResponse.status == 200, "authenticated JSON edit commits")
     let committed = try decode(ConfigurationSnapshot.self, commitResponse)
     assertTrue(committed.config.defaults.actionDelay == 1.25, "edit response contains committed configuration")
-    assertTrue(FileManager.default.fileExists(atPath: configPath.path + ".macrowhisper-backup"), "editor save keeps one rolling backup")
+    assertTrue(!FileManager.default.fileExists(atPath: configPath.path + ".macrowhisper-backup"), "editor save creates no rolling backup")
 
     let staleResponse = try request(
         port: port,

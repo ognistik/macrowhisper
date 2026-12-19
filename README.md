@@ -132,8 +132,8 @@ macrowhisper --reset-config
 ```
 
 After editing, validate the file. `--update-config` migrates older files through
-each configuration version while preserving your settings. A file already at
-the current version is left unchanged:
+each configuration version and adds missing clipboard marker fields. Only a
+version upgrade creates a backup.
 
 ```bash
 macrowhisper --validate-config

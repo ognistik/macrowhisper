@@ -93,6 +93,7 @@ class ConfigurationManager {
         let isMissing: Bool
         let isLegacy: Bool
         let isFuture: Bool
+        var needsVersionUpgrade = false
 
         var isRuntimeUsable: Bool {
             config != nil && syntaxIsValid && semanticIssues.isEmpty && !isFuture
@@ -550,13 +551,9 @@ class ConfigurationManager {
         let resolvedPath: String
     }
 
-    /// Backup behavior belongs to the write transaction rather than its
-    /// callers. Creation needs no backup, user/editor writes keep one rolling
-    /// recovery snapshot, and version migrations keep one immutable snapshot
-    /// for the target config version.
+    /// Only a change to the configuration format warrants a persistent backup.
     private enum ConfigurationBackupPolicy {
         case none
-        case latestSnapshot
         case preMigration(targetVersion: Int)
     }
 
@@ -721,7 +718,8 @@ class ConfigurationManager {
             unknownPaths: unknownPaths,
             isMissing: false,
             isLegacy: isLegacy,
-            isFuture: isFuture
+            isFuture: isFuture,
+            needsVersionUpgrade: (rawVersion ?? 1) < AppConfiguration.currentConfigVersion
         )
     }
 
@@ -897,18 +895,19 @@ class ConfigurationManager {
             // Migrate before changing the active manager identity. If the
             // write fails, the old path, runtime configuration, and revision
             // remain active as one failed path-switch operation.
-            if state.isLegacy && loadedConfig.defaults.autoUpdateConfig {
+            if loadedConfig.defaults.autoUpdateConfig {
                 do {
-                    let written = try migrateConfigurationLocked(state, at: normalizedPath)
-                    selectedConfig = written.config
-                    selectedFingerprint = written.fingerprint
-                    selectedIsLegacy = false
-                    selectedDiskIsValid = true
-                    selectedDiskIssues = []
-                    selectedPendingWrite = PendingInternalWrite(
-                        resolvedPath: written.resolvedPath,
-                        fingerprint: written.fingerprint
-                    )
+                    if let written = try migrateConfigurationLocked(state, at: normalizedPath) {
+                        selectedConfig = written.config
+                        selectedFingerprint = written.fingerprint
+                        selectedIsLegacy = false
+                        selectedDiskIsValid = true
+                        selectedDiskIssues = []
+                        selectedPendingWrite = PendingInternalWrite(
+                            resolvedPath: written.resolvedPath,
+                            fingerprint: written.fingerprint
+                        )
+                    }
                 } catch {
                     logError("Config path switch migration failed: \(error.localizedDescription)")
                     return false
@@ -1002,7 +1001,7 @@ class ConfigurationManager {
                 candidate,
                 to: configPath,
                 expectedFingerprint: state.fingerprint,
-                backupPolicy: .latestSnapshot
+                backupPolicy: .none
             )
             return commitWrittenConfigurationLocked(written, reason: reason)
         }
@@ -1221,7 +1220,7 @@ class ConfigurationManager {
             candidate,
             to: configPath,
             expectedFingerprint: state.fingerprint,
-            backupPolicy: .latestSnapshot
+            backupPolicy: .none
         )
         return commitWrittenConfigurationLocked(written, reason: reason)
     }
@@ -1449,6 +1448,20 @@ class ConfigurationManager {
             )
         }
 
+        return try installConfigurationDataLocked(
+            data, to: requestedPath, expectedFingerprint: expectedFingerprint, backupPolicy: backupPolicy
+        )
+    }
+
+    // Marker updates use the original JSON object to preserve explicit nulls,
+    // absent unrelated fields and action text. Validate and install both forms
+    // through the same atomic transaction.
+    private func installConfigurationDataLocked(
+        _ data: Data,
+        to requestedPath: String,
+        expectedFingerprint: String,
+        backupPolicy: ConfigurationBackupPolicy
+    ) throws -> WrittenConfiguration {
         let targetPath = Self.resolveSymlink(requestedPath)
         let targetDirectory = (targetPath as NSString).deletingLastPathComponent
         do {
@@ -1479,15 +1492,9 @@ class ConfigurationManager {
         let existingAttributes = try? fileManager.attributesOfItem(atPath: targetPath)
         let permissions = existingAttributes?[.posixPermissions] ?? NSNumber(value: Int(0o600))
         var temporaryCreated = false
-        var backupTemporaryCreated = false
-        var backupTemporaryPath: String?
         defer {
             if temporaryCreated, fileManager.fileExists(atPath: temporaryPath) {
                 try? fileManager.removeItem(atPath: temporaryPath)
-            }
-            if backupTemporaryCreated, let backupTemporaryPath,
-               fileManager.fileExists(atPath: backupTemporaryPath) {
-                try? fileManager.removeItem(atPath: backupTemporaryPath)
             }
         }
 
@@ -1563,34 +1570,6 @@ class ConfigurationManager {
             switch backupPolicy {
             case .none:
                 break
-
-            case .latestSnapshot:
-                // Keep one manager-owned latest snapshot for actual user or
-                // editor writes. Repeated edits intentionally replace it.
-                let backupPath = replacementTargetPath + ".macrowhisper-backup"
-                let newBackupPath = backupPath + ".tmp.\(UUID().uuidString)"
-                backupTemporaryPath = newBackupPath
-                backupTemporaryCreated = true
-                do {
-                    try fileManager.copyItem(atPath: replacementTargetPath, toPath: newBackupPath)
-                    if fileManager.fileExists(atPath: backupPath) {
-                        _ = try fileManager.replaceItem(
-                            at: URL(fileURLWithPath: backupPath),
-                            withItemAt: URL(fileURLWithPath: newBackupPath),
-                            backupItemName: nil,
-                            options: [],
-                            resultingItemURL: nil
-                        )
-                    } else {
-                        try fileManager.moveItem(atPath: newBackupPath, toPath: backupPath)
-                    }
-                    backupTemporaryCreated = false
-                } catch {
-                    throw ConfigurationTransactionError(
-                        code: .persistenceFailed,
-                        message: "Failed to preserve the previous configuration: \(error.localizedDescription)"
-                    )
-                }
 
             case .preMigration(let targetVersion):
                 // A version migration owns one immutable pre-migration
@@ -2719,7 +2698,7 @@ class ConfigurationManager {
                 _config,
                 to: configPath,
                 expectedFingerprint: state.fingerprint,
-                backupPolicy: .latestSnapshot
+                backupPolicy: .none
             )
             _ = commitWrittenConfigurationLocked(written, reason: "saveConfig")
         }
@@ -2838,7 +2817,7 @@ class ConfigurationManager {
     
     // MARK: - Configuration Migration
     /// Migrates an older on-disk configuration through the versioned pipeline.
-    /// Current-version files are deliberately left byte-for-byte unchanged.
+    /// Current files only need a write if clipboard marker fields are missing.
     func migrateConfigurationIfNeeded() -> ConfigurationMigrationResult {
         logInfo("Checking whether configuration migration is needed...")
 
@@ -2853,13 +2832,10 @@ class ConfigurationManager {
                 return .failed
             }
 
-            guard state.isLegacy else {
-                logDebug("Configuration is already at configVersion \(AppConfiguration.currentConfigVersion)")
-                return .alreadyCurrent
-            }
-
             do {
-                let written = try migrateConfigurationLocked(state, at: configPath)
+                guard let written = try migrateConfigurationLocked(state, at: configPath) else {
+                    return .alreadyCurrent
+                }
                 _ = commitWrittenConfigurationLocked(written, reason: "configMigration")
                 logInfo("Configuration migration completed successfully")
                 return .migrated
@@ -2875,7 +2851,16 @@ class ConfigurationManager {
     private func migrateConfigurationLocked(
         _ state: DiskState,
         at requestedPath: String
-    ) throws -> WrittenConfiguration {
+    ) throws -> WrittenConfiguration? {
+        if state.isEditorWritable, let data = state.data {
+            guard let updated = try AppConfiguration.addingMissingClipboardMarkerFields(to: data) else {
+                return nil
+            }
+            return try installConfigurationDataLocked(
+                updated, to: requestedPath, expectedFingerprint: state.fingerprint,
+                backupPolicy: .none
+            )
+        }
         guard state.isLegacy, let source = state.config else {
             throw ConfigurationTransactionError(
                 code: .invalidDiskState,
@@ -2889,9 +2874,8 @@ class ConfigurationManager {
             migrated,
             to: requestedPath,
             expectedFingerprint: state.fingerprint,
-            backupPolicy: .preMigration(
-                targetVersion: AppConfiguration.currentConfigVersion
-            )
+            backupPolicy: state.needsVersionUpgrade
+                ? .preMigration(targetVersion: AppConfiguration.currentConfigVersion) : .none
         )
     }
 

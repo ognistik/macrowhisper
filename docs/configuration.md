@@ -170,14 +170,14 @@ If you prefer editing everything by hand:
 - any action you define must include `action`
 - `autoUpdateConfig` defaults to `true`, so set it to `false` only if you want to run version migrations yourself
 
-If you want to go back to a built-in root default later, set that defaults value to null (or remove it). Macrowhisper resolves the value in memory without rewriting a current-version file merely because the service restarted.
+If you want to go back to a built-in root default later, set that defaults value to null (or remove it). Macrowhisper resolves the value in memory. Automatic updates fill in the two clipboard marker fields when missing.
 
 Versioning notes:
 
 - `configVersion: 3` is the current format
 - if `configVersion` is missing, Macrowhisper treats it as version 1 behavior
-- with `autoUpdateConfig: true`, startup migrates older files one version at a time; a current-version file is left byte-for-byte unchanged
-- each migration target creates one immutable `<filename>.backup.pre-vN` copy before replacing the older file; migration does not create the rolling editor backup
+- with `autoUpdateConfig: true`, startup and configuration path switches migrate older files and add missing `clipboardAttachmentMarkers` and `clipboardContextMarkers` fields. Defaults get `false` and action overrides get `null`. Existing values, including explicit `null`, stay intact. Once complete, the file stays byte-for-byte unchanged
+- each migration target creates one immutable `<filename>.backup.pre-vN` copy before replacing the older file; ordinary saves and adding missing marker fields create no backups
 - with `autoUpdateConfig: false`, an older file continues to run through the compatibility layer but stays unchanged on disk; the web editor is read-only until you choose its **Update to version 3** action or run `macrowhisper --update-config`
 - when notifications are enabled, a genuinely new background-service process reminds you about an older manually managed configuration; live reloads, config-path changes, watcher resets, editor commands, and ordinary action commands do not show that reminder
 - legacy files may use `noUpdates`, `noNoti`, `noEsc`, and `pressReturn`; Macrowhisper reads these aliases and maps them to the current setting names
@@ -217,7 +217,7 @@ not rewrite other actions.
 
 These settings live under `defaults`.
 
-At the defaults level, `null` is accepted for backward compatibility and resolves to the built-in value in memory. Version migration may persist the corresponding explicit value; restarting with a current-version file does not rewrite it.
+At the defaults level, `null` is accepted for backward compatibility and resolves to the built-in value in memory. Version migration may persist the corresponding explicit value; adding missing marker fields preserves explicit nulls.
 
 When Macrowhisper creates a configuration, it selects the Superwhisper folder once and writes the resolved path to `defaults.watch`. It first honors Superwhisper's configured folder, then checks the current `~/superwhisper` and legacy `~/Documents/superwhisper` locations. Paths inside the user's home directory are written with `~` so configs stay portable and do not expose the local username; custom locations outside the home directory remain absolute. If Superwhisper has not created either folder yet, Macrowhisper uses `~/superwhisper`, matching new Superwhisper installations. Healthy explicit `watch` values are never migrated automatically. If a configured recordings folder later moves or disappears, Macrowhisper checks Superwhisper's current preference and the known legacy-to-current location, requires a real replacement `recordings` folder, and persists an unambiguous repair. If recovery is not immediately possible, Macrowhisper waits for the original folder to return and occasionally checks whether Superwhisper's setting now points to a valid location. This lightweight recovery monitoring stops as soon as the recordings folder is available again.
 
@@ -251,7 +251,7 @@ When Macrowhisper creates a configuration, it selects the Superwhisper folder on
 | `clipboardIgnore` | string/null | `""` | Case-insensitive regex checked against the front app name or bundle ID during clipboard capture. Empty or `null` means no ignore rules. |
 | `bypassModes` | string/null | `""` | Pipe-separated Superwhisper mode names that exactly match, case-insensitively, to bypass Macrowhisper. Empty or `null` disables bypass. |
 | `muteTriggers` | bool/null | `false` | Mute trigger matching globally. |
-| `autoUpdateConfig` | bool/null | `true` | Allow startup to migrate an older `configVersion`. Current-version files are not rewritten. `false` leaves version migration to `--update-config` or the editor. |
+| `autoUpdateConfig` | bool/null | `true` | Migrate older versions and add missing clipboard marker fields automatically. Set to `false` for manual updates with `--update-config`. |
 | `redactedLogs` | bool/null | `true` | Hide sensitive content in logs. |
 | `nextAction` | string/null | `""` | Default next action to use as the first chain step. Empty or `null` means no default chain step. |
 
