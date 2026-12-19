@@ -200,7 +200,9 @@ If unwanted clipboard content is captured, run `macrowhisper --reset-clipboard` 
 
 When no recording is active, the command resets the pre-recording clipboard buffer instead. This lets you clear unwanted buffered context before starting the next dictation.
 
-When several clipboard items are returned, the output looks like this:
+With `clipboardStacking: true`, **even one text item** uses numbered XML tags, starting at 1. With stacking off, a single value stays plain unless [clipboard context markers](clipboard-and-recordings.md#clipboard-markers) are active. An empty result always expands to an empty string. For a URL, path or script argument that must stay plain, set both `clipboardStacking` and `clipboardContextMarkers` to `false` on the root action.
+
+Two stacked items look like this:
 
 ```xml
 <clipboard-context-1>

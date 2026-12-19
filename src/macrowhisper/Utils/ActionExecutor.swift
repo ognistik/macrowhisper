@@ -79,6 +79,35 @@ class ActionExecutor {
         }
     }
 
+    // Shared by normal chains and the watcher's one-shot auto-return path.
+    func freezeClipboardValues(
+        in metadata: inout [String: Any], snapshot: ClipboardContextSnapshot,
+        recordingPath: String, rootAction: Any?, stacking: Bool, attachments: Bool
+    ) {
+        metadata["clipboardContext"] = snapshot.representations.value(enableStacking: stacking)
+        metadata[runtimeClipboardContextLockedKey] = true
+        let defaults = configManager.config.defaults
+        let files = attachments && effectiveClipboardAttachmentMarkers(
+            for: rootAction, defaultValue: defaults.clipboardAttachmentMarkers
+        )
+        let context = effectiveClipboardContextMarkers(
+            for: rootAction, defaultValue: defaults.clipboardContextMarkers
+        )
+        guard files || context,
+              let start = try? URL(fileURLWithPath: recordingPath)
+                .resourceValues(forKeys: [.creationDateKey]).creationDate,
+              let plan = ClipboardMarkerPlan(
+                metadata: metadata, start: start,
+                events: snapshot.markers(
+                    stacking: stacking, attachments: files, attachmentsEnabled: attachments, context: context
+                )
+              ) else { return }
+        metadata[ClipboardMarkerPlan.key] = plan
+        if !stacking && plan.hasContext {
+            metadata["clipboardContext"] = snapshot.numberedSingle
+        }
+    }
+
     func executeActionChain(
         initialAction: Any,
         name: String,
@@ -123,10 +152,10 @@ class ActionExecutor {
             ) { [weak self] snapshot in
                 guard let self else { return }
                 var preparedMetaJson = chainMetaJson
-                preparedMetaJson["clipboardContext"] = snapshot.representations.value(
-                    enableStacking: rootClipboardStacking
+                self.freezeClipboardValues(
+                    in: &preparedMetaJson, snapshot: snapshot, recordingPath: recordingPath,
+                    rootAction: initialAction, stacking: rootClipboardStacking, attachments: rootClipboardAttachments
                 )
-                preparedMetaJson[runtimeClipboardContextLockedKey] = true
                 self.beginActionChain(
                     initialAction: initialAction,
                     name: name,

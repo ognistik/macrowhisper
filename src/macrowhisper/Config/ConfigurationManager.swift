@@ -485,7 +485,7 @@ class ConfigurationManager {
         "smartPunctuation", "smartSpacing", "actionDelay", "history",
         "simReturn", "returnDelay", "restoreClipboard", "restoreClipboardDelay",
         "scheduledActionTimeout", "scriptAsync", "scriptWaitTimeout",
-        "clipboardStacking", "clipboardAttachments", "clipboardBuffer",
+        "clipboardStacking", "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "clipboardBuffer",
         "clipboardIgnore", "bypassModes", "muteTriggers", "autoUpdateConfig",
         "redactedLogs", "nextAction", "noUpdates", "noNoti", "noEsc", "pressReturn"
     ]
@@ -494,20 +494,20 @@ class ConfigurationManager {
         "action", "icon", "moveTo", "simEsc", "simKeypress", "smartCasing",
         "smartPunctuation", "smartSpacing", "actionDelay", "simReturn",
         "restoreClipboard", "restoreClipboardDelay", "clipboardStacking",
-        "clipboardAttachments", "inputCondition", "nextAction", "triggerVoice",
+        "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "inputCondition", "nextAction", "triggerVoice",
         "triggerApps", "triggerModes", "triggerUrls", "triggerLogic", "noEsc", "pressReturn"
     ]
 
     private static let urlActionKeys: Set<String> = [
         "action", "icon", "moveTo", "simEsc", "actionDelay", "restoreClipboard",
-        "restoreClipboardDelay", "clipboardStacking", "clipboardAttachments",
+        "restoreClipboardDelay", "clipboardStacking", "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers",
         "inputCondition", "nextAction", "triggerVoice", "triggerApps", "triggerModes",
         "triggerUrls", "triggerLogic", "openWith", "openBackground", "noEsc", "pressReturn"
     ]
 
     private static let scriptLikeActionKeys: Set<String> = [
         "action", "icon", "moveTo", "simEsc", "actionDelay", "restoreClipboard",
-        "restoreClipboardDelay", "clipboardStacking", "clipboardAttachments", "scriptAsync",
+        "restoreClipboardDelay", "clipboardStacking", "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "scriptAsync",
         "scriptWaitTimeout", "inputCondition", "nextAction", "triggerVoice", "triggerApps",
         "triggerModes", "triggerUrls", "triggerLogic", "noEsc", "pressReturn"
     ]
@@ -1981,7 +1981,7 @@ class ConfigurationManager {
         let booleans: Set<String> = [
             "disableUpdateCheck", "muteNotifications", "simEsc", "simKeypress", "smartCasing",
             "smartPunctuation", "smartSpacing", "simReturn", "restoreClipboard", "scriptAsync",
-            "clipboardStacking", "clipboardAttachments", "muteTriggers", "autoUpdateConfig",
+            "clipboardStacking", "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "muteTriggers", "autoUpdateConfig",
             "redactedLogs", "openBackground"
         ]
         let numbers: Set<String> = [

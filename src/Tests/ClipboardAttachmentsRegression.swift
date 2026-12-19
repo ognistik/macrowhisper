@@ -354,11 +354,118 @@ private func runClipboardAttachmentsRegression() {
 
     let disabled = makeClipboardOperationContextSnapshot(
         orderedPayloads: [textA, screenshot],
+        orderedTimestamps: [Date(timeIntervalSince1970: 1), Date(timeIntervalSince1970: 2)],
         fallbackTextCandidates: ["text A", "incidental screenshot text"],
         swResult: "",
         attachmentsEnabled: false
     )
     assertAttachment(disabled.representations.single == "incidental screenshot text", "disabled attachment handling preserves existing text projection")
+
+    let markerTimes = (1...5).map { Date(timeIntervalSince1970: Double($0)) }
+    let duplicateFiles = ClipboardPayload(items: [
+        .fileURL(URL(fileURLWithPath: "/first/photo.jpg")),
+        .fileURL(URL(fileURLWithPath: "/second/photo.jpg")),
+        .fileURL(URL(fileURLWithPath: "/tmp/line\nbreak.txt"))
+    ])
+    let markerSnapshot = makeClipboardOperationContextSnapshot(
+        orderedPayloads: [
+            textA,
+            ClipboardPayload(items: [.text("recorded result")]),
+            screenshot,
+            duplicateFiles,
+            textB
+        ],
+        orderedTimestamps: markerTimes,
+        fallbackTextCandidates: [],
+        swResult: "recorded result",
+        attachmentsEnabled: true
+    )
+    let markers = markerSnapshot.markers(stacking: true, attachments: true, attachmentsEnabled: true, context: true)
+    assertAttachment(
+        markers.map { $0.label } == [
+            "[clipboard-context-1]", "[attachment-0001.png]", "[1: photo.jpg]",
+            "[2: photo.jpg]", "[line\\nbreak.txt]", "[clipboard-context-2]"
+        ],
+        "markers follow capture order, identify generated files, disambiguate names, and escape controls"
+    )
+    assertAttachment(
+        markers.map { $0.timestamp } == [
+            markerTimes[0], markerTimes[2], markerTimes[3], markerTimes[3], markerTimes[3], markerTimes[4]
+        ],
+        "filtered operations do not shift marker timestamps"
+    )
+    assertAttachment(
+        markers.map { $0.isContext } == [true, false, false, false, false, true],
+        "markers identify text context separately from attachments"
+    )
+    assertAttachment(
+        markerSnapshot.markers(stacking: false, attachments: true, attachmentsEnabled: true, context: false).isEmpty,
+        "single selection does not fall back to an older attachment"
+    )
+    assertAttachment(
+        markerSnapshot.markers(stacking: false, attachments: true, attachmentsEnabled: true, context: true).map { $0.label } == ["[clipboard-context-1]"],
+        "single selection marks the latest eligible operation"
+    )
+    assertAttachment(
+        markerSnapshot.numberedSingle == "<clipboard-context-1>\ntext B\n</clipboard-context-1>",
+        "numbered single context wraps the selected text"
+    )
+    let generatedSnapshot = makeClipboardOperationContextSnapshot(
+        orderedPayloads: [
+            ClipboardPayload(items: [.fileURL(fileURL), .imagePNG(png)]),
+            screenshot
+        ],
+        orderedTimestamps: Array(markerTimes.prefix(2)),
+        fallbackTextCandidates: [],
+        swResult: "",
+        attachmentsEnabled: true
+    )
+    assertAttachment(
+        generatedSnapshot.markers(stacking: true, attachments: true, attachmentsEnabled: true, context: false).map { $0.label }
+            == ["[\(fileURL.lastPathComponent)]", "[attachment-0002.png]", "[attachment-0003.png]"],
+        "generated marker filenames match flattened native handoff indices"
+    )
+    assertAttachment(
+        generatedSnapshot.markers(stacking: false, attachments: true, attachmentsEnabled: true, context: true).map { $0.label }
+            == ["[attachment-0001.png]"],
+        "single handoff numbers generated files from the selected operation"
+    )
+    let disabledMarkers = disabled.markers(stacking: true, attachments: false, attachmentsEnabled: false, context: true)
+    assertAttachment(
+        disabledMarkers.map { $0.label } == ["[clipboard-context-1]", "[clipboard-context-2]"],
+        "disabled attachments retain legacy text markers"
+    )
+    let mixed = makeClipboardOperationContextSnapshot(
+        orderedPayloads: [ClipboardPayload(items: [.text("mixed text"), .fileURL(fileURL)])],
+        orderedTimestamps: [markerTimes[0]],
+        fallbackTextCandidates: [],
+        swResult: "",
+        attachmentsEnabled: true
+    )
+    assertAttachment(
+        mixed.markers(stacking: true, attachments: false, attachmentsEnabled: true, context: true).isEmpty,
+        "mixed attachment operations do not produce text markers when attachment capture is enabled"
+    )
+    let filteredAfterAttachment = makeClipboardOperationContextSnapshot(
+        orderedPayloads: [screenshot, ClipboardPayload(items: [.text("recorded result")])],
+        orderedTimestamps: Array(markerTimes.prefix(2)),
+        fallbackTextCandidates: [],
+        swResult: "recorded result",
+        attachmentsEnabled: true
+    )
+    assertAttachment(
+        filteredAfterAttachment.singleAttachmentCandidates.isEmpty &&
+            filteredAfterAttachment.markers(stacking: false, attachments: true, attachmentsEnabled: true, context: true).isEmpty,
+        "single markers preserve the original handoff selection after a filtered capture"
+    )
+    assertAttachment(
+        textThenImage.representations.stacked == "<clipboard-context-1>\ntext A\n</clipboard-context-1>",
+        "stacked context numbers a single text operation"
+    )
+    assertAttachment(
+        textThenImage.markers(stacking: true, attachments: true, attachmentsEnabled: true, context: true).isEmpty,
+        "operations without timestamps do not produce markers"
+    )
 
     let successfulPolicy = ClipboardAttachmentHandoffPolicy(
         enabled: true,

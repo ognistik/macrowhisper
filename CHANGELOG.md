@@ -3,11 +3,15 @@
 ## UNRELEASED
 
 ### Added
+* Voice-only dictations can now include timed filename references with `clipboardAttachmentMarkers` and references to copied text with `clipboardContextMarkers`. Both default to off. Filename references require `clipboardAttachments`. Text references require `{{clipboardContext}}` in the template. Recordings with LLM output skip both. See [clipboard markers](docs/clipboard-and-recordings.md#clipboard-markers).
 * Added privacy-safe `[PasteDiagnostic]` logging for paste events, clipboard writes and restoration, timing, and bounded post-paste accessibility observations.
 * Added privacy-safe recording startup phase logs to help locate future daemon crashes, including native-object cleanup boundaries.
 * Added a single background file-URL readback check after clipboard attachment publication, with privacy-safe warnings when the URLs are unavailable or do not match the published list. Publication logs no longer imply that the receiving app successfully pasted the files.
 * **Preferred editor port:** `--set-editor-port`, `--get-editor-port`, and `--reset-editor-port` manage a user-defaults preference. A running daemon moves its editor listener immediately without restarting transcription automation, and reports the actual loopback address when it falls back from an occupied port.
 * **Alfred tools menu:** `mw :` immediately lists all editor, service, and configuration actions without a status row; actions check state when selected and report errors directly. Open Editor and Copy Editor Link are separate actions, and editor hosting remains CLI-only to enable or disable. The existing `mw` external trigger accepts `editor-copy` to copy a fresh editor link while keeping its default behavior when no argument is supplied. Starting an already running daemon leaves it running; stopping an already stopped daemon reports that state.
+
+### Changed
+* **Check actions using `clipboardStacking: true`.** A single copied text item now gets `<clipboard-context-1>` tags just like the first of several items, even with markers off. Remove redundant XML wrappers or adjust regex rules that expect plain text. For a plain URL, path or script argument, set both `clipboardStacking` and `clipboardContextMarkers` to `false`. Empty context stays empty.
 
 ### Improved
 * The background service now runs from a stable location in `~/Library/Application Support/Macrowhisper/runtime/` to help macOS retain Accessibility permission across Homebrew upgrades. Run `macrowhisper --restart-service` after upgrading. macOS may ask you to authorize the new location once.

@@ -42,6 +42,8 @@ no effect without a URL payload.
 | `restoreClipboardDelay` | number/null | Override clipboard restoration delay |
 | `clipboardStacking` | bool/null | Override clipboard stacking for this action and its chain |
 | `clipboardAttachments` | bool/null | Override attachment handoff for this action and its chain |
+| `clipboardAttachmentMarkers` | bool/null | Override [inline filename references](clipboard-and-recordings.md#clipboard-markers) for this chain. Requires attachment handoff. |
+| `clipboardContextMarkers` | bool/null | Override inline references to numbered clipboard text blocks for this chain. |
 | `scriptAsync` | bool/null | Override async behavior for Shortcut, shell, or AppleScript actions |
 | `scriptWaitTimeout` | number/null | Override how long Macrowhisper waits when `scriptAsync` is `false`; values below `0.1` seconds are clamped at runtime |
 | `inputCondition` | string/null | Apply some fields only in or outside input fields |
@@ -57,6 +59,7 @@ How to interpret those fields:
 - `null` on most boolean and number overrides means "use the default"
 - for `clipboardStacking`, `null` inherits `defaults.clipboardStacking`, while `true` and `false` explicitly override it
 - for `clipboardAttachments`, `null` inherits `defaults.clipboardAttachments`, while `true` and `false` explicitly override it for the full chain
+- both marker settings inherit their respective defaults when omitted or `null`. The root action controls the chain.
 - for `icon` and `nextAction`, `null` means inherit, while `""` means intentionally empty
 - for `moveTo`, `null` or omission inherits `defaults.moveTo`, `""` keeps the recording folder in place even when that default is nonempty, and a nonempty path or `.delete` overrides the default
 - `trigger*` fields help Macrowhisper choose the action; a normal positive `triggerVoice` match also removes the spoken prefix, or a suffix marked with leading `*`, before the payload is expanded

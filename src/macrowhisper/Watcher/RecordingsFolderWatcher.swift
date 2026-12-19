@@ -922,10 +922,12 @@ class RecordingsFolderWatcher {
                 var autoReturnMetaJson = resolvedCandidate?.metaJson ?? enhancedMetaJson
                 autoReturnMetaJson = freezeClipboardContext(
                     in: autoReturnMetaJson,
-                    recordingPath: contextRecordingPath,
+                    recordingPath: recordingPath,
                     rootAction: resolvedCandidate?.action
                 )
-                let fallbackSwResult = (autoReturnMetaJson["llmResult"] as? String) ?? (autoReturnMetaJson["result"] as? String) ?? ""
+                let original = (autoReturnMetaJson["llmResult"] as? String) ?? (autoReturnMetaJson["result"] as? String) ?? ""
+                let plan = autoReturnMetaJson[ClipboardMarkerPlan.key] as? ClipboardMarkerPlan
+                let fallbackSwResult = plan?.render(original) ?? original
 
                 var textToInsert = fallbackSwResult
                 var autoReturnInsert: AppConfiguration.Insert? = nil
@@ -1328,18 +1330,21 @@ class RecordingsFolderWatcher {
             for: rootAction,
             defaultValue: configManager.config.defaults.clipboardAttachments
         )
+        let contextPath = clipboardMonitor.getContextRootRecordingPath(for: recordingPath)
         clipboardMonitor.configureRootClipboardPolicy(
-            for: recordingPath,
+            for: contextPath,
             attachmentsEnabled: enableAttachments,
             stackingEnabled: enableStacking
         )
         let swResult = (metaJson["llmResult"] as? String) ?? (metaJson["result"] as? String) ?? ""
-        let snapshot = clipboardMonitor.freezeClipboardContext(for: recordingPath, swResult: swResult)
+        let snapshot = clipboardMonitor.freezeClipboardContext(for: contextPath, swResult: swResult)
         var enhancedMetaJson = metaJson
         enhancedMetaJson["clipboardStacking"] = enableStacking
         enhancedMetaJson["clipboardAttachments"] = enableAttachments
-        enhancedMetaJson["clipboardContext"] = snapshot.representations.value(enableStacking: enableStacking)
-        enhancedMetaJson[runtimeClipboardContextLockedKey] = true
+        actionExecutor.freezeClipboardValues(
+            in: &enhancedMetaJson, snapshot: snapshot, recordingPath: recordingPath,
+            rootAction: rootAction, stacking: enableStacking, attachments: enableAttachments
+        )
         return enhancedMetaJson
     }
 
@@ -1667,6 +1672,7 @@ class RecordingsFolderWatcher {
 
         if let matchedVoiceTrigger,
            let strippedLlm = VoiceTriggerMatcher.strip(llmResult, using: matchedVoiceTrigger) {
+            updatedJson[ClipboardMarkerPlan.strippedLLMKey] = true
             updatedJson["llmResult"] = strippedLlm
             logDebug("[TriggerAction] Stripped matched trigger from llmResult: \(summarizeForLogs(llmResult, maxPreview: 120)) -> \(summarizeForLogs(strippedLlm, maxPreview: 120))")
         }

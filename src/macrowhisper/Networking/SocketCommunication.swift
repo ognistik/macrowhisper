@@ -1237,7 +1237,9 @@ class SocketCommunication {
         }
         if action == ".autoPaste" {
             let swResult = (metaJson["llmResult"] as? String) ?? (metaJson["result"] as? String) ?? ""
-            return ProcessedInsertAction(text: swResult, isAutoPaste: true)
+            let plan = metaJson[ClipboardMarkerPlan.key] as? ClipboardMarkerPlan
+            let text = plan?.render(swResult) ?? swResult
+            return ProcessedInsertAction(text: text, isAutoPaste: true)
         }
         let result = processAllPlaceholders(action: action, metaJson: metaJson, actionType: .insert)
         return ProcessedInsertAction(

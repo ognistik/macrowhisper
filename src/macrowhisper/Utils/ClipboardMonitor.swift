@@ -12,6 +12,11 @@ private let MAX_GLOBAL_CLIPBOARD_HISTORY = 100  // Maximum global history entrie
 let CLIPBOARD_MAX_IMAGE_BYTES = 64 * 1024 * 1024
 let CLIPBOARD_MAX_RETAINED_IMAGE_BYTES = 192 * 1024 * 1024
 
+/// The same name is used for the materialized file and its display marker.
+private func clipboardAttachmentFilename(index: Int) -> String {
+    String(format: "attachment-%04d.png", index + 1)
+}
+
 struct ClipboardAttachmentLimits: Equatable {
     let perImageBytes: Int
     let aggregateImageBytes: Int
@@ -790,7 +795,7 @@ final class ClipboardAttachmentFileStore {
                         }
                         let directory = try ensureGeneratedDirectory()
                         let fileURL = directory.appendingPathComponent(
-                            String(format: "attachment-%04d.png", index + 1),
+                            clipboardAttachmentFilename(index: index),
                             isDirectory: false
                         )
                         try data.write(to: fileURL, options: .atomic)
@@ -813,7 +818,7 @@ final class ClipboardAttachmentFileStore {
                         }
                         let directory = try ensureGeneratedDirectory()
                         let fileURL = directory.appendingPathComponent(
-                            String(format: "attachment-%04d.png", index + 1),
+                            clipboardAttachmentFilename(index: index),
                             isDirectory: false
                         )
                         try pngData.write(to: fileURL, options: .atomic)
@@ -1416,6 +1421,94 @@ struct ClipboardContextSnapshot: Equatable {
     let representations: ClipboardContextRepresentations
     let orderedPayloads: [ClipboardPayload]
     let attachmentCandidates: [ClipboardPayload]
+    let orderedTimestamps: [Date?]
+    let eligibleIndices: [Int]
+
+    /// Stacked context uses numbered tags even when only one text operation wins.
+    var numberedSingle: String {
+        let single = representations.single
+        guard !single.isEmpty else { return "" }
+        return formatClipboardContextStack([single])
+    }
+
+    /// Projects the same eligible operations used by context and native handoff.
+    /// Selection precedes the marker flags so an older operation cannot become
+    /// the winner just because the latest operation has no requested marker.
+    func markers(
+        stacking: Bool,
+        attachments: Bool,
+        attachmentsEnabled: Bool,
+        context: Bool
+    ) -> [(timestamp: Date, label: String, isContext: Bool)] {
+        guard orderedPayloads.count == orderedTimestamps.count else { return [] }
+        let indices = stacking ? eligibleIndices : eligibleIndices.last.map { [$0] } ?? []
+        var entries: [(timestamp: Date?, name: String, attachment: Bool)] = []
+        var handoffItemIndex = 0
+        var contextIndex = 0
+
+        for index in indices {
+            let payload = orderedPayloads[index]
+            let timestamp = orderedTimestamps[index]
+            if attachmentsEnabled && payload.hasAttachments {
+                guard attachments else { continue }
+                // Single handoff selects the final captured operation as a
+                // unit, even if later captures were filtered out of context.
+                guard stacking || index == orderedPayloads.indices.last else { continue }
+                for item in payload.items {
+                    switch item {
+                    case .fileURL(let url) where url.isFileURL:
+                        entries.append((timestamp, url.lastPathComponent, true))
+                    case .imagePNG, .imageTIFF:
+                        entries.append((timestamp, clipboardAttachmentFilename(index: handoffItemIndex), true))
+                    default:
+                        break
+                    }
+                    // Native handoff prepares the flattened operation items,
+                    // including text and unavailable items, in this order.
+                    handoffItemIndex += 1
+                }
+            } else if context,
+                      let text = payload.textProjection(attachmentsEnabled: attachmentsEnabled),
+                      !sanitizeContextPlaceholderValue(text).isEmpty {
+                contextIndex += 1
+                entries.append((timestamp, "clipboard-context-\(contextIndex)", false))
+            }
+        }
+
+        let attachmentNames = entries.filter { $0.attachment }.map { Self.displayFilename($0.name) }
+        let nameCounts = Dictionary(grouping: attachmentNames, by: { $0 }).mapValues(\.count)
+        var nameOrdinals: [String: Int] = [:]
+        return entries.compactMap { entry -> (timestamp: Date, label: String, isContext: Bool)? in
+            guard entry.attachment else {
+                return entry.timestamp.map { ($0, "[\(entry.name)]", true) }
+            }
+            let name = Self.displayFilename(entry.name)
+            guard (nameCounts[name] ?? 0) > 1 else {
+                return entry.timestamp.map { ($0, "[\(name)]", false) }
+            }
+            let ordinal = (nameOrdinals[name] ?? 0) + 1
+            nameOrdinals[name] = ordinal
+            return entry.timestamp.map { ($0, "[\(ordinal): \(name)]", false) }
+        }
+    }
+
+    private static func displayFilename(_ filename: String) -> String {
+        filename.unicodeScalars.map { scalar -> String in
+            switch scalar {
+            case "\n": return "\\n"
+            case "\r": return "\\r"
+            case "\t": return "\\t"
+            case "\\": return "\\\\"
+            case "[": return "\\["
+            case "]": return "\\]"
+            default:
+                if CharacterSet.controlCharacters.contains(scalar) || CharacterSet.newlines.contains(scalar) {
+                    return String(format: "\\u{%04X}", scalar.value)
+                }
+                return String(scalar)
+            }
+        }.joined()
+    }
 
     /// The attachment candidates are a filtered view of `orderedPayloads`, so
     /// count them once when applying the monitor-wide retention budget.
@@ -2262,6 +2355,14 @@ struct ClipboardContextRepresentations: Equatable {
     }
 }
 
+/// Formats eligible text in capture order, including a single stacked item.
+func formatClipboardContextStack(_ candidates: [String]) -> String {
+    candidates.enumerated().map { index, content in
+        let tagNumber = index + 1
+        return "<clipboard-context-\(tagNumber)>\n\(content)\n</clipboard-context-\(tagNumber)>"
+    }.joined(separator: "\n\n")
+}
+
 enum ExecutionGroupJoinDecision: Equatable {
     case executingAction
     case pendingRestore
@@ -2322,16 +2423,11 @@ func makeClipboardContextRepresentations(
     }
 
     let single = filteredCandidates.last ?? ""
-    guard filteredCandidates.count > 1 else {
+    guard !filteredCandidates.isEmpty else {
         return ClipboardContextRepresentations(single: single, stacked: single)
     }
 
-    let stacked = filteredCandidates.enumerated().map { index, content in
-        let tagNumber = index + 1
-        return "<clipboard-context-\(tagNumber)>\n\(content)\n</clipboard-context-\(tagNumber)>"
-    }.joined(separator: "\n\n")
-
-    return ClipboardContextRepresentations(single: single, stacked: stacked)
+    return ClipboardContextRepresentations(single: single, stacked: formatClipboardContextStack(filteredCandidates))
 }
 
 /// Compares a clipboard projection with the recording result using only the
@@ -2379,6 +2475,7 @@ func clipboardTextMatchesSuperwhisperResult(
 /// attachment-classified operations deliberately use their legacy text view.
 func makeClipboardOperationContextSnapshot(
     orderedPayloads: [ClipboardPayload],
+    orderedTimestamps: [Date] = [],
     fallbackTextCandidates: [String],
     swResult: String,
     attachmentsEnabled: Bool,
@@ -2389,7 +2486,8 @@ func makeClipboardOperationContextSnapshot(
         swResult: swResult,
         maxSwResultCompareChars: maxSwResultCompareChars
     )
-    let eligiblePayloads = orderedPayloads.filter { payload in
+    let eligibleIndices = orderedPayloads.indices.filter { index in
+        let payload = orderedPayloads[index]
         if attachmentsEnabled && payload.hasAttachments { return true }
         guard let text = payload.textProjection(attachmentsEnabled: attachmentsEnabled) else {
             return false
@@ -2401,6 +2499,10 @@ func makeClipboardOperationContextSnapshot(
             swResult: swResult,
             maxCompareChars: maxSwResultCompareChars
         )
+    }
+    let eligiblePayloads = eligibleIndices.map { orderedPayloads[$0] }
+    let timestamps: [Date?] = orderedPayloads.indices.map { index in
+        orderedTimestamps.indices.contains(index) ? orderedTimestamps[index] : nil
     }
     let eligibleTextCandidates = eligiblePayloads.compactMap { payload -> String? in
         guard !(attachmentsEnabled && payload.hasAttachments),
@@ -2437,7 +2539,9 @@ func makeClipboardOperationContextSnapshot(
             stacked: textRepresentations.stacked
         ),
         orderedPayloads: orderedPayloads,
-        attachmentCandidates: orderedPayloads.filter(\.hasAttachments)
+        attachmentCandidates: orderedPayloads.filter(\.hasAttachments),
+        orderedTimestamps: timestamps,
+        eligibleIndices: eligibleIndices
     )
 }
 
@@ -3012,7 +3116,9 @@ class ClipboardMonitor {
                 result = ClipboardContextSnapshot(
                     representations: snapshot.representations,
                     orderedPayloads: payloads,
-                    attachmentCandidates: payloads.filter(\.hasAttachments)
+                    attachmentCandidates: payloads.filter(\.hasAttachments),
+                    orderedTimestamps: snapshot.orderedTimestamps,
+                    eligibleIndices: snapshot.eligibleIndices
                 )
             }
 
@@ -4220,6 +4326,7 @@ class ClipboardMonitor {
         }
         var candidates: [String] = []
         var orderedPayloads: [ClipboardPayload] = []
+        var orderedTimestamps: [Date] = []
         var preRecordingCount = 0
         var preRecordingIgnoredReplayCount = 0
         var sessionChangeCount = 0
@@ -4237,6 +4344,7 @@ class ClipboardMonitor {
                 }
                 for change in eligiblePreRecordingChanges {
                     orderedPayloads.append(change.payload)
+                    orderedTimestamps.append(change.timestamp)
                     if let content = change.payload.textProjection(
                         attachmentsEnabled: projectionAttachmentsEnabled
                     ) ?? change.content {
@@ -4267,6 +4375,7 @@ class ClipboardMonitor {
                     continue
                 }
                 orderedPayloads.append(change.payload)
+                orderedTimestamps.append(change.timestamp)
                 guard let content = change.payload.textProjection(
                     attachmentsEnabled: projectionAttachmentsEnabled
                 ) ?? change.content else {
@@ -4279,6 +4388,7 @@ class ClipboardMonitor {
 
         let snapshot = makeClipboardOperationContextSnapshot(
             orderedPayloads: orderedPayloads,
+            orderedTimestamps: orderedTimestamps,
             fallbackTextCandidates: candidates,
             swResult: swResult,
             attachmentsEnabled: projectionAttachmentsEnabled,
@@ -4458,27 +4568,15 @@ class ClipboardMonitor {
             }
         }
         
-        // Format the result based on number of clipboard changes
         if allClipboardChanges.isEmpty {
             logNoContentIfNeeded(
                 "cli_stacking_no_history",
                 "[ClipboardMonitor] No clipboard content found in global history for CLI stacking"
             )
             return ""
-        } else if allClipboardChanges.count == 1 {
-            // Single clipboard change - return without XML tags (maintains current behavior)
-            logDebug("[ClipboardMonitor] Single clipboard change for CLI stacking - returning without XML tags")
-            return allClipboardChanges[0]
-        } else {
-            // Multiple clipboard changes - format with XML tags
-            var result = ""
-            for (index, content) in allClipboardChanges.enumerated() {
-                let tagNumber = index + 1
-                result += "<clipboard-context-\(tagNumber)>\n\(content)\n</clipboard-context-\(tagNumber)>\n\n"
-            }
-            logDebug("[ClipboardMonitor] Multiple clipboard changes for CLI stacking - formatted with \(allClipboardChanges.count) XML tags")
-            return result.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        logDebug("[ClipboardMonitor] CLI stacking formatted \(allClipboardChanges.count) clipboard item(s)")
+        return formatClipboardContextStack(allClipboardChanges)
     }
     
     /// Captures complete observations from the configured buffer before recording starts.
