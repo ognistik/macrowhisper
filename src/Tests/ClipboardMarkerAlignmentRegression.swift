@@ -95,6 +95,40 @@ struct ClipboardMarkerAlignmentRegression {
         check(insert([2], "Hello world", [segment("Hello", 0, 0), segment("world", 1, 1)]), nil, "all-zero timing rejected")
         check(insert([1], "Hello world", [segment("Hello", 0, 0), segment("world", 2, 3)]),
               "Hello [copy1] world", "some zero-length segments accepted")
+        let isolated = [segment("one", 0, 1), segment("two", 2, 2), segment("three", 3, 4)]
+        check(insert([1.75, 2.25], "one two three", isolated),
+              "one [copy1] two [copy2] three", "isolated zero-length word retains its timestamp")
+
+        // A recording can collapse a run of words to the last timestamp.
+        // The preceding gap should absorb the run without moving markers before
+        // the already spoken word "quick" or changing the transcript order.
+        let collapsedWords = ["here", "another", "copy", "right", "now", "then", "i", "just", "copy"]
+        let collapsed = [segment("go", 41.886, 41.906),
+                         segment("quick", 44.481, 44.621),
+                         segment("screenshot", 44.721, 45.125)] +
+            collapsedWords.map { segment($0, 45.125, 45.125) }
+        let collapsedText = (["go", "quick", "screenshot"] + collapsedWords).joined(separator: " ")
+        let repaired = insert([43.248, 43.9, 44.4, 44.9], collapsedText, collapsed, 45.293)
+        guard let repaired else {
+            fputs("FAIL: collapsed word run rejected\n", stderr)
+            exit(1)
+        }
+        let parts = repaired.split(separator: " ").map(String.init)
+        let labels = (1...4).map { "[copy\($0)]" }
+        let positions = labels.enumerated().compactMap { index, label in
+            parts.firstIndex(of: label).map { $0 - index }
+        }
+        check(parts.filter { !labels.contains($0) }.joined(separator: " "), collapsedText,
+              "collapsed run preserves words")
+        check(positions.count == labels.count && positions == positions.sorted() &&
+              positions[0] >= 2 && positions[3] < 12 && Set(positions).count == 4 ? "ok" : nil,
+              "ok", "collapsed run places markers after quick in time order")
+        let middle = [segment("start", 0, 0.9), segment("one two three", 1, 1), segment("finish", 2, 2.4)]
+        check(insert([1.3, 1.6], "start one two three finish", middle, 3),
+              "start one [copy1] two [copy2] three finish", "repair between two reliable anchors")
+        let cramped = [segment("start", 0, 0.2), segment("one two three", 0.25, 0.25)]
+        check(insert([0.23], "start one two three", cramped, 0.3),
+              "start [copy1] one two three", "keep original timing when no plausible gap exists")
         check(insert([2], "Hello world", [segment("Hello", 0, 3), segment("world", 2, 4)]),
               "Hello [copy1] world", "monotonic overlapping segments accepted")
         check(insert([.nan], "Hello world", [segment("Hello world", 0, 3)]), nil, "nonfinite marker rejected")
