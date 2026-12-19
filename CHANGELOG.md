@@ -9,6 +9,7 @@
 * **Check actions using `clipboardStacking: true`.** A single copied text item now gets `<clipboard-context-1>` tags just like the first of several items, even with markers off. Remove redundant XML wrappers or adjust regex rules that expect plain text. For a plain URL, path or script argument, set both `clipboardStacking` and `clipboardContextMarkers` to `false`. Empty context stays empty.
 
 ### Improved
+* Clipboard markers estimate positions within groups of words that share a zero-duration timestamp, especially near the end of a dictation.
 * Clipboard markers now prefer nearby sentence endings and commas when transcription timing puts a copy just before a pause.
 * Automatic configuration updates add missing clipboard marker settings to current files while preserving existing values. Only version changes create migration backups.
 * The background service now runs from a stable location in `~/Library/Application Support/Macrowhisper/runtime/` to help macOS retain Accessibility permission across Homebrew upgrades. Run `macrowhisper --restart-service` after upgrading. macOS may ask you to authorize the new location once.

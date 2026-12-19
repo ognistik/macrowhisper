@@ -12,8 +12,9 @@ struct ClipboardMarkerAlignment {
 
     private struct TimedWord {
         let normalized: String
-        let midpoint: Double
+        let start: Double
         let end: Double
+        var midpoint: Double { (start + end) / 2 }
     }
 
     private static func normalizedWord(_ word: Substring) -> String {
@@ -185,15 +186,74 @@ struct ClipboardMarkerAlignment {
             var weight = 0
             for token in segmentTokens {
                 let length = token.normalized.count
-                let midpoint = start + (end - start) * (Double(weight) + Double(length) / 2) / Double(totalWeight)
+                let wordStart = start + (end - start) * Double(weight) / Double(totalWeight)
                 weight += length
                 let wordEnd = start + (end - start) * Double(weight) / Double(totalWeight)
-                words.append(TimedWord(normalized: token.normalized, midpoint: midpoint, end: wordEnd))
+                words.append(TimedWord(normalized: token.normalized, start: wordStart, end: wordEnd))
             }
         }
         guard hasTimedWords, !words.isEmpty,
               zip(words, words.dropFirst()).allSatisfy({ $0.midpoint <= $1.midpoint }) else { return nil }
+        Self.repairCollapsedTimes(&words, duration: duration)
         self.words = words
+    }
+
+    /// Some transcripts pin the last several words to one instant. Estimate
+    /// only within a local gap, leaving the surrounding speech anchors intact.
+    private static func repairCollapsedTimes(_ words: inout [TimedWord], duration: Double) {
+        var cursor = 0
+        var previousRunEnd = 0
+        while cursor < words.count {
+            let first = cursor
+            let stamp = words[first].start
+            cursor += 1
+            guard stamp == words[first].end else { continue }
+            while cursor < words.count && words[cursor].start == stamp && words[cursor].end == stamp {
+                cursor += 1
+            }
+            let count = cursor - first
+            guard count >= 3 else { continue }
+            defer { previousRunEnd = cursor }
+
+            // Estimate local pace from recent word intervals, excluding pauses.
+            let recent = words[max(0, first - 16)..<first]
+            let intervals = zip(recent, recent.dropFirst()).map { $1.end - $0.end }
+                .filter { $0 >= 0.08 && $0 <= 0.8 }.sorted()
+            let pace = intervals.isEmpty ? 0.3 : min(0.4, max(0.25, intervals[intervals.count / 2]))
+            let limit = cursor < words.count ? min(duration, words[cursor].start) : duration
+            var left = first
+            var start = stamp
+            var end = min(limit, stamp + pace * Double(count))
+
+            // If the run hits the recording end, a few preceding words may
+            // also be displaced. Only borrow time from a conspicuous gap or
+            // stretched word, never from a continuous run of normal speech.
+            if end - start < 0.12 * Double(count) {
+                for candidate in stride(from: first, through: max(previousRunEnd, first - 3), by: -1) {
+                    let anchor = candidate == 0 ? 0 : words[candidate - 1].end
+                    let word = words[candidate]
+                    let gap = word.start - anchor
+                    let length = word.end - word.start
+                    guard max(gap, length) >= 0.6 else { continue }
+                    let span = Double(cursor - candidate)
+                    let earliest = gap >= 0.6 ? anchor : max(anchor, word.start)
+                    let proposed = max(earliest, stamp - span * pace * 1.25)
+                    guard stamp - proposed >= 0.12 * span else { continue }
+                    start = proposed
+                    end = stamp
+                    left = candidate
+                    break
+                }
+            }
+            let step = (end - start) / Double(cursor - left)
+            guard step >= 0.12 else { continue }
+            for index in left..<cursor {
+                let offset = Double(index - left)
+                words[index] = TimedWord(normalized: words[index].normalized,
+                                        start: start + offset * step,
+                                        end: start + (offset + 1) * step)
+            }
+        }
     }
 
     func inserting(_ markers: [(seconds: Double, label: String)], into text: String) -> String? {
