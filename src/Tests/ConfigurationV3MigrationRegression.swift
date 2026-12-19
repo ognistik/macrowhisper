@@ -158,7 +158,8 @@ private func testSequentialMigrationAndCrossActionEscapes() throws {
 private func testCurrentNoWriteAndBackupFailure() throws {
     try withTemporaryDirectory { directory in
         let currentPath = (directory as NSString).appendingPathComponent("current.json")
-        let currentBytes = try fixture(version: 3, autoUpdate: true, insert: "current\\ntext")
+        let initialBytes = try fixture(version: 3, autoUpdate: true, insert: "current\\ntext")
+        let currentBytes = try AppConfiguration.addingMissingClipboardMarkerFields(to: initialBytes) ?? initialBytes
         try write(currentBytes, to: currentPath)
         let currentManager = ConfigurationManager(configPath: currentPath)
         expect(currentManager.migrateConfigurationIfNeeded() == .alreadyCurrent, "current config should not be migrated")
@@ -181,6 +182,61 @@ private func testCurrentNoWriteAndBackupFailure() throws {
         expect(sequentialManager.migrateConfigurationIfNeeded() == .failed, "later step backup failure should stop before replacing v1")
         expect(try Data(contentsOf: URL(fileURLWithPath: sequentialPath)) == sequentialBytes, "all migration backups should succeed before replacing the source")
         expect(try Data(contentsOf: URL(fileURLWithPath: sequentialPath + ".backup.pre-v2")) == sequentialBytes, "successful earlier backup should preserve v1 bytes")
+    }
+}
+
+private func testClipboardMarkerAugmentation() throws {
+    try withTemporaryDirectory { directory in
+        let path = (directory as NSString).appendingPathComponent("markers.json")
+        let original = Data("""
+        {
+          "configVersion": 3,
+          "defaults": { "autoUpdateConfig": false, "clipboardContextMarkers": null },
+          "inserts": {
+            "test \\"name\\"": {
+              "action": "keep { this } exactly",
+              "clipboardAttachmentMarkers": true
+            }
+          },
+          "urls": { "url": { "action": "https://example.test/" } },
+          "shortcuts": { "shortcut": { "action": "name" } },
+          "scriptsShell": { "shell": { "action": "echo hi" } },
+          "scriptsAS": { "apple": { "action": "return 1" } }
+        }
+        """.utf8)
+        try write(original, to: path)
+        let manager = ConfigurationManager(configPath: path)
+        expect(!manager.config.defaults.autoUpdateConfig, "automatic updates should be disabled")
+        expect(try Data(contentsOf: URL(fileURLWithPath: path)) == original, "loading must not modify a manually managed file")
+        expect(manager.migrateConfigurationIfNeeded() == .migrated, "explicit update should add missing fields")
+        let updated = try Data(contentsOf: URL(fileURLWithPath: path))
+        let root = try rootObject(updated)
+        let defaults = root["defaults"] as! [String: Any]
+        expect(defaults["clipboardAttachmentMarkers"] as? Bool == false, "missing default should be false")
+        expect(defaults["clipboardContextMarkers"] is NSNull, "explicit null must be preserved")
+        for section in ["inserts", "urls", "shortcuts", "scriptsShell", "scriptsAS"] {
+            let actions = root[section] as! [String: [String: Any]]
+            for action in actions.values {
+                expect(action["clipboardContextMarkers"] is NSNull, "missing action field should inherit")
+                if section == "inserts" {
+                    expect(action["clipboardAttachmentMarkers"] as? Bool == true, "explicit action override must survive")
+                } else {
+                    expect(action["clipboardAttachmentMarkers"] is NSNull, "missing attachment override should inherit")
+                }
+            }
+        }
+        let text = String(decoding: updated, as: UTF8.self)
+        expect(text.contains("\"action\": \"keep { this } exactly\""), "existing formatting and values must survive")
+        expect(!FileManager.default.fileExists(atPath: path + ".backup.pre-markers"), "marker additions must not create a version backup")
+        expect(manager.migrateConfigurationIfNeeded() == .alreadyCurrent, "repeat update must be a no-op")
+        expect(try Data(contentsOf: URL(fileURLWithPath: path)) == updated, "repeat update must preserve bytes")
+
+        let trailing = Data([0xEF, 0xBB, 0xBF]) + Data("{ \"defaults\": { \"watch\": null, }, }".utf8)
+        if (try? JSONSerialization.jsonObject(with: trailing)) != nil {
+            let result = try AppConfiguration.addingMissingClipboardMarkerFields(to: trailing)!
+            expect(result.starts(with: [0xEF, 0xBB, 0xBF]), "BOM should be preserved")
+            expect((try? JSONSerialization.jsonObject(with: result)) != nil, "trailing commas should remain valid")
+        }
     }
 }
 
@@ -345,6 +401,7 @@ private struct ConfigurationV3MigrationRegression {
             try testAutomaticUpdateDisabledRuntimeParity()
             try testSequentialMigrationAndCrossActionEscapes()
             try testCurrentNoWriteAndBackupFailure()
+            try testClipboardMarkerAugmentation()
             try testCurrentConfigSavePreservesUntouchedActions()
             try testRaceSymlinkAndInvalidPreservation()
             print("Configuration v3 migration regression passed")

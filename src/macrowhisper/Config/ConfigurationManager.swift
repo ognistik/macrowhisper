@@ -1435,7 +1435,7 @@ class ConfigurationManager {
     }
 
     /// Migrates a legacy configuration through each supported version step.
-    /// Current-version files are read-only here and remain byte-for-byte unchanged.
+    /// Current-version files only receive missing clipboard marker settings.
     func migrateConfigurationIfNeeded() -> ConfigurationMigrationResult {
         syncQueue.sync {
             let requestedPath = configPath
@@ -1468,7 +1468,13 @@ class ConfigurationManager {
                 logError("Configuration migration refused to discard unknown fields: \(unknownPaths.map { $0.joined(separator: ".") }.joined(separator: ", "))")
                 return .failed
             }
-            guard isLegacy else { return .alreadyCurrent }
+            if !isLegacy {
+                return addMissingClipboardMarkerFields(
+                    originalData: originalData,
+                    requestedPath: requestedPath,
+                    targetPath: targetPath
+                )
+            }
 
             // Build each schema step in memory first. Backups capture the
             // exact bytes at the boundary before each version transition.
@@ -1490,10 +1496,6 @@ class ConfigurationManager {
                 versionedCandidate.configVersion = 3
                 backupSnapshots.append((targetPath + ".backup.pre-v3", dataAtCurrentStep))
                 version = 3
-            } else if legacyAliases {
-                // A current-version file carrying decoded legacy aliases still
-                // needs one canonical rewrite to avoid dropping them later.
-                backupSnapshots.append((targetPath + ".backup.pre-v3", originalData))
             }
 
             _ = Self.normalizeEscInputConditionTokens(&versionedCandidate)
@@ -1566,6 +1568,59 @@ class ConfigurationManager {
                 logError("Configuration migration failed: \(error.localizedDescription)")
                 return .failed
             }
+        }
+    }
+
+    // Called on syncQueue after the same validation and unknown-field checks as
+    // version migrations. Preserve every existing byte outside the added keys.
+    private func addMissingClipboardMarkerFields(
+        originalData: Data,
+        requestedPath: String,
+        targetPath: String
+    ) -> ConfigurationMigrationResult {
+        do {
+            guard let candidateData = try AppConfiguration.addingMissingClipboardMarkerFields(to: originalData) else {
+                return .alreadyCurrent
+            }
+            guard var verified = try? JSONDecoder().decode(AppConfiguration.self, from: candidateData),
+                  verified.configVersion == AppConfiguration.currentConfigVersion else {
+                throw ConfigurationError.corruptedWrite("Generated configuration failed validation")
+            }
+            Self.normalizeConfigurationForRuntime(&verified)
+            guard Self.validationIssues(for: verified).isEmpty else {
+                throw ConfigurationError.corruptedWrite("Generated configuration failed validation")
+            }
+#if CONFIGURATION_V3_TESTING
+            Self.migrationAfterBackupHook?()
+#endif
+            guard Self.resolveSymlink(requestedPath) == targetPath,
+                  (try? Data(contentsOf: URL(fileURLWithPath: targetPath), options: .uncached)) == originalData else {
+                logError("Configuration changed while marker settings were being prepared; leaving it untouched")
+                return .failed
+            }
+            let temporaryPath = targetPath + ".tmp.\(UUID().uuidString)"
+            defer { try? fileManager.removeItem(atPath: temporaryPath) }
+            try fileManager.copyItem(atPath: targetPath, toPath: temporaryPath)
+            try candidateData.write(to: URL(fileURLWithPath: temporaryPath))
+            guard Self.resolveSymlink(requestedPath) == targetPath,
+                  (try? Data(contentsOf: URL(fileURLWithPath: targetPath), options: .uncached)) == originalData else {
+                logError("Configuration changed immediately before marker settings replacement; leaving it untouched")
+                return .failed
+            }
+            _ = try fileManager.replaceItem(
+                at: URL(fileURLWithPath: targetPath),
+                withItemAt: URL(fileURLWithPath: temporaryPath),
+                backupItemName: nil,
+                options: [],
+                resultingItemURL: nil
+            )
+            _config = verified
+            suppressNextConfigReload = true
+            logInfo("Added missing clipboard marker settings to configuration")
+            return .migrated
+        } catch {
+            logError("Adding clipboard marker settings failed: \(error.localizedDescription)")
+            return .failed
         }
     }
 

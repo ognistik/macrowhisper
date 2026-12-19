@@ -947,7 +947,7 @@ if args.contains("--update-config") {
         print("Your existing settings have been preserved")
         print("Updated: \(configPath)")
     case .alreadyCurrent:
-        print("Configuration is already at the current version")
+        print("Configuration is already up to date")
         print("Unchanged: \(configPath)")
     case .failed:
         print("❌ Failed to update configuration file")
@@ -1707,8 +1707,8 @@ func printHelp() {
       --reset-config                Persist default config path without starting daemon
                                     (if daemon is running, switches to it immediately)
       --get-config                  Show the currently saved config path
-      --update-config               Migrate an older configuration to the current version
-                                    (preserves your settings, fixes formatting issues)
+      --update-config               Migrate older configs and add missing clipboard marker settings
+                                    (preserves existing settings)
       --validate-config             Validate config and print detailed path-based issues
       --reveal-config               Open the configuration file in Finder
                                     (creates default config if none exists)
@@ -1890,15 +1890,14 @@ globalConfigManager = configManager
 var config = configManager.config
 globalState.setNotificationsDisabledSynchronously(config.defaults.muteNotifications)
 
-// Automatically migrate older configuration versions on startup. Current
-// versions remain byte-for-byte unchanged.
+// Automatically migrate older versions and add missing marker settings on startup.
 let shouldAutoUpdateConfig = configManager.config.defaults.autoUpdateConfig
 if shouldAutoUpdateConfig {
     switch configManager.migrateConfigurationIfNeeded() {
     case .migrated:
-        logInfo("Configuration file automatically migrated to configVersion \(AppConfiguration.currentConfigVersion)")
+        logInfo("Configuration file automatically updated")
     case .alreadyCurrent:
-        logDebug("Configuration is already current; startup left it unchanged")
+        logDebug("Configuration is already up to date; startup left it unchanged")
     case .failed:
         logDebug("Configuration migration failed")
         if configManager.hasLegacyConfigOnDisk {

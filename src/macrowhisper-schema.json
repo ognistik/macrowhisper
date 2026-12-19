@@ -183,7 +183,7 @@
         },
         "autoUpdateConfig": {
           "type": ["boolean", "null"],
-          "description": "Automatically migrate an older configuration version on service startup. A current-version file is left unchanged. When false, use --update-config to migrate manually. null or omitted = use built-in default (true).",
+          "description": "Automatically migrate older configurations and add missing clipboard marker settings on service startup. When false, use --update-config to update manually. null or omitted = use built-in default (true).",
           "default": true
         },
         "redactedLogs": {

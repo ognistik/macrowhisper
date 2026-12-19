@@ -94,7 +94,7 @@ regression runners](README.md#focused-regression-runners) for the commands.
 
 ### 1. Main Application ([src/macrowhisper/main.swift](../../src/macrowhisper/main.swift))
 - Parses CLI commands, starts the socket server, and owns watcher lifecycle
-- Applies sequential startup migration to older config versions when `defaults.autoUpdateConfig` is enabled; current-version files are left unchanged
+- Applies sequential startup migration to older config versions and adds missing clipboard marker settings when `defaults.autoUpdateConfig` is enabled
 - Exposes config utilities like `--update-config`, `--validate-config`, `--set-config`, and `--reset-config`
 - Exposes runtime/action commands like `--exec-action`, `--run-auto`, `--get-action`, `--copy-action`, `--folder-name`, `--folder-path`, and `--mute-triggers`
 - Reinitializes watchers live when config path or watch path changes

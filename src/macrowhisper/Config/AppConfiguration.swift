@@ -1497,3 +1497,175 @@ private struct AnyCodingKey: CodingKey {
         self.intValue = intValue
     }
 } 
+
+// Locate object members without reserializing the user's configuration.
+// The caller can retain all existing bytes, including key order and whitespace.
+private struct ClipboardMarkerJSONEditor {
+    private struct Value {
+        let members: [String: Value]?
+        let insertion: Int
+        let firstKey: Int?
+    }
+
+    private enum ParseError: Error { case invalidJSON }
+    private let bytes: [UInt8]
+    private var position = 0
+
+    init(data: Data) {
+        bytes = Array(data)
+        if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { position = 3 }
+    }
+
+    private mutating func skipWhitespace() {
+        while position < bytes.count && [9, 10, 13, 32].contains(bytes[position]) {
+            position += 1
+        }
+    }
+
+    private mutating func readString() throws -> String {
+        guard position < bytes.count, bytes[position] == 34 else { throw ParseError.invalidJSON }
+        let start = position
+        position += 1
+        while position < bytes.count {
+            let byte = bytes[position]
+            position += 1
+            if byte == 92 {
+                guard position < bytes.count else { throw ParseError.invalidJSON }
+                position += 1
+            } else if byte == 34 {
+                return try JSONDecoder().decode(String.self, from: Data(bytes[start..<position]))
+            }
+        }
+        throw ParseError.invalidJSON
+    }
+
+    private mutating func readValue(depth: Int) throws -> Value {
+        guard depth < 512 else { throw ParseError.invalidJSON }
+        skipWhitespace()
+        guard position < bytes.count else { throw ParseError.invalidJSON }
+        let start = position
+        if bytes[position] == 123 {
+            position += 1
+            skipWhitespace()
+            var members: [String: Value] = [:]
+            var firstKey: Int?
+            var insertion = position
+            if position < bytes.count, bytes[position] == 125 {
+                position += 1
+                return Value(members: members, insertion: insertion, firstKey: nil)
+            }
+            while true {
+                skipWhitespace()
+                if firstKey == nil { firstKey = position }
+                let key = try readString()
+                guard members[key] == nil else { throw ParseError.invalidJSON }
+                skipWhitespace()
+                guard position < bytes.count, bytes[position] == 58 else { throw ParseError.invalidJSON }
+                position += 1
+                members[key] = try readValue(depth: depth + 1)
+                insertion = position
+                skipWhitespace()
+                guard position < bytes.count else { throw ParseError.invalidJSON }
+                if bytes[position] == 125 {
+                    position += 1
+                    return Value(members: members, insertion: insertion, firstKey: firstKey)
+                }
+                guard bytes[position] == 44 else { throw ParseError.invalidJSON }
+                position += 1
+                skipWhitespace()
+                if position < bytes.count, bytes[position] == 125 {
+                    position += 1
+                    return Value(members: members, insertion: insertion, firstKey: firstKey)
+                }
+            }
+        }
+        if bytes[position] == 91 {
+            position += 1
+            skipWhitespace()
+            if position < bytes.count, bytes[position] == 93 {
+                position += 1
+                return Value(members: nil, insertion: position, firstKey: nil)
+            }
+            while true {
+                _ = try readValue(depth: depth + 1)
+                skipWhitespace()
+                guard position < bytes.count else { throw ParseError.invalidJSON }
+                if bytes[position] == 93 {
+                    position += 1
+                    return Value(members: nil, insertion: position, firstKey: nil)
+                }
+                guard bytes[position] == 44 else { throw ParseError.invalidJSON }
+                position += 1
+                skipWhitespace()
+                if position < bytes.count, bytes[position] == 93 {
+                    position += 1
+                    return Value(members: nil, insertion: position, firstKey: nil)
+                }
+            }
+        }
+        if bytes[position] == 34 {
+            _ = try readString()
+        } else {
+            while position < bytes.count && ![9, 10, 13, 32, 44, 93, 125].contains(bytes[position]) {
+                position += 1
+            }
+            guard position > start else { throw ParseError.invalidJSON }
+        }
+        return Value(members: nil, insertion: position, firstKey: nil)
+    }
+
+    mutating func addingFields() throws -> Data? {
+        // Foundation validates scalar syntax and UTF-8 before we inspect ranges.
+        guard (try JSONSerialization.jsonObject(with: Data(bytes))) is [String: Any] else {
+            throw ParseError.invalidJSON
+        }
+        let root = try readValue(depth: 0)
+        skipWhitespace()
+        guard position == bytes.count, let rootMembers = root.members else { throw ParseError.invalidJSON }
+
+        var edits: [(Int, [UInt8])] = []
+        func addMissing(to object: Value, value: String) {
+            guard let members = object.members else { return }
+            let names = ["clipboardAttachmentMarkers", "clipboardContextMarkers"].filter { members[$0] == nil }
+            guard !names.isEmpty else { return }
+
+            var separator = " "
+            if let firstKey = object.firstKey {
+                var lineStart = firstKey
+                while lineStart > 0 && bytes[lineStart - 1] != 10 && bytes[lineStart - 1] != 13 {
+                    lineStart -= 1
+                }
+                if lineStart > 0 && bytes[lineStart..<firstKey].allSatisfy({ $0 == 32 || $0 == 9 }) {
+                    separator = "\n" + String(decoding: bytes[lineStart..<firstKey], as: UTF8.self)
+                    if lineStart >= 2 && bytes[lineStart - 2] == 13 && bytes[lineStart - 1] == 10 {
+                        separator = "\r" + separator
+                    }
+                }
+            }
+            let fields = names.map { "\"\($0)\": \(value)" }.joined(separator: "," + separator)
+            let prefix = members.isEmpty ? "" : "," + separator
+            edits.append((object.insertion, Array((prefix + fields).utf8)))
+        }
+
+        if let defaults = rootMembers["defaults"] { addMissing(to: defaults, value: "false") }
+        for section in ["inserts", "urls", "shortcuts", "scriptsShell", "scriptsAS"] {
+            if let actions = rootMembers[section]?.members {
+                for action in actions.values { addMissing(to: action, value: "null") }
+            }
+        }
+        guard !edits.isEmpty else { return nil }
+        var result = bytes
+        for (offset, insertion) in edits.sorted(by: { $0.0 > $1.0 }) {
+            result.insert(contentsOf: insertion, at: offset)
+        }
+        return Data(result)
+    }
+}
+
+extension AppConfiguration {
+    /// Adds missing marker settings while preserving existing values and JSON formatting.
+    static func addingMissingClipboardMarkerFields(to data: Data) throws -> Data? {
+        var editor = ClipboardMarkerJSONEditor(data: data)
+        return try editor.addingFields()
+    }
+}
