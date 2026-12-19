@@ -50,6 +50,44 @@ struct ClipboardMarkerAlignmentRegression {
               "a.b+tag@example.com [copy1] works", "email addresses stay within words")
         check(insert([2], "3.14 works", [segment("3.14 works", 0, 4)]),
               "3.14 [copy1] works", "decimals stay within words")
+
+        let copySentence = [
+            segment("I will do", 14, 15.7), segment("a", 16.77, 16.83),
+            segment("copy.", 16.87, 17.15)
+        ]
+        check(insert([15.855], "I will do a copy.", copySentence, 20),
+              "I will do a copy. [copy1]", "copy advances to nearby sentence end")
+        let timingSentence = [
+            segment("timing", 17.3, 17.9), segment("matches", 18.01, 19.565),
+            segment("or", 19.625, 19.705), segment("not.", 19.745, 19.945)
+        ]
+        check(insert([18.771], "timing matches or not.", timingSentence, 21),
+              "timing matches or not. [copy1]", "sentence end three words ahead")
+
+        let tooMany = [segment("Start", 0, 1), segment("one two three four!", 1.1, 2.3)]
+        check(insert([1.05], "Start one two three four!", tooMany),
+              "Start [copy1] one two three four!", "sentence end beyond three words")
+        let tooLate = [segment("Start", 0, 1), segment("finish?", 1.1, 2.7)]
+        check(insert([1.05], "Start finish?", tooLate),
+              "Start [copy1] finish?", "sentence end beyond time limit")
+        let comma = [segment("Wait", 0, 1), segment("please,", 1.1, 1.5), segment("then go.", 2, 3)]
+        check(insert([1.05], "Wait please, then go.", comma),
+              "Wait please, [copy1] then go.", "nearby comma advances one word")
+        let lateComma = [segment("Wait", 0, 1), segment("please,", 1.1, 1.7), segment("then go.", 2, 3)]
+        check(insert([1.05], "Wait please, then go.", lateComma),
+              "Wait [copy1] please, then go.", "comma beyond time limit")
+        let distantComma = [segment("Wait", 0, 1), segment("just here,", 1.1, 1.5), segment("then go.", 2, 3)]
+        check(insert([1.05], "Wait just here, then go.", distantComma),
+              "Wait [copy1] just here, then go.", "comma beyond one word")
+        let atComma = [segment("Wait,", 0, 1), segment("then", 1.2, 1.4), segment("go.", 1.5, 1.8)]
+        check(insert([1.05], "Wait, then go.", atComma),
+              "Wait, [copy1] then go.", "already at comma stays there")
+        let atSentence = [segment("Wait!", 0, 1), segment("Go now?", 1.2, 1.6)]
+        check(insert([1.05], "Wait! Go now?", atSentence),
+              "Wait! [copy1] Go now?", "already at sentence end stays there")
+        let numericComma = [segment("Pay", 0, 1), segment("1,000", 1.2, 1.6), segment("dollars.", 2, 3)]
+        check(insert([1.1], "Pay 1,000 dollars.", numericComma),
+              "Pay [copy1] 1,000 dollars.", "numeric comma is not a boundary")
         check(insert([2], "Completely unrelated output", edited), nil, "unrelated text rejected")
         check(insert([2], "Hello world", [["text": "Hello world", "start": 0]]), nil, "missing end rejected")
         check(insert([2], "Hello world", [segment("Hello", 4, 5), segment("world", 1, 2)]), nil, "reversed timing rejected")

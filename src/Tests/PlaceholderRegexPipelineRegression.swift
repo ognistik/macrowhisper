@@ -43,7 +43,7 @@ private func runPlaceholderRegexPipelineRegressionTests() {
         assertEqual(render("{{swResult::uppercase}}"), "CHECK [MyFile.jpg] THIS PLEASE",
                     "case transform preserves filename and omits unreferenced context")
         assertEqual(render("{{result||please||please!}} {{clipboardContext}}"),
-                    "Check [MyFile.jpg] this [clipboard-context-1] please! <clipboard-context-1>copied</clipboard-context-1>",
+                    "Check [MyFile.jpg] this please! [clipboard-context-1] <clipboard-context-1>copied</clipboard-context-1>",
                     "context and attachments align after replacements")
         assertEqual(render("{{swResult||(?s)^.*$||unrelated output}}"), "unrelated output",
                     "unreliable alignment omits markers")
