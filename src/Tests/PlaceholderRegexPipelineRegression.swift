@@ -18,6 +18,48 @@ private func assertTrue(_ condition: Bool, _ label: String, details: String) {
 
 private func runPlaceholderRegexPipelineRegressionTests() {
     do {
+        let start = Date(timeIntervalSince1970: 125.75)
+        let events: [ClipboardMarkerPlan.Event] = [
+            (start.addingTimeInterval(0.7), "[MyFile.jpg]", false),
+            (start.addingTimeInterval(1.8), "[clipboard-context-1]", true)
+        ]
+        var metadata: [String: Any] = [
+            "result": "Check this please",
+            "duration": 3000,
+            "segments": [
+                ["text": "Check", "start": 0.0, "end": 0.5],
+                ["text": "this", "start": 1.0, "end": 1.5],
+                ["text": "please", "start": 2.0, "end": 2.5]
+            ],
+            "clipboardContext": "<clipboard-context-1>copied</clipboard-context-1>"
+        ]
+        func plan() -> ClipboardMarkerPlan? {
+            ClipboardMarkerPlan(metadata: metadata, start: start, events: events)
+        }
+        metadata[ClipboardMarkerPlan.key] = plan()
+        func render(_ template: String) -> String {
+            processAllPlaceholders(action: template, metaJson: metadata, actionType: .insert).text
+        }
+        assertEqual(render("{{swResult::uppercase}}"), "CHECK [MyFile.jpg] THIS PLEASE",
+                    "case transform preserves filename and omits unreferenced context")
+        assertEqual(render("{{result||please||please!}} {{clipboardContext}}"),
+                    "Check [MyFile.jpg] this [clipboard-context-1] please! <clipboard-context-1>copied</clipboard-context-1>",
+                    "context and attachments align after replacements")
+        assertEqual(render("{{swResult||(?s)^.*$||unrelated output}}"), "unrelated output",
+                    "unreliable alignment omits markers")
+        assertEqual(render("{{clipboardContext||(?s)^.+$||}}{{swResult}}"), "Check [MyFile.jpg] this please",
+                    "removed context never leaves a dangling marker")
+        metadata.removeValue(forKey: ClipboardMarkerPlan.key)
+        metadata["llmResult"] = metadata["result"]
+        assertTrue(plan() == nil, "identical LLM output disables markers", details: "unexpected plan")
+        metadata["llmResult"] = ""
+        metadata[ClipboardMarkerPlan.strippedLLMKey] = true
+        assertTrue(plan() == nil, "stripped LLM output stays disabled", details: "unexpected plan")
+        metadata.removeValue(forKey: ClipboardMarkerPlan.strippedLLMKey)
+        metadata.removeValue(forKey: "segments")
+        assertTrue(plan() == nil, "missing timing disables markers", details: "unexpected plan")
+    }
+    do {
         let action1 = "{{swResult||(?s)(.*)||${1}}}"
         let meta1: [String: Any] = ["llmResult": "hello world"]
         let result1 = processDynamicPlaceholders(action: action1, metaJson: meta1, actionType: .insert).text

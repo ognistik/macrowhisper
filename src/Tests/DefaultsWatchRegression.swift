@@ -95,6 +95,8 @@ private func runDefaultsWatchRegressionTests() {
         assertEqual(starterDefaults.restoreClipboardDelay ?? -1, 0.3, "starter defaults use restoreClipboardDelay 0.3")
         assertEqual(starterDefaults.scriptAsync ?? false, true, "starter defaults use scriptAsync true")
         assertEqual(starterDefaults.scriptWaitTimeout ?? -1, 3, "starter defaults use scriptWaitTimeout 3")
+        assertEqual(starterDefaults.clipboardAttachmentMarkers, false, "starter defaults use clipboardAttachmentMarkers false")
+        assertEqual(starterDefaults.clipboardContextMarkers, false, "starter defaults use clipboardContextMarkers false")
         assertEqual(starterDefaults.clipboardAttachments, false, "starter defaults use clipboardAttachments false")
         assertEqual(starterDefaults.icon ?? "__nil__", "", "starter defaults use explicit empty icon")
         assertEqual(starterDefaults.moveTo ?? "__nil__", "", "starter defaults use explicit empty moveTo")
@@ -180,6 +182,8 @@ private func runDefaultsWatchRegressionTests() {
         let starterJson = String(decoding: starterData, as: UTF8.self)
         assertTrue(starterJson.contains("\"returnDelay\":0.15"), "starter config persists returnDelay 0.15")
         assertTrue(starterJson.contains("\"scriptWaitTimeout\":3"), "starter config persists scriptWaitTimeout without trailing .0")
+        assertTrue(starterJson.contains("\"clipboardAttachmentMarkers\":false"), "starter config persists clipboardAttachmentMarkers false")
+        assertTrue(starterJson.contains("\"clipboardContextMarkers\":false"), "starter config persists clipboardContextMarkers false")
         assertTrue(starterJson.contains("\"clipboardAttachments\":false"), "starter config persists clipboardAttachments false")
         assertTrue(starterJson.contains("\"clipboardIgnore\":\"\""), "starter config persists empty clipboardIgnore")
         assertTrue(starterJson.contains("\"nextAction\":\"\""), "starter config persists empty nextAction")
@@ -278,6 +282,8 @@ private func runDefaultsWatchRegressionTests() {
         assertTrue(insertJson.contains("\"icon\":null"), "new insert action stays sparse with null icon")
         assertTrue(insertJson.contains("\"moveTo\":null"), "new insert action stays sparse with null moveTo")
         assertTrue(insertJson.contains("\"clipboardStacking\":null"), "new insert action inherits clipboardStacking with null")
+        assertTrue(insertJson.contains("\"clipboardAttachmentMarkers\":null"), "new insert inherits clipboardAttachmentMarkers")
+        assertTrue(insertJson.contains("\"clipboardContextMarkers\":null"), "new insert inherits clipboardContextMarkers")
         assertTrue(insertJson.contains("\"clipboardAttachments\":null"), "new insert action inherits clipboardAttachments with null")
         assertTrue(insertJson.contains("\"nextAction\":null"), "new insert action stays sparse with null nextAction")
         assertTrue(insertJson.contains("\"triggerLogic\":\"or\""), "new insert action still persists triggerLogic")
@@ -291,6 +297,8 @@ private func runDefaultsWatchRegressionTests() {
         for (actionType, data) in newActionEncodings {
             let json = String(decoding: data, as: UTF8.self)
             assertTrue(json.contains("\"clipboardStacking\":null"), "new \(actionType) action inherits clipboardStacking with null")
+            assertTrue(json.contains("\"clipboardAttachmentMarkers\":null"), "new \(actionType) inherits clipboardAttachmentMarkers")
+            assertTrue(json.contains("\"clipboardContextMarkers\":null"), "new \(actionType) inherits clipboardContextMarkers")
             assertTrue(json.contains("\"clipboardAttachments\":null"), "new \(actionType) action inherits clipboardAttachments with null")
         }
 
@@ -337,6 +345,33 @@ private func runDefaultsWatchRegressionTests() {
             true,
             "true action clipboardAttachments overrides false default"
         )
+
+        let markerFactories: [(String, (Bool?, Bool?) -> Any)] = [
+            ("insert", { AppConfiguration.Insert(action: "", clipboardAttachmentMarkers: $0, clipboardContextMarkers: $1) }),
+            ("URL", { AppConfiguration.Url(action: "", clipboardAttachmentMarkers: $0, clipboardContextMarkers: $1) }),
+            ("Shortcut", { AppConfiguration.Shortcut(action: "", clipboardAttachmentMarkers: $0, clipboardContextMarkers: $1) }),
+            ("Shell", { AppConfiguration.ScriptShell(action: "", clipboardAttachmentMarkers: $0, clipboardContextMarkers: $1) }),
+            ("AppleScript", { AppConfiguration.ScriptAppleScript(action: "", clipboardAttachmentMarkers: $0, clipboardContextMarkers: $1) })
+        ]
+        for (label, makeAction) in markerFactories {
+            let inherited = makeAction(nil, nil)
+            let overridden = makeAction(false, true)
+            assertEqual(effectiveClipboardAttachmentMarkers(for: inherited, defaultValue: true), true, "\(label) inherits attachment markers")
+            assertEqual(effectiveClipboardContextMarkers(for: inherited, defaultValue: true), true, "\(label) inherits context markers")
+            assertEqual(effectiveClipboardAttachmentMarkers(for: overridden, defaultValue: true), false, "\(label) overrides attachment markers")
+            assertEqual(effectiveClipboardContextMarkers(for: overridden, defaultValue: false), true, "\(label) overrides context markers")
+        }
+        let markerConfig = try decodeConfig("""
+        {
+          "defaults": { "clipboardAttachmentMarkers": true, "clipboardContextMarkers": true },
+          "inserts": { "test": { "action": "", "clipboardAttachmentMarkers": null, "clipboardContextMarkers": false } }
+        }
+        """)
+        let markerRoundTrip = try JSONDecoder().decode(AppConfiguration.self, from: JSONEncoder().encode(markerConfig))
+        assertEqual(markerRoundTrip.defaults.clipboardAttachmentMarkers, true, "attachment marker default survives round trip")
+        assertEqual(markerRoundTrip.defaults.clipboardContextMarkers, true, "context marker default survives round trip")
+        assertEqual(effectiveClipboardAttachmentMarkers(for: markerRoundTrip.inserts["test"], defaultValue: markerRoundTrip.defaults.clipboardAttachmentMarkers), true, "null attachment marker inherits after round trip")
+        assertEqual(effectiveClipboardContextMarkers(for: markerRoundTrip.inserts["test"], defaultValue: markerRoundTrip.defaults.clipboardContextMarkers), false, "false context marker overrides after round trip")
 
         let moveToDefault = ".delete"
         let moveToActionFactories: [(String, (String?) -> Any)] = [

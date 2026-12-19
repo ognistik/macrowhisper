@@ -314,6 +314,22 @@ func effectiveClipboardAttachments(for action: Any?, defaultValue: Bool) -> Bool
     (action as? any ClipboardAttachmentsConfigurable)?.clipboardAttachments ?? defaultValue
 }
 
+protocol ClipboardAttachmentMarkersConfigurable {
+    var clipboardAttachmentMarkers: Bool? { get }
+}
+
+func effectiveClipboardAttachmentMarkers(for action: Any?, defaultValue: Bool) -> Bool {
+    (action as? any ClipboardAttachmentMarkersConfigurable)?.clipboardAttachmentMarkers ?? defaultValue
+}
+
+protocol ClipboardContextMarkersConfigurable {
+    var clipboardContextMarkers: Bool? { get }
+}
+
+func effectiveClipboardContextMarkers(for action: Any?, defaultValue: Bool) -> Bool {
+    (action as? any ClipboardContextMarkersConfigurable)?.clipboardContextMarkers ?? defaultValue
+}
+
 protocol MoveToConfigurable {
     var moveTo: String? { get }
 }
@@ -524,6 +540,8 @@ struct AppConfiguration: Codable {
         var scriptWaitTimeout: Double?
         var clipboardStacking: Bool
         var clipboardAttachments: Bool
+        var clipboardAttachmentMarkers: Bool
+        var clipboardContextMarkers: Bool
         var clipboardBuffer: Double
         var clipboardIgnore: String?
         var bypassModes: String?
@@ -557,7 +575,7 @@ struct AppConfiguration: Codable {
         
         // Add these coding keys and custom encoding
         enum CodingKeys: String, CodingKey {
-            case watch, disableUpdateCheck, muteNotifications, activeAction, icon, moveTo, simEsc, simKeypress, smartCasing, smartPunctuation, smartSpacing, actionDelay, history, simReturn, returnDelay, restoreClipboard, restoreClipboardDelay, scheduledActionTimeout, scriptAsync, scriptWaitTimeout, clipboardStacking, clipboardAttachments, clipboardBuffer, clipboardIgnore, bypassModes, muteTriggers, autoUpdateConfig, redactedLogs, nextAction
+            case watch, disableUpdateCheck, muteNotifications, activeAction, icon, moveTo, simEsc, simKeypress, smartCasing, smartPunctuation, smartSpacing, actionDelay, history, simReturn, returnDelay, restoreClipboard, restoreClipboardDelay, scheduledActionTimeout, scriptAsync, scriptWaitTimeout, clipboardStacking, clipboardAttachments, clipboardAttachmentMarkers, clipboardContextMarkers, clipboardBuffer, clipboardIgnore, bypassModes, muteTriggers, autoUpdateConfig, redactedLogs, nextAction
         }
         
         // Custom encoding to preserve null values
@@ -585,6 +603,8 @@ struct AppConfiguration: Codable {
             try container.encode(scriptWaitTimeout, forKey: .scriptWaitTimeout)
             try container.encode(clipboardStacking, forKey: .clipboardStacking)
             try container.encode(clipboardAttachments, forKey: .clipboardAttachments)
+            try container.encode(clipboardAttachmentMarkers, forKey: .clipboardAttachmentMarkers)
+            try container.encode(clipboardContextMarkers, forKey: .clipboardContextMarkers)
             try container.encode(clipboardBuffer, forKey: .clipboardBuffer)
             try container.encode(clipboardIgnore, forKey: .clipboardIgnore)
             try container.encode(bypassModes, forKey: .bypassModes)
@@ -661,6 +681,8 @@ struct AppConfiguration: Codable {
             scriptWaitTimeout = try container.decodeIfPresent(Double.self, forKey: .scriptWaitTimeout)
             clipboardStacking = try container.decodeIfPresent(Bool.self, forKey: .clipboardStacking) ?? false
             clipboardAttachments = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachments) ?? false
+            clipboardContextMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardContextMarkers) ?? false
+            clipboardAttachmentMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachmentMarkers) ?? false
             clipboardBuffer = try container.decodeIfPresent(Double.self, forKey: .clipboardBuffer) ?? 5.0
             clipboardIgnore = try container.decodeIfPresent(String.self, forKey: .clipboardIgnore)
             bypassModes = try container.decodeIfPresent(String.self, forKey: .bypassModes)
@@ -671,7 +693,7 @@ struct AppConfiguration: Codable {
         }
         
         // Memberwise initializer (needed since we added custom init(from decoder:))
-        init(watch: String, disableUpdateCheck: Bool, muteNotifications: Bool, activeAction: String?, icon: String?, moveTo: String?, simEsc: Bool, simKeypress: Bool, smartCasing: Bool, smartPunctuation: Bool, smartSpacing: Bool, actionDelay: Double, history: Int?, simReturn: Bool, returnDelay: Double, restoreClipboard: Bool, restoreClipboardDelay: Double?, scheduledActionTimeout: Double, scriptAsync: Bool?, scriptWaitTimeout: Double?, clipboardStacking: Bool, clipboardAttachments: Bool, clipboardBuffer: Double, clipboardIgnore: String?, bypassModes: String?, muteTriggers: Bool, autoUpdateConfig: Bool, redactedLogs: Bool, nextAction: String?) {
+        init(watch: String, disableUpdateCheck: Bool, muteNotifications: Bool, activeAction: String?, icon: String?, moveTo: String?, simEsc: Bool, simKeypress: Bool, smartCasing: Bool, smartPunctuation: Bool, smartSpacing: Bool, actionDelay: Double, history: Int?, simReturn: Bool, returnDelay: Double, restoreClipboard: Bool, restoreClipboardDelay: Double?, scheduledActionTimeout: Double, scriptAsync: Bool?, scriptWaitTimeout: Double?, clipboardStacking: Bool, clipboardAttachments: Bool, clipboardAttachmentMarkers: Bool = false, clipboardContextMarkers: Bool = false, clipboardBuffer: Double, clipboardIgnore: String?, bypassModes: String?, muteTriggers: Bool, autoUpdateConfig: Bool, redactedLogs: Bool, nextAction: String?) {
             self.watch = watch
             self.disableUpdateCheck = disableUpdateCheck
             self.muteNotifications = muteNotifications
@@ -694,6 +716,8 @@ struct AppConfiguration: Codable {
             self.scriptWaitTimeout = scriptWaitTimeout
             self.clipboardStacking = clipboardStacking
             self.clipboardAttachments = clipboardAttachments
+            self.clipboardAttachmentMarkers = clipboardAttachmentMarkers
+            self.clipboardContextMarkers = clipboardContextMarkers
             self.clipboardBuffer = clipboardBuffer
             self.clipboardIgnore = clipboardIgnore
             self.bypassModes = bypassModes
@@ -738,7 +762,7 @@ struct AppConfiguration: Codable {
         }
     }
     
-    struct Insert: Codable, MoveToConfigurable, ClipboardStackingConfigurable, ClipboardAttachmentsConfigurable {
+    struct Insert: Codable, MoveToConfigurable, ClipboardStackingConfigurable, ClipboardAttachmentsConfigurable, ClipboardAttachmentMarkersConfigurable, ClipboardContextMarkersConfigurable {
         var action: String
         var icon: String?
         var moveTo: String?
@@ -753,6 +777,8 @@ struct AppConfiguration: Codable {
         var restoreClipboardDelay: Double?
         var clipboardStacking: Bool?
         var clipboardAttachments: Bool?
+        var clipboardAttachmentMarkers: Bool?
+        var clipboardContextMarkers: Bool?
         var inputCondition: String?
         var nextAction: String?
         // --- Trigger fields for future extensibility ---
@@ -769,7 +795,7 @@ struct AppConfiguration: Codable {
         // ---------------------------------------------
         
         enum CodingKeys: String, CodingKey {
-            case action, icon, moveTo, simEsc, simKeypress, smartCasing, smartPunctuation, smartSpacing, actionDelay, simReturn, restoreClipboard, restoreClipboardDelay, clipboardStacking, clipboardAttachments, inputCondition, nextAction
+            case action, icon, moveTo, simEsc, simKeypress, smartCasing, smartPunctuation, smartSpacing, actionDelay, simReturn, restoreClipboard, restoreClipboardDelay, clipboardStacking, clipboardAttachments, clipboardAttachmentMarkers, clipboardContextMarkers, inputCondition, nextAction
             case triggerVoice, triggerApps, triggerModes, triggerUrls, triggerLogic
         }
         
@@ -790,6 +816,8 @@ struct AppConfiguration: Codable {
             try container.encode(restoreClipboardDelay, forKey: .restoreClipboardDelay)
             try container.encode(clipboardStacking, forKey: .clipboardStacking)
             try container.encode(clipboardAttachments, forKey: .clipboardAttachments)
+            try container.encode(clipboardAttachmentMarkers, forKey: .clipboardAttachmentMarkers)
+            try container.encode(clipboardContextMarkers, forKey: .clipboardContextMarkers)
             try container.encode(inputCondition, forKey: .inputCondition)
             try container.encode(nextAction, forKey: .nextAction)
             try container.encode(triggerVoice, forKey: .triggerVoice)
@@ -831,6 +859,8 @@ struct AppConfiguration: Codable {
             restoreClipboardDelay = try container.decodeIfPresent(Double.self, forKey: .restoreClipboardDelay)
             clipboardStacking = try container.decodeIfPresent(Bool.self, forKey: .clipboardStacking)
             clipboardAttachments = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachments)
+            clipboardAttachmentMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachmentMarkers)
+            clipboardContextMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardContextMarkers)
             inputCondition = try container.decodeIfPresent(String.self, forKey: .inputCondition)
             nextAction = try container.decodeIfPresent(String.self, forKey: .nextAction)
             triggerVoice = try container.decodeIfPresent(String.self, forKey: .triggerVoice)
@@ -840,7 +870,7 @@ struct AppConfiguration: Codable {
             triggerLogic = try container.decodeIfPresent(String.self, forKey: .triggerLogic) ?? "or"
         }
         // Default initializer for new inserts
-        init(action: String, icon: String? = nil, moveTo: String? = nil, simEsc: Bool? = nil, simKeypress: Bool? = nil, smartCasing: Bool? = nil, smartPunctuation: Bool? = nil, smartSpacing: Bool? = nil, actionDelay: Double? = nil, simReturn: Bool? = nil, restoreClipboard: Bool? = nil, restoreClipboardDelay: Double? = nil, clipboardStacking: Bool? = nil, clipboardAttachments: Bool? = nil, inputCondition: String? = nil, nextAction: String? = nil, triggerVoice: String? = nil, triggerApps: String? = nil, triggerModes: String? = nil, triggerUrls: String? = nil, triggerLogic: String? = "or") {
+        init(action: String, icon: String? = nil, moveTo: String? = nil, simEsc: Bool? = nil, simKeypress: Bool? = nil, smartCasing: Bool? = nil, smartPunctuation: Bool? = nil, smartSpacing: Bool? = nil, actionDelay: Double? = nil, simReturn: Bool? = nil, restoreClipboard: Bool? = nil, restoreClipboardDelay: Double? = nil, clipboardStacking: Bool? = nil, clipboardAttachments: Bool? = nil, clipboardAttachmentMarkers: Bool? = nil, clipboardContextMarkers: Bool? = nil, inputCondition: String? = nil, nextAction: String? = nil, triggerVoice: String? = nil, triggerApps: String? = nil, triggerModes: String? = nil, triggerUrls: String? = nil, triggerLogic: String? = "or") {
             self.action = action
             self.icon = icon
             self.moveTo = moveTo
@@ -855,6 +885,8 @@ struct AppConfiguration: Codable {
             self.restoreClipboardDelay = restoreClipboardDelay
             self.clipboardStacking = clipboardStacking
             self.clipboardAttachments = clipboardAttachments
+            self.clipboardAttachmentMarkers = clipboardAttachmentMarkers
+            self.clipboardContextMarkers = clipboardContextMarkers
             self.inputCondition = inputCondition
             self.nextAction = nextAction
             self.triggerVoice = triggerVoice
@@ -865,7 +897,7 @@ struct AppConfiguration: Codable {
         }
     }
     
-    struct Url: Codable, MoveToConfigurable, ClipboardStackingConfigurable, ClipboardAttachmentsConfigurable {
+    struct Url: Codable, MoveToConfigurable, ClipboardStackingConfigurable, ClipboardAttachmentsConfigurable, ClipboardAttachmentMarkersConfigurable, ClipboardContextMarkersConfigurable {
         var action: String
         var icon: String?
         var moveTo: String?
@@ -875,6 +907,8 @@ struct AppConfiguration: Codable {
         var restoreClipboardDelay: Double?
         var clipboardStacking: Bool?
         var clipboardAttachments: Bool?
+        var clipboardAttachmentMarkers: Bool?
+        var clipboardContextMarkers: Bool?
         var inputCondition: String?
         var nextAction: String?
         // --- Trigger fields for future extensibility ---
@@ -893,7 +927,7 @@ struct AppConfiguration: Codable {
         var openBackground: Bool?  // nil/omitted means foreground behavior
         
         enum CodingKeys: String, CodingKey {
-            case action, icon, moveTo, simEsc, actionDelay, restoreClipboard, restoreClipboardDelay, clipboardStacking, clipboardAttachments, inputCondition, nextAction
+            case action, icon, moveTo, simEsc, actionDelay, restoreClipboard, restoreClipboardDelay, clipboardStacking, clipboardAttachments, clipboardAttachmentMarkers, clipboardContextMarkers, inputCondition, nextAction
             case triggerVoice, triggerApps, triggerModes, triggerUrls, triggerLogic
             case openWith, openBackground
         }
@@ -910,6 +944,8 @@ struct AppConfiguration: Codable {
             try container.encode(restoreClipboardDelay, forKey: .restoreClipboardDelay)
             try container.encode(clipboardStacking, forKey: .clipboardStacking)
             try container.encode(clipboardAttachments, forKey: .clipboardAttachments)
+            try container.encode(clipboardAttachmentMarkers, forKey: .clipboardAttachmentMarkers)
+            try container.encode(clipboardContextMarkers, forKey: .clipboardContextMarkers)
             try container.encode(inputCondition, forKey: .inputCondition)
             try container.encode(nextAction, forKey: .nextAction)
             try container.encode(triggerVoice, forKey: .triggerVoice)
@@ -942,6 +978,8 @@ struct AppConfiguration: Codable {
             restoreClipboardDelay = try container.decodeIfPresent(Double.self, forKey: .restoreClipboardDelay)
             clipboardStacking = try container.decodeIfPresent(Bool.self, forKey: .clipboardStacking)
             clipboardAttachments = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachments)
+            clipboardAttachmentMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachmentMarkers)
+            clipboardContextMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardContextMarkers)
             inputCondition = try container.decodeIfPresent(String.self, forKey: .inputCondition)
             nextAction = try container.decodeIfPresent(String.self, forKey: .nextAction)
             triggerVoice = try container.decodeIfPresent(String.self, forKey: .triggerVoice)
@@ -953,7 +991,7 @@ struct AppConfiguration: Codable {
             openBackground = try container.decodeIfPresent(Bool.self, forKey: .openBackground)
         }
         // Default initializer for new URLs
-        init(action: String, icon: String? = nil, moveTo: String? = nil, simEsc: Bool? = nil, actionDelay: Double? = nil, restoreClipboard: Bool? = nil, restoreClipboardDelay: Double? = nil, clipboardStacking: Bool? = nil, clipboardAttachments: Bool? = nil, inputCondition: String? = nil, nextAction: String? = nil, triggerVoice: String? = nil, triggerApps: String? = nil, triggerModes: String? = nil, triggerUrls: String? = nil, triggerLogic: String? = "or", openWith: String? = nil, openBackground: Bool? = nil) {
+        init(action: String, icon: String? = nil, moveTo: String? = nil, simEsc: Bool? = nil, actionDelay: Double? = nil, restoreClipboard: Bool? = nil, restoreClipboardDelay: Double? = nil, clipboardStacking: Bool? = nil, clipboardAttachments: Bool? = nil, clipboardAttachmentMarkers: Bool? = nil, clipboardContextMarkers: Bool? = nil, inputCondition: String? = nil, nextAction: String? = nil, triggerVoice: String? = nil, triggerApps: String? = nil, triggerModes: String? = nil, triggerUrls: String? = nil, triggerLogic: String? = "or", openWith: String? = nil, openBackground: Bool? = nil) {
             self.action = action
             self.icon = icon
             self.moveTo = moveTo
@@ -963,6 +1001,8 @@ struct AppConfiguration: Codable {
             self.restoreClipboardDelay = restoreClipboardDelay
             self.clipboardStacking = clipboardStacking
             self.clipboardAttachments = clipboardAttachments
+            self.clipboardAttachmentMarkers = clipboardAttachmentMarkers
+            self.clipboardContextMarkers = clipboardContextMarkers
             self.inputCondition = inputCondition
             self.nextAction = nextAction
             self.triggerVoice = triggerVoice
@@ -975,7 +1015,7 @@ struct AppConfiguration: Codable {
         }
     }
     
-    struct Shortcut: Codable, MoveToConfigurable, ClipboardStackingConfigurable, ClipboardAttachmentsConfigurable {
+    struct Shortcut: Codable, MoveToConfigurable, ClipboardStackingConfigurable, ClipboardAttachmentsConfigurable, ClipboardAttachmentMarkersConfigurable, ClipboardContextMarkersConfigurable {
         var action: String
         var icon: String?
         var moveTo: String?
@@ -985,6 +1025,8 @@ struct AppConfiguration: Codable {
         var restoreClipboardDelay: Double?
         var clipboardStacking: Bool?
         var clipboardAttachments: Bool?
+        var clipboardAttachmentMarkers: Bool?
+        var clipboardContextMarkers: Bool?
         var scriptAsync: Bool?
         var scriptWaitTimeout: Double?
         var inputCondition: String?
@@ -1002,7 +1044,7 @@ struct AppConfiguration: Codable {
         var triggerLogic: String? = "or"
         
         enum CodingKeys: String, CodingKey {
-            case action, icon, moveTo, simEsc, actionDelay, restoreClipboard, restoreClipboardDelay, clipboardStacking, clipboardAttachments, scriptAsync, scriptWaitTimeout, inputCondition, nextAction
+            case action, icon, moveTo, simEsc, actionDelay, restoreClipboard, restoreClipboardDelay, clipboardStacking, clipboardAttachments, clipboardAttachmentMarkers, clipboardContextMarkers, scriptAsync, scriptWaitTimeout, inputCondition, nextAction
             case triggerVoice, triggerApps, triggerModes, triggerUrls, triggerLogic
         }
         
@@ -1018,6 +1060,8 @@ struct AppConfiguration: Codable {
             try container.encode(restoreClipboardDelay, forKey: .restoreClipboardDelay)
             try container.encode(clipboardStacking, forKey: .clipboardStacking)
             try container.encode(clipboardAttachments, forKey: .clipboardAttachments)
+            try container.encode(clipboardAttachmentMarkers, forKey: .clipboardAttachmentMarkers)
+            try container.encode(clipboardContextMarkers, forKey: .clipboardContextMarkers)
             try container.encode(scriptAsync, forKey: .scriptAsync)
             try container.encode(scriptWaitTimeout, forKey: .scriptWaitTimeout)
             try container.encode(inputCondition, forKey: .inputCondition)
@@ -1051,6 +1095,8 @@ struct AppConfiguration: Codable {
             restoreClipboardDelay = try container.decodeIfPresent(Double.self, forKey: .restoreClipboardDelay)
             clipboardStacking = try container.decodeIfPresent(Bool.self, forKey: .clipboardStacking)
             clipboardAttachments = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachments)
+            clipboardAttachmentMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachmentMarkers)
+            clipboardContextMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardContextMarkers)
             scriptAsync = try container.decodeIfPresent(Bool.self, forKey: .scriptAsync)
             scriptWaitTimeout = try container.decodeIfPresent(Double.self, forKey: .scriptWaitTimeout)
             inputCondition = try container.decodeIfPresent(String.self, forKey: .inputCondition)
@@ -1063,7 +1109,7 @@ struct AppConfiguration: Codable {
         }
         
         // Default initializer for new shortcuts
-        init(action: String, icon: String? = nil, moveTo: String? = nil, simEsc: Bool? = nil, actionDelay: Double? = nil, restoreClipboard: Bool? = nil, restoreClipboardDelay: Double? = nil, clipboardStacking: Bool? = nil, clipboardAttachments: Bool? = nil, scriptAsync: Bool? = nil, scriptWaitTimeout: Double? = nil, inputCondition: String? = nil, nextAction: String? = nil, triggerVoice: String? = nil, triggerApps: String? = nil, triggerModes: String? = nil, triggerUrls: String? = nil, triggerLogic: String? = "or") {
+        init(action: String, icon: String? = nil, moveTo: String? = nil, simEsc: Bool? = nil, actionDelay: Double? = nil, restoreClipboard: Bool? = nil, restoreClipboardDelay: Double? = nil, clipboardStacking: Bool? = nil, clipboardAttachments: Bool? = nil, clipboardAttachmentMarkers: Bool? = nil, clipboardContextMarkers: Bool? = nil, scriptAsync: Bool? = nil, scriptWaitTimeout: Double? = nil, inputCondition: String? = nil, nextAction: String? = nil, triggerVoice: String? = nil, triggerApps: String? = nil, triggerModes: String? = nil, triggerUrls: String? = nil, triggerLogic: String? = "or") {
             self.action = action
             self.icon = icon
             self.moveTo = moveTo
@@ -1073,6 +1119,8 @@ struct AppConfiguration: Codable {
             self.restoreClipboardDelay = restoreClipboardDelay
             self.clipboardStacking = clipboardStacking
             self.clipboardAttachments = clipboardAttachments
+            self.clipboardAttachmentMarkers = clipboardAttachmentMarkers
+            self.clipboardContextMarkers = clipboardContextMarkers
             self.scriptAsync = scriptAsync
             self.scriptWaitTimeout = scriptWaitTimeout
             self.inputCondition = inputCondition
@@ -1085,7 +1133,7 @@ struct AppConfiguration: Codable {
         }
     }
     
-    struct ScriptShell: Codable, MoveToConfigurable, ClipboardStackingConfigurable, ClipboardAttachmentsConfigurable {
+    struct ScriptShell: Codable, MoveToConfigurable, ClipboardStackingConfigurable, ClipboardAttachmentsConfigurable, ClipboardAttachmentMarkersConfigurable, ClipboardContextMarkersConfigurable {
         var action: String
         var icon: String?
         var moveTo: String?
@@ -1095,6 +1143,8 @@ struct AppConfiguration: Codable {
         var restoreClipboardDelay: Double?
         var clipboardStacking: Bool?
         var clipboardAttachments: Bool?
+        var clipboardAttachmentMarkers: Bool?
+        var clipboardContextMarkers: Bool?
         var scriptAsync: Bool?
         var scriptWaitTimeout: Double?
         var inputCondition: String?
@@ -1112,7 +1162,7 @@ struct AppConfiguration: Codable {
         var triggerLogic: String? = "or"
         
         enum CodingKeys: String, CodingKey {
-            case action, icon, moveTo, simEsc, actionDelay, restoreClipboard, restoreClipboardDelay, clipboardStacking, clipboardAttachments, scriptAsync, scriptWaitTimeout, inputCondition, nextAction
+            case action, icon, moveTo, simEsc, actionDelay, restoreClipboard, restoreClipboardDelay, clipboardStacking, clipboardAttachments, clipboardAttachmentMarkers, clipboardContextMarkers, scriptAsync, scriptWaitTimeout, inputCondition, nextAction
             case triggerVoice, triggerApps, triggerModes, triggerUrls, triggerLogic
         }
         
@@ -1128,6 +1178,8 @@ struct AppConfiguration: Codable {
             try container.encode(restoreClipboardDelay, forKey: .restoreClipboardDelay)
             try container.encode(clipboardStacking, forKey: .clipboardStacking)
             try container.encode(clipboardAttachments, forKey: .clipboardAttachments)
+            try container.encode(clipboardAttachmentMarkers, forKey: .clipboardAttachmentMarkers)
+            try container.encode(clipboardContextMarkers, forKey: .clipboardContextMarkers)
             try container.encode(scriptAsync, forKey: .scriptAsync)
             try container.encode(scriptWaitTimeout, forKey: .scriptWaitTimeout)
             try container.encode(inputCondition, forKey: .inputCondition)
@@ -1161,6 +1213,8 @@ struct AppConfiguration: Codable {
             restoreClipboardDelay = try container.decodeIfPresent(Double.self, forKey: .restoreClipboardDelay)
             clipboardStacking = try container.decodeIfPresent(Bool.self, forKey: .clipboardStacking)
             clipboardAttachments = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachments)
+            clipboardAttachmentMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachmentMarkers)
+            clipboardContextMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardContextMarkers)
             scriptAsync = try container.decodeIfPresent(Bool.self, forKey: .scriptAsync)
             scriptWaitTimeout = try container.decodeIfPresent(Double.self, forKey: .scriptWaitTimeout)
             inputCondition = try container.decodeIfPresent(String.self, forKey: .inputCondition)
@@ -1173,7 +1227,7 @@ struct AppConfiguration: Codable {
         }
         
         // Default initializer for new shell scripts
-        init(action: String, icon: String? = nil, moveTo: String? = nil, simEsc: Bool? = nil, actionDelay: Double? = nil, restoreClipboard: Bool? = nil, restoreClipboardDelay: Double? = nil, clipboardStacking: Bool? = nil, clipboardAttachments: Bool? = nil, scriptAsync: Bool? = nil, scriptWaitTimeout: Double? = nil, inputCondition: String? = nil, nextAction: String? = nil, triggerVoice: String? = nil, triggerApps: String? = nil, triggerModes: String? = nil, triggerUrls: String? = nil, triggerLogic: String? = "or") {
+        init(action: String, icon: String? = nil, moveTo: String? = nil, simEsc: Bool? = nil, actionDelay: Double? = nil, restoreClipboard: Bool? = nil, restoreClipboardDelay: Double? = nil, clipboardStacking: Bool? = nil, clipboardAttachments: Bool? = nil, clipboardAttachmentMarkers: Bool? = nil, clipboardContextMarkers: Bool? = nil, scriptAsync: Bool? = nil, scriptWaitTimeout: Double? = nil, inputCondition: String? = nil, nextAction: String? = nil, triggerVoice: String? = nil, triggerApps: String? = nil, triggerModes: String? = nil, triggerUrls: String? = nil, triggerLogic: String? = "or") {
             self.action = action
             self.icon = icon
             self.moveTo = moveTo
@@ -1183,6 +1237,8 @@ struct AppConfiguration: Codable {
             self.restoreClipboardDelay = restoreClipboardDelay
             self.clipboardStacking = clipboardStacking
             self.clipboardAttachments = clipboardAttachments
+            self.clipboardAttachmentMarkers = clipboardAttachmentMarkers
+            self.clipboardContextMarkers = clipboardContextMarkers
             self.scriptAsync = scriptAsync
             self.scriptWaitTimeout = scriptWaitTimeout
             self.inputCondition = inputCondition
@@ -1195,7 +1251,7 @@ struct AppConfiguration: Codable {
         }
     }
     
-    struct ScriptAppleScript: Codable, MoveToConfigurable, ClipboardStackingConfigurable, ClipboardAttachmentsConfigurable {
+    struct ScriptAppleScript: Codable, MoveToConfigurable, ClipboardStackingConfigurable, ClipboardAttachmentsConfigurable, ClipboardAttachmentMarkersConfigurable, ClipboardContextMarkersConfigurable {
         var action: String
         var icon: String?
         var moveTo: String?
@@ -1205,6 +1261,8 @@ struct AppConfiguration: Codable {
         var restoreClipboardDelay: Double?
         var clipboardStacking: Bool?
         var clipboardAttachments: Bool?
+        var clipboardAttachmentMarkers: Bool?
+        var clipboardContextMarkers: Bool?
         var scriptAsync: Bool?
         var scriptWaitTimeout: Double?
         var inputCondition: String?
@@ -1216,7 +1274,7 @@ struct AppConfiguration: Codable {
         var triggerLogic: String? = "or"
 
         enum CodingKeys: String, CodingKey {
-            case action, icon, moveTo, simEsc, actionDelay, restoreClipboard, restoreClipboardDelay, clipboardStacking, clipboardAttachments, scriptAsync, scriptWaitTimeout, inputCondition, nextAction, triggerVoice, triggerApps, triggerModes, triggerUrls, triggerLogic
+            case action, icon, moveTo, simEsc, actionDelay, restoreClipboard, restoreClipboardDelay, clipboardStacking, clipboardAttachments, clipboardAttachmentMarkers, clipboardContextMarkers, scriptAsync, scriptWaitTimeout, inputCondition, nextAction, triggerVoice, triggerApps, triggerModes, triggerUrls, triggerLogic
         }
 
         func encode(to encoder: Encoder) throws {
@@ -1230,6 +1288,8 @@ struct AppConfiguration: Codable {
             try container.encode(restoreClipboardDelay, forKey: .restoreClipboardDelay)
             try container.encode(clipboardStacking, forKey: .clipboardStacking)
             try container.encode(clipboardAttachments, forKey: .clipboardAttachments)
+            try container.encode(clipboardAttachmentMarkers, forKey: .clipboardAttachmentMarkers)
+            try container.encode(clipboardContextMarkers, forKey: .clipboardContextMarkers)
             try container.encode(scriptAsync, forKey: .scriptAsync)
             try container.encode(scriptWaitTimeout, forKey: .scriptWaitTimeout)
             try container.encode(inputCondition, forKey: .inputCondition)
@@ -1262,6 +1322,8 @@ struct AppConfiguration: Codable {
             restoreClipboardDelay = try container.decodeIfPresent(Double.self, forKey: .restoreClipboardDelay)
             clipboardStacking = try container.decodeIfPresent(Bool.self, forKey: .clipboardStacking)
             clipboardAttachments = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachments)
+            clipboardAttachmentMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachmentMarkers)
+            clipboardContextMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardContextMarkers)
             scriptAsync = try container.decodeIfPresent(Bool.self, forKey: .scriptAsync)
             scriptWaitTimeout = try container.decodeIfPresent(Double.self, forKey: .scriptWaitTimeout)
             inputCondition = try container.decodeIfPresent(String.self, forKey: .inputCondition)
@@ -1273,7 +1335,7 @@ struct AppConfiguration: Codable {
             triggerLogic = try container.decodeIfPresent(String.self, forKey: .triggerLogic) ?? "or"
         }
 
-        init(action: String, icon: String? = nil, moveTo: String? = nil, simEsc: Bool? = nil, actionDelay: Double? = nil, restoreClipboard: Bool? = nil, restoreClipboardDelay: Double? = nil, clipboardStacking: Bool? = nil, clipboardAttachments: Bool? = nil, scriptAsync: Bool? = nil, scriptWaitTimeout: Double? = nil, inputCondition: String? = nil, nextAction: String? = nil, triggerVoice: String? = nil, triggerApps: String? = nil, triggerModes: String? = nil, triggerUrls: String? = nil, triggerLogic: String? = "or") {
+        init(action: String, icon: String? = nil, moveTo: String? = nil, simEsc: Bool? = nil, actionDelay: Double? = nil, restoreClipboard: Bool? = nil, restoreClipboardDelay: Double? = nil, clipboardStacking: Bool? = nil, clipboardAttachments: Bool? = nil, clipboardAttachmentMarkers: Bool? = nil, clipboardContextMarkers: Bool? = nil, scriptAsync: Bool? = nil, scriptWaitTimeout: Double? = nil, inputCondition: String? = nil, nextAction: String? = nil, triggerVoice: String? = nil, triggerApps: String? = nil, triggerModes: String? = nil, triggerUrls: String? = nil, triggerLogic: String? = "or") {
             self.action = action
             self.icon = icon
             self.moveTo = moveTo
@@ -1283,6 +1345,8 @@ struct AppConfiguration: Codable {
             self.restoreClipboardDelay = restoreClipboardDelay
             self.clipboardStacking = clipboardStacking
             self.clipboardAttachments = clipboardAttachments
+            self.clipboardAttachmentMarkers = clipboardAttachmentMarkers
+            self.clipboardContextMarkers = clipboardContextMarkers
             self.scriptAsync = scriptAsync
             self.scriptWaitTimeout = scriptWaitTimeout
             self.inputCondition = inputCondition

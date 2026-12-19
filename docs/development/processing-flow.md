@@ -234,6 +234,8 @@ enhancedMetaJson["frontApp"] = frontApp?.localizedName
 enhancedMetaJson["frontAppBundleId"] = frontApp?.bundleIdentifier
 ```
 
+For [clipboard markers](../clipboard-and-recordings.md#clipboard-markers), the watcher uses the recording folder creation date as the audio time origin. It pairs the frozen operations with their observation times. `ClipboardMarkerPlan` converts the metadata duration from milliseconds to seconds and validates the timed segments once per chain. `ClipboardMarkerAlignment` matches words after trigger stripping and placeholder transformations, before destination escaping. The original metadata stays unchanged.
+
 Before dispatching an action, the watcher freezes the effective root `clipboardStacking` and `clipboardAttachments` values into the chain context. A nullable action value inherits the default (`clipboardAttachments` defaults to `false`), and chained steps do not replace the root setting. Attachment handoff is tracked separately from the string `clipboardContext` value; an attachments-enabled watcher execution is eligible without requiring a placeholder consumer.
 
 #### Key Variables:

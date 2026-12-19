@@ -616,7 +616,7 @@ private func runClipboardTransientActivityRegressionTests() {
         swResult: "superwhisper result"
     )
     assertEqual(filteredRepresentations.single == "earlier", true, "single clipboard context falls back after filtering the latest Superwhisper result")
-    assertEqual(filteredRepresentations.stacked == "earlier", true, "stacked clipboard context uses the same filtered candidate set")
+    assertEqual(filteredRepresentations.stacked == "<clipboard-context-1>\nearlier\n</clipboard-context-1>", true, "stacked clipboard context numbers the filtered candidate")
 
     assertEqual(
         clipboardTextMatchesSuperwhisperResult(
@@ -650,7 +650,7 @@ private func runClipboardTransientActivityRegressionTests() {
         "clipboard context excludes a formatted copy of the Superwhisper result"
     )
     assertEqual(
-        formattedResultRepresentations.stacked == "earlier",
+        formattedResultRepresentations.stacked == "<clipboard-context-1>\nearlier\n</clipboard-context-1>",
         true,
         "stacked context excludes the same formatted Superwhisper result"
     )

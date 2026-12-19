@@ -29,6 +29,8 @@ Capture is bounded to 50 clipboard operations per session and 100 entries in the
 - `clipboardBuffer`
 - `clipboardStacking`
 - `clipboardAttachments`
+- `clipboardAttachmentMarkers`
+- `clipboardContextMarkers`
 - `clipboardIgnore`
 
 How they work together:
@@ -49,6 +51,41 @@ For CLI execution (`--exec-action` and `--run-auto`):
 - it restores once at the end, not after every insert step
 - it only restores if a step in that CLI chain actually wrote to the clipboard
 - pure URL / shell / AppleScript / Shortcut chains do not perform a fake restore write
+
+#### Clipboard markers
+
+During a voice-only dictation, copy a file or a piece of text as you mention it. Macrowhisper uses the observed copy time and Superwhisper's timed words to place a reference in `{{swResult}}` or `{{result}}`. Both marker options default to `false`. Set them in `defaults` or override them on the root action. An omitted or `null` override inherits the default.
+
+This insert action collects multiple copies and adds a blank line before the context only when text is available.
+
+```json
+{
+  "action": "{{swResult::ensureSentence}}{{clipboardContext||(?s)^(.+)$||\\n\\n$1}}",
+  "clipboardStacking": true,
+  "clipboardAttachments": true,
+  "clipboardAttachmentMarkers": true,
+  "clipboardContextMarkers": true
+}
+```
+
+For example, copy a screenshot, then an error message. The inserted text could look like this.
+
+```text
+Look at this panel [panel.png] and explain this error [clipboard-context-1].
+
+<clipboard-context-1>
+Missing configuration file
+</clipboard-context-1>
+```
+
+Press Command-V to paste the file after the action succeeds. The reference is ordinary text. The receiving app decides how to handle the paste.
+
+- `clipboardAttachmentMarkers` requires `clipboardAttachments`. It uses filenames without paths. A raw image gets its generated PNG name. Multiple files copied together share a position. Duplicate names get ordinals such as `[1: panel.png]` and `[2: panel.png]`. A late conversion, clipboard write or action failure can leave a reference without a matching file.
+- `clipboardContextMarkers` adds references only in templates that also use `{{clipboardContext}}`. The actual text stays where the placeholder appears. Keep the numbered tags intact when using custom replacements.
+- **Formatting change for existing actions** — With stacking on, even a single text copy now uses `<clipboard-context-1>` tags, including when both markers are off. Remove redundant wrappers if desired. With stacking off, text is plain unless context markers are active. No text means no tags. Attachment markers alone never enable text numbering.
+- With stacking off, the latest eligible operation wins. Copying text after a file can therefore remove the file and its reference. Ignored or reset copies do not get references.
+- Placement is approximate. Buffered copies come first and copies after speech come last. A copy during a removed voice trigger goes at the corresponding edge. Pauses, delayed clipboard writes and coarse transcription timings can affect placement. Macrowhisper aligns the text after trigger removal, placeholder transforms and replacements. If timing or word alignment is unreliable it omits markers, without appending a fallback list.
+- A nonempty `llmResult` disables both marker features even when the model returned identical text. CLI execution, including `--meta` and `--copy-action`, never creates timed markers. Stacking still controls XML formatting. Routing, recording metadata and the manual handoff rules remain unchanged.
 
 #### Attachment handoff
 

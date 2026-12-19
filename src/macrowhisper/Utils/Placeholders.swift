@@ -989,6 +989,27 @@ private struct ParsedPlaceholderExpression {
     let format: String?
     let transformName: String?
     let regexReplacements: [(regex: String, replacement: String)]
+
+    func transformed(_ rawValue: String, actionType: ActionType) -> String {
+        var value = rawValue
+
+        if let transformName {
+            value = applyPlaceholderTransform(value, transformName: transformName, placeholderKey: key)
+        }
+
+        if !regexReplacements.isEmpty {
+            let replacements = actionType == .insert
+                ? regexReplacements
+                : regexReplacements.map { (regex: $0.regex, replacement: decodeMacrowhisperNewlineEscapes($0.replacement)) }
+            value = applyRegexReplacements(
+                to: value,
+                replacements: replacements,
+                preserveLiteralBackslashN: true
+            )
+        }
+
+        return value
+    }
 }
 
 private struct ParsedXMLPlaceholderExpression {
@@ -1345,6 +1366,19 @@ func processDynamicPlaceholders(
         : action
     var resolvedFolderPathCache: [Int: String?] = [:]
     let placeholderSegments = extractPlaceholderSegments(from: result)
+    let markerPlan = metaJson[ClipboardMarkerPlan.key] as? ClipboardMarkerPlan
+    // Resolve frozen context first, regardless of where it appears in the
+    // template. A replacement can remove some or all of its numbered blocks.
+    var contextBlocks: [String.Index: String] = [:]
+    if markerPlan?.hasContext == true,
+       let context = metaJson["clipboardContext"] as? String, !context.isEmpty {
+        let clean = sanitizeContextPlaceholderValue(context)
+        for segment in placeholderSegments {
+            guard let expression = parsePlaceholderExpression(segment.content),
+                  expression.key == "clipboardContext" else { continue }
+            contextBlocks[segment.fullRange.lowerBound] = expression.transformed(clean, actionType: actionType)
+        }
+    }
 
     for placeholderSegment in placeholderSegments.reversed() {
             let fullMatchRange = placeholderSegment.fullRange
@@ -1374,28 +1408,15 @@ func processDynamicPlaceholders(
             guard let parsedExpression = parsePlaceholderExpression(placeholderSegment.content) else { continue }
             let key = parsedExpression.key
             let prefixType = parsedExpression.prefixType
-            let regexReplacements = parsedExpression.regexReplacements
-            let transformName = parsedExpression.transformName
             let placeholderFormat = parsedExpression.format
 
             func finalizePlaceholderValue(_ rawValue: String) -> String {
-                var value = rawValue
-
-                if let transformName {
-                    value = applyPlaceholderTransform(value, transformName: transformName, placeholderKey: key)
+                var value = parsedExpression.transformed(rawValue, actionType: actionType)
+                // Align to the final words, keeping filenames out of casing and
+                // regex transforms but inside the destination's escaping rules.
+                if let markerPlan, key == "swResult" || key == "result" {
+                    value = markerPlan.render(value, contextBlocks: Array(contextBlocks.values))
                 }
-
-                if !regexReplacements.isEmpty {
-                    let replacements = actionType == .insert
-                        ? regexReplacements
-                        : regexReplacements.map { (regex: $0.regex, replacement: decodeMacrowhisperNewlineEscapes($0.replacement)) }
-                    value = applyRegexReplacements(
-                        to: value,
-                        replacements: replacements,
-                        preserveLiteralBackslashN: true
-                    )
-                }
-
                 return applyFinalEscaping(value: value, prefixType: prefixType, actionType: actionType)
             }
 
@@ -1572,6 +1593,11 @@ func processDynamicPlaceholders(
             
             // Handle clipboardContext
             else if key == "clipboardContext" {
+                if let block = contextBlocks[fullMatchRange.lowerBound] {
+                    let escaped = applyFinalEscaping(value: block, prefixType: prefixType, actionType: actionType)
+                    result.replaceSubrange(fullMatchRange, with: escaped)
+                    continue
+                }
                 let useProvidedLiveContextOnly = shouldUseCopyActionLiveContextOnly(metaJson: metaJson, key: key)
                 var value = sanitizeContextPlaceholderValue(metaJson["clipboardContext"] as? String ?? "")
                 let isClipboardContextLocked = (metaJson[runtimeClipboardContextLockedKey] as? Bool) ?? false

@@ -241,8 +241,10 @@ When Macrowhisper creates a configuration, it selects the Superwhisper folder on
 | `scheduledActionTimeout` | number/null | `5` | How long one-time auto-return and scheduled actions stay pending when no recording starts. `0` disables the timeout. |
 | `scriptAsync` | bool/null | `true` | Whether Shortcut, shell, and AppleScript actions run asynchronously by default. |
 | `scriptWaitTimeout` | number/null | `3` | Max wait time when `scriptAsync` is `false`; the runtime uses at least `0.1` seconds. |
-| `clipboardStacking` | bool/null | `false` | Choose all eligible clipboard operations or only the most recent one for text context and attachment handoff. Actions can override it. |
+| `clipboardStacking` | bool/null | `false` | Choose all eligible clipboard operations or only the most recent one for text context and attachment handoff. Stacking numbers even a single text item with XML tags. Actions can override it. |
 | `clipboardAttachments` | bool/null | `false` | Preserve supported files and raw images for a later manual paste, independently of `{{clipboardContext}}` placeholder use. Actions can override it. |
+| `clipboardAttachmentMarkers` | bool/null | `false` | Insert timed filename references in voice-only dictations with attachment handoff enabled. See [clipboard markers](clipboard-and-recordings.md#clipboard-markers). |
+| `clipboardContextMarkers` | bool/null | `false` | Reference numbered text blocks inline in voice-only dictations that include `{{clipboardContext}}`. |
 | `clipboardBuffer` | number/null | `5` | How many seconds of clipboard history to capture before recording. `0` disables the buffer. |
 | `clipboardIgnore` | string/null | `""` | Case-insensitive regex checked against the front app name or bundle ID during clipboard capture. Empty or `null` means no ignore rules. |
 | `bypassModes` | string/null | `""` | Pipe-separated Superwhisper mode names that exactly match, case-insensitively, to bypass Macrowhisper. Empty or `null` disables bypass. |

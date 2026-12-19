@@ -1374,24 +1374,24 @@ class ConfigurationManager {
         "watch", "disableUpdateCheck", "muteNotifications", "activeAction", "icon", "moveTo", "simEsc",
         "simKeypress", "smartCasing", "smartPunctuation", "smartSpacing", "actionDelay", "history",
         "simReturn", "returnDelay", "restoreClipboard", "restoreClipboardDelay", "scheduledActionTimeout",
-        "scriptAsync", "scriptWaitTimeout", "clipboardStacking", "clipboardAttachments", "clipboardBuffer",
+        "scriptAsync", "scriptWaitTimeout", "clipboardStacking", "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "clipboardBuffer",
         "clipboardIgnore", "bypassModes", "muteTriggers", "autoUpdateConfig", "redactedLogs", "nextAction",
         "noUpdates", "noNoti", "noEsc", "pressReturn"
     ]
     private static let insertKeys: Set<String> = [
         "action", "icon", "moveTo", "simEsc", "simKeypress", "smartCasing", "smartPunctuation", "smartSpacing",
         "actionDelay", "simReturn", "restoreClipboard", "restoreClipboardDelay", "clipboardStacking",
-        "clipboardAttachments", "inputCondition", "nextAction", "triggerVoice", "triggerApps", "triggerModes",
+        "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "inputCondition", "nextAction", "triggerVoice", "triggerApps", "triggerModes",
         "triggerUrls", "triggerLogic", "noEsc", "pressReturn"
     ]
     private static let urlKeys: Set<String> = [
         "action", "icon", "moveTo", "simEsc", "actionDelay", "restoreClipboard", "restoreClipboardDelay",
-        "clipboardStacking", "clipboardAttachments", "inputCondition", "nextAction", "triggerVoice", "triggerApps",
+        "clipboardStacking", "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "inputCondition", "nextAction", "triggerVoice", "triggerApps",
         "triggerModes", "triggerUrls", "triggerLogic", "openWith", "openBackground", "noEsc", "pressReturn"
     ]
     private static let scriptLikeKeys: Set<String> = [
         "action", "icon", "moveTo", "simEsc", "actionDelay", "restoreClipboard", "restoreClipboardDelay",
-        "clipboardStacking", "clipboardAttachments", "scriptAsync", "scriptWaitTimeout", "inputCondition", "nextAction",
+        "clipboardStacking", "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "scriptAsync", "scriptWaitTimeout", "inputCondition", "nextAction",
         "triggerVoice", "triggerApps", "triggerModes", "triggerUrls", "triggerLogic", "noEsc", "pressReturn"
     ]
 
