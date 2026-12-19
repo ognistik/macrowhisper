@@ -13,6 +13,7 @@ struct ClipboardMarkerAlignment {
     private struct TimedWord {
         let normalized: String
         let midpoint: Double
+        let end: Double
     }
 
     private static func normalizedWord(_ word: Substring) -> String {
@@ -34,7 +35,9 @@ struct ClipboardMarkerAlignment {
             // numbers intact so an insertion cannot split their punctuation.
             let isInternalConnector = internalConnectors.contains(character) && start != nil &&
                 next < text.endIndex && (text[next].isLetter || text[next].isNumber)
-            if character.isLetter || character.isNumber || isInternalConnector {
+            let numericComma = character == "," && start != nil && text[text.index(before: index)].isNumber &&
+                next < text.endIndex && text[next].isNumber
+            if character.isLetter || character.isNumber || isInternalConnector || numericComma {
                 if start == nil { start = index }
             } else if let wordStart = start {
                 result.append(Token(
@@ -183,8 +186,9 @@ struct ClipboardMarkerAlignment {
             for token in segmentTokens {
                 let length = token.normalized.count
                 let midpoint = start + (end - start) * (Double(weight) + Double(length) / 2) / Double(totalWeight)
-                words.append(TimedWord(normalized: token.normalized, midpoint: midpoint))
                 weight += length
+                let wordEnd = start + (end - start) * Double(weight) / Double(totalWeight)
+                words.append(TimedWord(normalized: token.normalized, midpoint: midpoint, end: wordEnd))
             }
         }
         guard hasTimedWords, !words.isEmpty,
@@ -212,6 +216,29 @@ struct ClipboardMarkerAlignment {
             return index
         }
 
+        // A transcriber can assign a pause to one of the last few words
+        // of a phrase. Only move forward across clearly aligned words.
+        func preferredBoundary(from source: Int, at seconds: Double) -> Int {
+            let original = mapping[source]
+            guard original > 0, original < target.count else { return original }
+            for offset in 0...min(3, words.count - source) {
+                let boundary = mapping[source + offset]
+                guard boundary == original + offset else { break }
+                let start = target[boundary - 1].range.upperBound
+                let limit = boundary == target.count ? text.endIndex : target[boundary].range.lowerBound
+                let gap = text[start..<limit]
+                if let mark = gap.first, ".,!?;:…".contains(mark) {
+                    guard offset > 0 else { break }
+                    let delay = words[source + offset - 1].end - seconds
+                    if ".!?".contains(mark), delay <= 1.5 { return boundary }
+                    if mark == ",", offset == 1, delay <= 0.5 { return boundary }
+                    break
+                }
+                if boundary == target.count || gap.contains(where: { $0.isNewline }) { break }
+            }
+            return original
+        }
+
         var insertions: [Int: [String]] = [:]
         for marker in markers.enumerated().sorted(by: {
             $0.element.seconds == $1.element.seconds ? $0.offset < $1.offset : $0.element.seconds < $1.element.seconds
@@ -231,7 +258,8 @@ struct ClipboardMarkerAlignment {
                 }
                 sourceBoundary = low
             }
-            insertions[mapping[sourceBoundary], default: []].append(marker.label)
+            let boundary = preferredBoundary(from: sourceBoundary, at: marker.seconds)
+            insertions[boundary, default: []].append(marker.label)
         }
 
         var output = ""
