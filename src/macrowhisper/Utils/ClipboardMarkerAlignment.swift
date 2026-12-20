@@ -285,6 +285,41 @@ struct ClipboardMarkerAlignment {
         }
     }
 
+    /// Extend the sentence preference only for a copy inside a timing outlier.
+    /// Require a short, brisk ending and a measured pause before the next word.
+    /// The end of the recording alone is not evidence of a sentence pause.
+    private func hasAnomalousTiming(at seconds: Double, from source: Int, to boundary: Int) -> Bool {
+        guard source > 0, boundary < words.count,
+              words[boundary].start - words[boundary - 1].end >= 0.5,
+              words[boundary - 1].end - seconds <= 2.25 else { return false }
+
+        // Midpoint lookup can place the copy on either side of a stretched word.
+        let previous = words[source - 1]
+        let next = words[source]
+        let tailStart: Int
+        if previous.end <= seconds, seconds <= next.start, next.start - previous.end >= 1.5 {
+            tailStart = source
+        } else if next.start <= seconds, seconds <= next.end, next.end - next.start >= 1.5 {
+            guard source + 1 < boundary, words[source + 1].start - next.end <= 0.35 else { return false }
+            tailStart = source + 1
+        } else if previous.start <= seconds, seconds <= previous.end, previous.end - previous.start >= 1.5 {
+            guard next.start - previous.end <= 0.35 else { return false }
+            tailStart = source
+        } else {
+            return false
+        }
+
+        let count = boundary - tailStart
+        guard count >= 2,
+              words[boundary - 1].end - words[tailStart].start <= Double(count) * 0.4 else { return false }
+        for index in tailStart..<boundary {
+            let word = words[index]
+            guard word.end > word.start else { return false }
+            if index > tailStart, word.start - words[index - 1].end > 0.35 { return false }
+        }
+        return true
+    }
+
     func inserting(_ markers: [(seconds: Double, label: String)], into text: String) -> String? {
         guard !markers.isEmpty,
               markers.allSatisfy({ $0.seconds.isFinite && !$0.label.isEmpty }) else { return nil }
@@ -310,7 +345,7 @@ struct ClipboardMarkerAlignment {
         func preferredBoundary(from source: Int, at seconds: Double) -> Int {
             let original = mapping[source]
             guard original > 0, original < target.count else { return original }
-            for offset in 0...min(3, words.count - source) {
+            for offset in 0...min(4, words.count - source) {
                 let boundary = mapping[source + offset]
                 guard boundary == original + offset else { break }
                 let start = target[boundary - 1].range.upperBound
@@ -319,7 +354,12 @@ struct ClipboardMarkerAlignment {
                 if let mark = gap.first, ".,!?;:…".contains(mark) {
                     guard offset > 0 else { break }
                     let delay = words[source + offset - 1].end - seconds
-                    if ".!?".contains(mark), delay <= 1.5 { return boundary }
+                    if ".!?".contains(mark) {
+                        if offset <= 3, delay <= 1.5 { return boundary }
+                        if hasAnomalousTiming(at: seconds, from: source, to: source + offset) {
+                            return boundary
+                        }
+                    }
                     if mark == ",", offset == 1, delay <= 0.5 { return boundary }
                     break
                 }
@@ -329,6 +369,7 @@ struct ClipboardMarkerAlignment {
         }
 
         var insertions: [Int: [String]] = [:]
+        var lastBoundary = 0
         for marker in markers.enumerated().sorted(by: {
             $0.element.seconds == $1.element.seconds ? $0.offset < $1.offset : $0.element.seconds < $1.element.seconds
         }).map(\.element) {
@@ -347,8 +388,10 @@ struct ClipboardMarkerAlignment {
                 }
                 sourceBoundary = low
             }
-            let boundary = preferredBoundary(from: sourceBoundary, at: marker.seconds)
-            insertions[boundary, default: []].append(marker.label)
+            // A later copy can fall just outside the anomalous interval.
+            // Keep it behind any earlier copy already advanced to punctuation.
+            lastBoundary = max(lastBoundary, preferredBoundary(from: sourceBoundary, at: marker.seconds))
+            insertions[lastBoundary, default: []].append(marker.label)
         }
 
         var output = ""

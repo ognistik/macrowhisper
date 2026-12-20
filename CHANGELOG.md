@@ -17,7 +17,7 @@
 ### Improved
 * `clipboardContextMarkers: true` now wraps a single clipboard value in numbered XML even with stacking off in CLI actions, LLM modes and recordings without word timing. Inline references still require timed voice-only dictation.
 * Clipboard markers estimate positions when several words share a zero-duration timestamp or a stretched word is followed by unusually compressed speech.
-* Clipboard markers now prefer nearby sentence endings and commas when transcription timing puts a copy just before a pause.
+* Clipboard markers prefer nearby sentence endings and commas. During an unusually long gap or word, they can move a little farther to a sentence ending followed by a clear pause.
 * The background service now runs from a stable location in `~/Library/Application Support/Macrowhisper/runtime/` to help macOS retain Accessibility permission across Homebrew upgrades. Run `macrowhisper --restart-service` after upgrading. macOS may ask you to authorize the new location once.
 * `--service-status` now shows the CLI and running daemon versions, the service executable path, and when to restart to refresh the service copy.
 * The Alfred workflow now lets you turn off its notifications when you prefer a quieter experience.
