@@ -9,6 +9,7 @@
 * **Check actions using `clipboardStacking: true`.** A single copied text item now gets `<clipboard-context-1>` tags just like the first of several items, even with markers off. Remove redundant XML wrappers or adjust regex rules that expect plain text. For a plain URL, path or script argument, set both `clipboardStacking` and `clipboardContextMarkers` to `false`. Empty context stays empty.
 
 ### Improved
+* `clipboardContextMarkers: true` now wraps a single clipboard value in numbered XML even with stacking off in CLI actions, LLM modes and recordings without word timing. Inline references still require timed voice-only dictation.
 * Clipboard markers estimate positions when several words share a zero-duration timestamp or a stretched word is followed by unusually compressed speech.
 * Clipboard markers now prefer nearby sentence endings and commas when transcription timing puts a copy just before a pause.
 * Automatic configuration updates add missing clipboard marker settings to current files while preserving existing values. Only version changes create migration backups.

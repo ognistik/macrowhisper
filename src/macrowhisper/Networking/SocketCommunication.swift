@@ -489,7 +489,7 @@ class SocketCommunication {
         return enhanced
     }
 
-    private func applyingClipboardStackingOverrideForCLI(
+    private func applyingClipboardPolicyForCLI(
         to metaJson: [String: Any],
         rootAction: Any,
         configManager: ConfigurationManager
@@ -498,6 +498,10 @@ class SocketCommunication {
         enhanced["clipboardStacking"] = effectiveClipboardStacking(
             for: rootAction,
             defaultValue: configManager.config.defaults.clipboardStacking
+        )
+        enhanced["clipboardContextMarkers"] = effectiveClipboardContextMarkers(
+            for: rootAction,
+            defaultValue: configManager.config.defaults.clipboardContextMarkers
         )
         // Pure CLI execution intentionally has no attachment handoff semantics.
         enhanced["clipboardAttachments"] = false
@@ -542,13 +546,8 @@ class SocketCommunication {
             overwriteExisting: true
         )
 
-        let enableStacking = effectiveClipboardStacking(
-            for: action,
-            defaultValue: configManager.config.defaults.clipboardStacking
-        )
-        enhanced["clipboardStacking"] = enableStacking
-        // copyAction owns its explicit text clipboard output and never hands off attachments.
-        enhanced["clipboardAttachments"] = false
+        enhanced = applyingClipboardPolicyForCLI(to: enhanced, rootAction: action, configManager: configManager)
+        let enableStacking = enhanced["clipboardStacking"] as? Bool ?? false
         var liveClipboardContext = ""
         if let watcher = recordingsWatcher {
             let clipboardMonitor = watcher.getClipboardMonitor()
@@ -774,7 +773,7 @@ class SocketCommunication {
         var finalStep: CLIResolvedActionStep?
         var executedSteps: [CLIResolvedActionStep] = []
         var clipboardState = CLIClipboardChainState(initialClipboardContent: initialClipboardContent)
-        var chainMetaJson = applyingClipboardStackingOverrideForCLI(
+        var chainMetaJson = applyingClipboardPolicyForCLI(
             to: metaJson,
             rootAction: initialAction,
             configManager: configManager
@@ -3917,7 +3916,7 @@ class SocketCommunication {
                             frontAppUrl: frontApp.url,
                             overwriteExisting: false
                         )
-                        enhancedMetaJson = applyingClipboardStackingOverrideForCLI(
+                        enhancedMetaJson = applyingClipboardPolicyForCLI(
                             to: enhancedMetaJson,
                             rootAction: action,
                             configManager: configMgr

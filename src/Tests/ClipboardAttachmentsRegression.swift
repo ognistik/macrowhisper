@@ -407,7 +407,7 @@ private func runClipboardAttachmentsRegression() {
         "single selection marks the latest eligible operation"
     )
     assertAttachment(
-        markerSnapshot.numberedSingle == "<clipboard-context-1>\ntext B\n</clipboard-context-1>",
+        formatSelectedClipboardContext(markerSnapshot.representations.single, stacking: false, contextMarkers: true) == "<clipboard-context-1>\ntext B\n</clipboard-context-1>",
         "numbered single context wraps the selected text"
     )
     let generatedSnapshot = makeClipboardOperationContextSnapshot(

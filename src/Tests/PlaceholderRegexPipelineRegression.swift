@@ -20,6 +20,69 @@ private func runPlaceholderRegexPipelineRegressionTests() {
     do {
         let start = Date(timeIntervalSince1970: 125.75)
         let events: [ClipboardMarkerPlan.Event] = [
+            (start.addingTimeInterval(0.7), "[clipboard-context-1]", true)
+        ]
+        // Model a JSON-decoded recording and URL action, as in a translation action.
+        let recording = try! JSONSerialization.jsonObject(
+            with: Data(#"{"result":"Check this please","duration":3000,"segments":[{"text":"Check","start":0,"end":0.5},{"text":"this","start":1,"end":1.5},{"text":"please","start":2,"end":2.5}]}"#.utf8)
+        ) as! [String: Any]
+        var metadata = recording
+        metadata["clipboardContext"] = "copied text"
+        metadata["clipboardContextMarkers"] = true
+        metadata["clipboardStacking"] = false
+        metadata[runtimeClipboardContextLockedKey] = true
+        let plan = ClipboardMarkerPlan(metadata: metadata, start: start, events: events)!
+        metadata[ClipboardMarkerPlan.key] = plan
+        let url = processAllPlaceholders(
+            action: "translate://translate?text={{swResult||please||please!}}&context={{clipboardContext}}",
+            metaJson: metadata, actionType: .url
+        ).text
+        assertEqual(url,
+                    "translate://translate?text=Check%20%5Bclipboard-context-1%5D%20this%20please%21&context=%3Cclipboard-context-1%3E%0Acopied%20text%0A%3C%2Fclipboard-context-1%3E",
+                    "URL translation aligns a decoded result and encodes selected context once")
+        func render(_ values: [String: Any]) -> String {
+            processAllPlaceholders(action: "{{swResult}}|{{clipboardContext}}", metaJson: values, actionType: .insert).text
+        }
+        let wrapped = "<clipboard-context-1>\ncopied text\n</clipboard-context-1>"
+        assertEqual(render(metadata), "Check [clipboard-context-1] this please|\(wrapped)",
+                    "plain single context is numbered and referenced with a timing plan")
+
+        var llm = metadata
+        llm.removeValue(forKey: ClipboardMarkerPlan.key)
+        llm["llmResult"] = "Translated output"
+        assertTrue(ClipboardMarkerPlan(metadata: llm, start: start, events: events) == nil,
+                   "LLM output disables timing plan", details: "unexpected plan")
+        assertEqual(render(llm), "Translated output|\(wrapped)", "LLM output retains numbered single context without a reference")
+
+        var untimed = metadata
+        untimed.removeValue(forKey: ClipboardMarkerPlan.key)
+        untimed.removeValue(forKey: "segments")
+        assertTrue(ClipboardMarkerPlan(metadata: untimed, start: start, events: events) == nil,
+                   "missing timing disables timing plan", details: "unexpected plan")
+        assertEqual(render(untimed), "Check this please|\(wrapped)", "missing timing retains numbered single context")
+
+        var copy = untimed
+        copy[runtimeCopyActionLiveContextKey] = true
+        assertEqual(render(copy), "Check this please|\(wrapped)", "locked copy action retains numbered single context")
+        copy["clipboardContext"] = ""
+        assertEqual(render(copy), "Check this please|", "empty locked copy action does not produce tags")
+
+        var off = untimed
+        off["clipboardContextMarkers"] = false
+        assertEqual(render(off), "Check this please|copied text", "both flags off leave single context plain")
+
+        var stacked = metadata
+        stacked["clipboardStacking"] = true
+        stacked["clipboardContext"] = wrapped
+        assertEqual(render(stacked), "Check [clipboard-context-1] this please|\(wrapped)",
+                    "already stacked context is not wrapped twice")
+        var empty = metadata
+        empty["clipboardContext"] = ""
+        assertEqual(render(empty), "Check this please|", "empty context has no tags or reference")
+    }
+    do {
+        let start = Date(timeIntervalSince1970: 125.75)
+        let events: [ClipboardMarkerPlan.Event] = [
             (start.addingTimeInterval(0.7), "[MyFile.jpg]", false),
             (start.addingTimeInterval(1.8), "[clipboard-context-1]", true)
         ]
@@ -257,6 +320,17 @@ private func runPlaceholderRegexPipelineRegressionTests() {
         watcher.clipboardMonitor.recentClipboardContent = "global-fallback"
         watcher.clipboardMonitor.recentClipboardContentWithStacking = "<clipboard-context-1>\nglobal-stacking\n</clipboard-context-1>"
         recordingsWatcher = watcher
+
+        watcher.activeRecordingSessions = false
+        let translation = processAllPlaceholders(
+            action: #"alter://action/ask-anything?input={{clipboardContext||(?s)^(.*)$||Translate:\n\n$1}}"#,
+            metaJson: ["isCLIExecution": true, "clipboardStacking": false, "clipboardContextMarkers": true],
+            actionType: .url
+        ).text
+        assertEqual(translation.removingPercentEncoding ?? "",
+                    "alter://action/ask-anything?input=Translate:\n\n<clipboard-context-1>\nglobal-fallback\n</clipboard-context-1>",
+                    "CLI URL wraps live context before regex and URL encoding without a result placeholder")
+        watcher.activeRecordingSessions = true
 
         let action17 = "{{clipboardContext}}"
         let meta17: [String: Any] = [
