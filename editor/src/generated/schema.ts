@@ -241,7 +241,7 @@ export const defaultsSchema = {
       "boolean",
       "null"
     ],
-    "description": "For timed voice dictations using clipboardContext, insert [clipboard-context-N] references in the result for eligible copied text. Single text is numbered when this is enabled. null or omitted = use built-in default (false).",
+    "description": "Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. null or omitted = use built-in default (false).",
     "default": false
   },
   "clipboardBuffer": {
@@ -416,7 +416,7 @@ export const insertSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. For timed voice dictations using clipboardContext, insert [clipboard-context-N] references in the result for eligible copied text. Single text is numbered when this is enabled.",
+    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references.",
     "default": null
   },
   "nextAction": {
@@ -663,7 +663,7 @@ export const urlSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. For timed voice dictations using clipboardContext, insert [clipboard-context-N] references in the result for eligible copied text. Single text is numbered when this is enabled.",
+    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references.",
     "default": null
   },
   "nextAction": {
