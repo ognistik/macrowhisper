@@ -93,6 +93,7 @@ class ActionExecutor {
         let context = effectiveClipboardContextMarkers(
             for: rootAction, defaultValue: defaults.clipboardContextMarkers
         )
+        metadata["clipboardContextMarkers"] = context
         guard files || context,
               let start = try? URL(fileURLWithPath: recordingPath)
                 .resourceValues(forKeys: [.creationDateKey]).creationDate,
@@ -103,9 +104,6 @@ class ActionExecutor {
                 )
               ) else { return }
         metadata[ClipboardMarkerPlan.key] = plan
-        if !stacking && plan.hasContext {
-            metadata["clipboardContext"] = snapshot.numberedSingle
-        }
     }
 
     func executeActionChain(

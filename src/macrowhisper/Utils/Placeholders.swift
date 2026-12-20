@@ -1367,12 +1367,20 @@ func processDynamicPlaceholders(
     var resolvedFolderPathCache: [Int: String?] = [:]
     let placeholderSegments = extractPlaceholderSegments(from: result)
     let markerPlan = metaJson[ClipboardMarkerPlan.key] as? ClipboardMarkerPlan
+    let enableStacking = (metaJson["clipboardStacking"] as? Bool)
+        ?? globalConfigManager?.config.defaults.clipboardStacking
+        ?? false
+    let contextMarkers = (metaJson["clipboardContextMarkers"] as? Bool) ?? false
+    func formattedContext(_ value: String) -> String {
+        formatSelectedClipboardContext(value, stacking: enableStacking, contextMarkers: contextMarkers)
+    }
+
     // Resolve frozen context first, regardless of where it appears in the
     // template. A replacement can remove some or all of its numbered blocks.
     var contextBlocks: [String.Index: String] = [:]
     if markerPlan?.hasContext == true,
        let context = metaJson["clipboardContext"] as? String, !context.isEmpty {
-        let clean = sanitizeContextPlaceholderValue(context)
+        let clean = formattedContext(sanitizeContextPlaceholderValue(context))
         for segment in placeholderSegments {
             guard let expression = parsePlaceholderExpression(segment.content),
                   expression.key == "clipboardContext" else { continue }
@@ -1601,9 +1609,6 @@ func processDynamicPlaceholders(
                 let useProvidedLiveContextOnly = shouldUseCopyActionLiveContextOnly(metaJson: metaJson, key: key)
                 var value = sanitizeContextPlaceholderValue(metaJson["clipboardContext"] as? String ?? "")
                 let isClipboardContextLocked = (metaJson[runtimeClipboardContextLockedKey] as? Bool) ?? false
-                let enableStacking = (metaJson["clipboardStacking"] as? Bool)
-                    ?? globalConfigManager?.config.defaults.clipboardStacking
-                    ?? false
 
                 if !value.isEmpty {
                     logDebug("[ClipboardContextPlaceholder] Using clipboard context from metaJson session snapshot")
@@ -1638,7 +1643,7 @@ func processDynamicPlaceholders(
                 if value.isEmpty {
                     result.replaceSubrange(fullMatchRange, with: "")
                 } else {
-                    let escapedValue = finalizePlaceholderValue(value)
+                    let escapedValue = finalizePlaceholderValue(formattedContext(value))
                     result.replaceSubrange(fullMatchRange, with: escapedValue)
                 }
             }

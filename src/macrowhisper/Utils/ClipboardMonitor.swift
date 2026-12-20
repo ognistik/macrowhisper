@@ -1424,13 +1424,6 @@ struct ClipboardContextSnapshot: Equatable {
     let orderedTimestamps: [Date?]
     let eligibleIndices: [Int]
 
-    /// Stacked context uses numbered tags even when only one text operation wins.
-    var numberedSingle: String {
-        let single = representations.single
-        guard !single.isEmpty else { return "" }
-        return formatClipboardContextStack([single])
-    }
-
     /// Projects the same eligible operations used by context and native handoff.
     /// Selection precedes the marker flags so an older operation cannot become
     /// the winner just because the latest operation has no requested marker.
@@ -2353,14 +2346,6 @@ struct ClipboardContextRepresentations: Equatable {
     func value(enableStacking: Bool) -> String {
         enableStacking ? stacked : single
     }
-}
-
-/// Formats eligible text in capture order, including a single stacked item.
-func formatClipboardContextStack(_ candidates: [String]) -> String {
-    candidates.enumerated().map { index, content in
-        let tagNumber = index + 1
-        return "<clipboard-context-\(tagNumber)>\n\(content)\n</clipboard-context-\(tagNumber)>"
-    }.joined(separator: "\n\n")
 }
 
 enum ExecutionGroupJoinDecision: Equatable {

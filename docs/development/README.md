@@ -295,15 +295,15 @@ The compile inputs and runner names are:
 | `trigger-url-matching` | `src/macrowhisper/Utils/TriggerEvaluator.swift` + `src/Tests/TriggerEvaluatorUrlMatchingTestStubs.swift` + `src/Tests/TriggerUrlMatchingRegression.swift` |
 | `trigger-voice-suffix` | `src/macrowhisper/Utils/TriggerEvaluator.swift` + `src/Tests/TriggerEvaluatorUrlMatchingTestStubs.swift` + `src/Tests/TriggerVoiceSuffixRegression.swift` |
 | `trigger-logic-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/TriggerLogicValidationRegression.swift` |
-| `placeholder-regex-pipeline` | `src/macrowhisper/Utils/ClipboardMarkerAlignment.swift` + `src/macrowhisper/Utils/ClipboardMarkerPlan.swift` + `src/macrowhisper/Utils/Placeholders.swift` + `src/Tests/PlaceholderPipelineTestStubs.swift` + `src/Tests/PlaceholderRegexPipelineRegression.swift` |
+| `placeholder-regex-pipeline` | `src/macrowhisper/Utils/ClipboardMarkerAlignment.swift` + `src/macrowhisper/Utils/ClipboardMarkerPlan.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/Placeholders.swift` + `src/Tests/PlaceholderPipelineTestStubs.swift` + `src/Tests/PlaceholderRegexPipelineRegression.swift` |
 | `app-vocabulary-extraction` | `src/macrowhisper/Utils/AppVocabulary.swift` + `src/Tests/AppVocabularyTestStubs.swift` + `src/Tests/AppVocabularyExtractionRegression.swift` |
-| `clipboard-transient-activity` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardTransientActivityRegression.swift` |
+| `clipboard-transient-activity` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardTransientActivityRegression.swift` |
 | `clipboard-marker-alignment` | `src/macrowhisper/Utils/ClipboardMarkerAlignment.swift` + `src/Tests/ClipboardMarkerAlignmentRegression.swift` |
-| `clipboard-attachments` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardAttachmentsRegression.swift` |
+| `clipboard-attachments` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardAttachmentsRegression.swift` |
 | `main-thread-read` | `src/macrowhisper/Utils/MainThreadRead.swift` + `src/Tests/MainThreadReadRegression.swift` |
 | `runtime-diagnostics` | `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/Tests/RuntimeDiagnosticsRegression.swift` |
-| `clipboard-access-concurrency` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardAccessConcurrencyRegression.swift` |
-| `clipboard-monitor-deinit` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardMonitorDeinitRegression.swift` |
+| `clipboard-access-concurrency` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardAccessConcurrencyRegression.swift` |
+| `clipboard-monitor-deinit` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardMonitorDeinitRegression.swift` |
 | `superwhisper-folder-recovery` | `src/macrowhisper/Watcher/SuperwhisperFolderWatcher.swift` + `src/Tests/SuperwhisperFolderWatcherRecoveryRegression.swift` |
 | `update-check-result` | `src/macrowhisper/Networking/UpdateCheckResult.swift` + `src/Tests/UpdateCheckResultRegression.swift` |
 | `logger-concurrency` | `src/macrowhisper/Utils/Logger.swift` + `src/Tests/LoggerConcurrencyRegression.swift` |
@@ -355,6 +355,7 @@ swiftc -parse-as-library \
 swiftc -parse-as-library \
   src/macrowhisper/Utils/ClipboardAccess.swift \
   src/macrowhisper/Utils/RuntimeDiagnostics.swift \
+  src/macrowhisper/Utils/ClipboardContextFormatting.swift \
   src/macrowhisper/Utils/ClipboardMonitor.swift \
   src/Tests/ClipboardMonitorTestStubs.swift \
   src/Tests/ClipboardTransientActivityRegression.swift \
@@ -492,7 +493,7 @@ catalog. These examples highlight context sources relevant to runtime work.
   - **Stacking**: The root action's nullable `clipboardStacking` override falls back to `defaults.clipboardStacking` and applies to the full chain
   - **Attachments**: The root action's nullable `clipboardAttachments` override falls back to `defaults.clipboardAttachments` (`false`) and applies to the full chain; successful watcher execution enables manual-paste handoff independently of `{{clipboardContext}}` use
   - **Filtering**: Empty and Superwhisper-result entries are removed before choosing either the single or stacked representation
-  - **Single change**: Numbered XML when stacking or timed context markers are active, otherwise plain text
+  - **Single change**: Numbered XML when stacking or context markers are enabled, including CLI and LLM output, otherwise plain text
   - **Multiple changes**: Returns all changes with XML tags (`<clipboard-context-1>`, `<clipboard-context-2>`, etc.)
   - **Attachment-only changes**: Keep their attachment classification but yield an empty string placeholder; supported handoff representations are ordered text, file URLs, PNG, and TIFF
   - **Latest-operation selection**: With stacking disabled, a later text copy supersedes an earlier attachment and a later attachment produces an empty text projection while remaining the handoff candidate

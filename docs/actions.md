@@ -43,7 +43,7 @@ no effect without a URL payload.
 | `clipboardStacking` | bool/null | Override clipboard stacking for this action and its chain |
 | `clipboardAttachments` | bool/null | Override attachment handoff for this action and its chain |
 | `clipboardAttachmentMarkers` | bool/null | Override [inline filename references](clipboard-and-recordings.md#clipboard-markers) for this chain. Requires attachment handoff. |
-| `clipboardContextMarkers` | bool/null | Override inline references to numbered clipboard text blocks for this chain. |
+| `clipboardContextMarkers` | bool/null | Number clipboard text with XML in this chain, including CLI actions. Add inline references in timed voice-only dictations. |
 | `scriptAsync` | bool/null | Override async behavior for Shortcut, shell, or AppleScript actions |
 | `scriptWaitTimeout` | number/null | Override how long Macrowhisper waits when `scriptAsync` is `false`; values below `0.1` seconds are clamped at runtime |
 | `inputCondition` | string/null | Apply some fields only in or outside input fields |
