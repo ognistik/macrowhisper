@@ -158,6 +158,63 @@ struct ClipboardMarkerAlignmentRegression {
         check(insert([11.409], stretchedText, normalFollowers, 15),
               "something [copy1] and now I will copy.", "long word with normal followers keeps timing")
 
+        // Timings can assign a pause to an earlier word, or stretch a word
+        // before a short sentence ending. The next pause confirms the end.
+        let delayedSentences = [
+            segment("Here", 4.255, 4.415), segment("is", 4.455, 4.515),
+            segment("the", 6.920, 7.000), segment("first", 7.040, 7.219),
+            segment("one.", 7.280, 7.420), segment("I", 8.180, 8.220),
+            segment("just", 8.280, 8.440), segment("copied", 8.480, 8.740),
+            segment("something,", 8.800, 9.100), segment("and", 9.160, 9.260),
+            segment("now", 9.320, 9.500), segment("I", 9.600, 9.680),
+            segment("will", 9.720, 9.920), segment("move", 9.980, 10.140),
+            segment("ahead", 10.200, 10.560), segment("and", 10.580, 12.375),
+            segment("copy", 12.435, 12.635), segment("something", 12.675, 12.955),
+            segment("else.", 12.995, 13.215), segment("Let's", 13.935, 14.155),
+            segment("see", 14.195, 14.195), segment("if", 14.195, 14.195),
+            segment("it", 14.195, 14.195), segment("works.", 14.195, 14.195)
+        ]
+        let delayedText = "Here is the first one. I just copied something, and now I will move ahead and copy something else. Let's see if it works."
+        check(insert([5.483, 11.133], delayedText, delayedSentences, 17.113),
+              "Here is the first one. [copy1] I just copied something, and now I will move ahead and copy something else. [copy2] Let's see if it works.",
+              "delayed words advance to sentence ends")
+        check(insert([11.7], delayedText, delayedSentences, 17.113),
+              "Here is the first one. I just copied something, and now I will move ahead and copy something else. [copy1] Let's see if it works.",
+              "second half of stretched word advances to sentence end")
+
+        let normalSentence = [segment("We", 0, 0.2), segment("copied", 0.3, 0.6),
+                              segment("the", 0.65, 0.8), segment("first", 0.85, 1.05),
+                              segment("one.", 1.1, 1.3), segment("Next", 2, 2.2)]
+        check(insert([0.25], "We copied the first one. Next", normalSentence),
+              "We [copy1] copied the first one. Next", "normal timing keeps three-word limit")
+
+        let longGap = [segment("We", 0, 0.2), segment("copied", 2, 2.3),
+                       segment("the", 2.35, 2.5), segment("first", 2.55, 2.75),
+                       segment("one.", 2.8, 3), segment("Next", 3.7, 3.9)]
+        check(insert([1.2, 2.05], "We copied the first one. Next", longGap),
+              "We copied the first one. [copy1] [copy2] Next", "later copy cannot overtake an advanced marker")
+
+        let noFollowing = [segment("We", 0, 0.2), segment("and", 0.3, 0.5),
+                           segment("copy", 2.9, 3.1), segment("this", 3.15, 3.35), segment("now.", 3.4, 3.6)]
+        check(insert([1.6], "We and copy this now.", noFollowing, 4),
+              "We and [copy1] copy this now.", "no following speech does not confirm sentence end")
+
+        let continuous = noFollowing + [segment("Then", 3.7, 3.9)]
+        check(insert([1.6], "We and copy this now. Then", continuous, 4),
+              "We and [copy1] copy this now. Then", "continuous speech keeps ordinary time limit")
+
+        let distantSentence = [segment("We", 0, 0.2), segment("and", 0.3, 0.5),
+                               segment("copy", 2.9, 3.1), segment("this", 3.15, 3.35),
+                               segment("now.", 3.4, 3.6), segment("Then", 4.3, 4.5)]
+        check(insert([0.9], "We and copy this now. Then", distantSentence, 5),
+              "We and [copy1] copy this now. Then", "sentence end beyond 2.25 seconds stays put")
+
+        let acrossComma = [segment("We", 0, 0.2), segment("and", 0.3, 0.5),
+                           segment("copy,", 2.9, 3.1), segment("then", 3.15, 3.35),
+                           segment("stop.", 3.4, 3.6), segment("Next", 4.3, 4.5)]
+        check(insert([1.6], "We and copy, then stop. Next", acrossComma, 5),
+              "We and [copy1] copy, then stop. Next", "sentence snapping does not cross a comma")
+
         let cramped = [segment("start", 0, 0.2), segment("one two three", 0.25, 0.25)]
         check(insert([0.23], "start one two three", cramped, 0.3),
               "start [copy1] one two three", "keep original timing when no plausible gap exists")
