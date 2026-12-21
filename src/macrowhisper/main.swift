@@ -739,6 +739,30 @@ func stopSocketHealthMonitor() {
 // ---- QUICK COMMANDS: These should never start the daemon ----
 let args = CommandLine.arguments
 
+// Transcription is a single daemon request. Validate before other commands can
+// consume its arguments or start the daemon.
+if args.contains("--transcribe") {
+    suppressConsoleLogging = true
+    let arguments: [String: String]?
+    do {
+        arguments = try TranscriptionRequest.arguments(args, currentDirectory: FileManager.default.currentDirectoryPath)
+    } catch {
+        fputs("\(error.localizedDescription)\n", stderr)
+        exit(1)
+    }
+    guard let response = socketCommunication.sendCommand(.transcribe, arguments: arguments) else {
+        fputs("macrowhisper is not running. Start it first.\n", stderr)
+        exit(1)
+    }
+    guard response == "OK" else {
+        let message = response.hasPrefix("ERROR: ") ? String(response.dropFirst(7)) : response
+        fputs("\(message)\n", stderr)
+        exit(1)
+    }
+    print("Opened audio in Superwhisper.")
+    exit(0)
+}
+
 private struct EditorBootstrapCLIResponse: Decodable {
     let address: String
     let bootstrapURL: String
@@ -1861,6 +1885,10 @@ func printHelp() {
       -s, --status                  Get the status of the running instance
       --reset-clipboard             Discard captured clipboard context and start fresh
                                     for the active recording or pre-recording buffer
+      --transcribe [<index|folderName|folderPath|audioPath>]
+                                    Ask Superwhisper to transcribe audio again (0 = latest)
+                                    Exact recording names take priority over indexes.
+                                    Use ./ for a file in the current directory.
 
     ACTION MANAGEMENT (require running instance):
       --get-action [<name>]         Get name of active action (if run without <name>)
@@ -1958,6 +1986,15 @@ func printHelp() {
         
       macrowhisper --list-actions
         # Lists all actions with their types (INSERT: name, URL: name, etc.)
+
+      macrowhisper --transcribe
+        # Reprocess the newest available recording, even if its transcript failed
+
+      macrowhisper --transcribe 1
+        # Reprocess the preceding recording with audio
+
+      macrowhisper --transcribe ~/Desktop/interview.mp3
+        # Open a file in Superwhisper. The watcher handles the new transcript.
 
       macrowhisper --folder-name 1
         # Gets the previous recording folder name (index 1)

@@ -228,6 +228,9 @@ macrowhisper --get-icon
 macrowhisper --folder-name [<index>]
 macrowhisper --folder-path [<index>]
 
+# Request a fresh transcription
+macrowhisper --transcribe [<index|folderName|folderPath|audioPath>]
+
 # Set or clear the default action
 macrowhisper --action [<name>]
 
@@ -308,6 +311,44 @@ You can check mute state through `--status`.
 - enabling `--auto-return` cancels a scheduled action; scheduling an action cancels auto-return
 - `--exec-action` clears pending auto-return and scheduled-action state when no recording session is active. If a recording is active, it preserves that one-time state for the session.
 - if persistent trigger muting is already `true`, then `--mute-triggers <duration>` is ignored
+
+### Transcribe audio
+
+Use `--transcribe` to ask Superwhisper to transcribe audio again, even if the
+original recording has missing, malformed or incomplete metadata. The running
+Macrowhisper service opens the audio in Superwhisper with a request to keep
+your current app in front. No Superwhisper CLI installation is needed.
+
+```bash
+macrowhisper --transcribe                         # newest usable recording
+macrowhisper --transcribe 1                       # previous recording with audio
+macrowhisper --transcribe 1797816515              # exact recording folder name
+macrowhisper --transcribe ~/Archive/1797816515    # folder path
+macrowhisper --transcribe "./Interview 1.mp3"     # audio file
+```
+
+- Without an argument, Macrowhisper looks in the configured `recordings` directory,
+  newest folder creation date first. Indexes start at `0`. Known meetings and
+  folders without nonempty audio are skipped. A failed transcription still
+  counts, so indexes can differ from `--folder-name` and `--folder-path`.
+- An exact recording folder name takes precedence over an index, including
+  for numeric names. An explicit folder can be a meeting. If the selected
+  folder has no usable audio, the request fails without choosing another one.
+- Use a slash, a leading dot or `~` to indicate a path. Relative paths use the
+  calling directory. Use `./clip.wav` for a file in that directory.
+- A folder lookup prefers `output.ogg`, then `output.wav`, then the first other
+  nonempty audio file in filename order. You can also specify an OGG, WAV,
+  MP3, M4A or other macOS-recognized audio file directly. Superwhisper must
+  support the file and your account must have file transcription available.
+- If a recording appears to be in progress or the file changes during the
+  stability check, wait until recording finishes before trying again.
+
+Success confirms that macOS opened the audio in Superwhisper. Transcription
+and action execution happen afterward. The watcher handles the new recording
+with its usual [readiness and action rules](runtime.md#recording-readiness-and-arrival-boundaries),
+including any pending one-time action. The new session captures its own
+context. To run an action using an existing transcript, use `--run-auto` with
+an optional `--meta` instead.
 
 ### `--meta`: use a different `meta.json`
 

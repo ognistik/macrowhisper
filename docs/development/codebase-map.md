@@ -43,6 +43,9 @@ src/
 │   │   ├── Placeholders.swift            # Placeholder parsing, transforms, meta traversal
 │   │   ├── RecordingReferenceResolver.swift # Resolve current/previous recording folders for placeholders and CLI
 │   │   ├── RecordingMetadataSettlePolicy.swift # Realtime finalization and integrated S1 transcript grace
+│   │   ├── SuperwhisperImportLookup.swift # Optional read-only import flag lookup
+│   │   ├── RealtimeImportMonitor.swift    # Coalesced retries for delayed import history
+│   │   ├── TranscriptionRequest.swift     # Select audio and open it in Superwhisper
 │   │   ├── AppVocabulary.swift           # Accessibility-driven app vocabulary extraction
 │   │   ├── BrowserURLNormalization.swift # Browser URL normalization for trigger/url context
 │   │   ├── SmartInsertBoundary.swift     # Smart casing/punctuation/spacing boundary logic
@@ -235,6 +238,7 @@ Release and installation packaging move that same resource tree into
   - unified action listing/get/remove/execute/copy
   - `--run-auto` with runtime-style resolution
   - `--meta` against latest result, recording folder name, folder path, or direct `meta.json`
+  - `--transcribe` for fresh transcription of existing or external audio
   - folder lookup commands (`--folder-name`, `--folder-path`)
   - same-user editor bootstrap, preferred-port status, and live port changes
 - Preserves CLI clipboard behavior separately from watcher execution while matching chain-level restore semantics; pure CLI and `copyAction` do not perform attachment handoff, although supported original restoration may be shared

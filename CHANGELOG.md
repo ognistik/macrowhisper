@@ -3,6 +3,7 @@
 ## UNRELEASED
 
 ### Added
+* [`--transcribe`](docs/cli-reference.md#transcribe-audio) opens the latest available recording, a previous recording by index or folder, or an audio file in Superwhisper for fresh transcription. It works even if the original transcript failed and requires no Superwhisper CLI.
 * Voice-only dictations can now include timed filename references with `clipboardAttachmentMarkers` and references to copied text with `clipboardContextMarkers`. Both default to off. Filename references require `clipboardAttachments`. Text references require `{{clipboardContext}}` in the template. Recordings with LLM output skip both. See [clipboard markers](docs/clipboard-and-recordings.md#clipboard-markers).
 * Added privacy-safe `[PasteDiagnostic]` logging for paste events, clipboard writes and restoration, timing, and bounded post-paste accessibility observations.
 * Added privacy-safe recording startup phase logs to help locate future daemon crashes, including native-object cleanup boundaries.
@@ -15,6 +16,7 @@
 * **Check actions using `clipboardStacking: true`.** A single copied text item now gets `<clipboard-context-1>` tags just like the first of several items, even with markers off. Remove redundant XML wrappers or adjust regex rules that expect plain text. For a plain URL, path or script argument, set both `clipboardStacking` and `clipboardContextMarkers` to `false`. Empty context stays empty.
 
 ### Improved
+* Recording lookups read each folder's creation date once before sorting.
 * `clipboardContextMarkers: true` now wraps a single clipboard value in numbered XML even with stacking off in CLI actions, LLM modes and recordings without word timing. Inline references still require timed voice-only dictation.
 * Clipboard markers estimate positions when several words share a zero-duration timestamp or a stretched word is followed by unusually compressed speech.
 * Clipboard markers prefer nearby sentence endings and commas. During an unusually long gap or word, they can move a little farther to a sentence ending followed by a clear pause.
@@ -27,6 +29,7 @@
 * The Insert editor now shows ordinary custom text with real line breaks while keeping complete placeholders inline. Returns typed inside a placeholder are normalized to `\n` when the edit is saved, without rewriting text under the cursor.
 
 ### Fixed
+* Voice-only Realtime imports can run actions when Superwhisper omits the live timing marker. Macrowhisper checks local history read-only and retries delayed entries. Modes with a language model still require its output.
 * Smart casing now treats an empty `❯` prompt as the start of a sentence and still recognizes text you’ve already typed after the prompt. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
 * Smart casing, spacing, and punctuation now treat a field as empty when its Accessibility value matches its placeholder and the cursor is at the end. This can prevent an unwanted lowercase letter or leading space in web apps. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
 * Macrowhisper now waits for Superwhisper 3.4.0 or later to finish voice-only Realtime dictation before running an action.

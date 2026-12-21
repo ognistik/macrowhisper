@@ -56,7 +56,19 @@ Macrowhisper waits for a non-empty string in the field appropriate to the
 recording metadata: `llmResult` when `languageModelName` is non-empty, and
 `result` otherwise. For voice-only dictation with Realtime enabled on
 Superwhisper 3.4.0 or later, it also waits for a numeric `roundTripTime` in
-`meta.json`, which appears with the final transcript. For the integrated S1
+`meta.json`, which appears with the final live transcript. Imported files
+can omit that timing field. When only this marker is missing, Macrowhisper
+checks Superwhisper’s local history for a matching dictation in its own recordings folder marked
+`fromFile`. A confirmed import can proceed with its nonempty `result`. A
+language model still requires `llmResult` even when the audio came from a file.
+
+The history check is read-only and optional. The watcher retries over about 12 seconds if
+the database or matching entry is unavailable, then continues watching the
+metadata. A later metadata change can trigger a new check. Implicit CLI
+lookups check once per candidate and skip unconfirmed results that still
+lack the marker. See [import troubleshooting](troubleshooting.md#imported-audio-doesnt-run-an-action).
+
+For the integrated S1
 pair (`languageModelKey` `sl-1` and `modelKey` `sv-1`), a non-empty `llmResult`
 with an empty `result` receives a
 one-second settle grace period before the LLM result is accepted. Malformed or

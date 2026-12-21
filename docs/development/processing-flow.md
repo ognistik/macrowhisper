@@ -206,7 +206,7 @@ normal processing.
 #### Validation Requirements:
 - A nonempty string `languageModelName` selects the LLM path, which requires a nonempty string `llmResult`.
 - Without a nonempty `languageModelName`, a nonempty string `result` is required.
-- With Realtime enabled and no language model on Superwhisper 3.4.0 or later, a numeric `roundTripTime` is also required before the watcher accepts `result`. Implicit CLI recording selection uses the same check.
+- With Realtime enabled and no language model on Superwhisper 3.4.0 or later, a numeric `roundTripTime` is required unless Superwhisper history confirms a file import. Implicit CLI recording selection uses the same exception.
 - Missing, null, nonstring, and empty required results keep the metadata watcher active.
 - For integrated S1-Language + S1-Voice (`languageModelKey: "sl-1"`, `modelKey: "sv-1"`), an available `llmResult` with an empty `result` gets a one-second grace period. Processing then continues with `llmResult` if `result` still has not arrived.
 - Voice triggers use `result`; they do not match when that source text is empty, even if `llmResult` is ready. See [runtime](../runtime.md) for readiness and recovery behavior.
@@ -214,6 +214,23 @@ normal processing.
 The same exclusion applies to CLI commands that use the latest recording by
 default and to folder lookup commands. An explicit `--meta` can select a
 meeting recording for an action command.
+
+#### File imports
+
+When a voice-only Realtime result lacks its final marker, the watcher keeps
+the metadata watcher active and checks the local history database at
+`~/Library/Application Support/superwhisper/database/superwhisper.sqlite`.
+The optional SQLite reader requires the Superwhisper recordings root, one exact `recording.folderName` match,
+`kind = dictation` and integer `fromFile = 1`. Transcript data comes from disk.
+A live row ends the check. Missing rows and errors get up to six attempts
+with successive delays of 0.1, 0.3, 0.7, 1.5, 3 and 6.4 seconds. Lookups run off the
+watcher queue. Repeated writes share an outstanding check. On confirmation,
+the watcher re-reads metadata and applies normal validation except for the
+live timing marker. Cleanup invalidates pending callbacks on the serial queue.
+
+The `--transcribe` command opens one audio file through Launch Services.
+It never schedules a second execution. Folder creation and metadata
+registration both recheck for writes that occurred before registration.
 
 #### Context Enhancement:
 ```swift

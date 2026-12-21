@@ -39,6 +39,7 @@ For release-specific behavior, consult the documentation at that release's Git t
 - **Change a default or override one action:** read [configuration](configuration.md), then the relevant fields in [actions](actions.md).
 - **Use selected text, app information, or clipboard context:** read [placeholders and context](placeholders-and-context.md); use [clipboard and recordings](clipboard-and-recordings.md) for restoration and attachment behavior.
 - **Run several steps or reuse script output:** read [actions](actions.md), then [examples](examples.md).
+- **Retry a failed transcription or import audio** with [`--transcribe`](cli-reference.md#transcribe-audio).
 - **Run an action against an earlier recording:** read the `--meta` and recording-selection commands in the [CLI reference](cli-reference.md).
 - **Understand why an action did not run:** begin with [troubleshooting](troubleshooting.md), then check [triggers and conditions](triggers-and-conditions.md) and [runtime](runtime.md).
 - **Update or uninstall:** use the [CLI reference](cli-reference.md).

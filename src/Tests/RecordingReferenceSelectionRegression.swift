@@ -1,5 +1,7 @@
 import Foundation
 
+func logWarning(_ message: String) {}
+
 struct RegressionDefaults {
     let watch: String
 }
@@ -58,11 +60,31 @@ private func runRecordingReferenceSelectionRegressionTests() {
     realtimeDictation.metaJson["appVersion"] = "3.4.0"
     realtimeDictation.metaJson["realtimeEnabled"] = true
     assertEqual(
-        selectLatestValidRecordingReference(from: [realtimeDictation, olderDictation]).reference?.path,
+        selectLatestValidRecordingReference(from: [realtimeDictation, olderDictation], lookup: { _ in .missing }).reference?.path,
         olderDictation.path,
         "implicit recording selection skips a partial Realtime transcript"
     )
     assertEqual(isValidRecordingMetaJson(realtimeDictation.metaJson), true, "explicit metadata can still select a partial transcript")
+
+    for (outcome, eligible) in [(SuperwhisperImportLookup.Outcome.imported, true), (.live, false), (.unavailable("busy"), false)] {
+        var checked: [String] = []
+        let choice = selectLatestValidRecordingReference(from: [realtimeDictation, olderDictation]) { path in
+            checked.append(path)
+            return outcome
+        }
+        assertEqual(choice.reference?.path, eligible ? realtimeDictation.path : olderDictation.path, "Realtime import: \(outcome)")
+        assertEqual(checked, [realtimeDictation.path], "only unresolved Realtime candidates need a lookup")
+    }
+    var missingLLM = realtimeDictation
+    missingLLM.metaJson["languageModelName"] = "Model"
+    var empty = realtimeDictation
+    empty.metaJson["result"] = ""
+    var excluded = realtimeDictation
+    excluded.metaJson["kind"] = "meeting"
+    let invalid = selectLatestValidRecordingReference(from: [missingLLM, empty, excluded]) { _ in
+        fatalError("missing LLM output, empty text and meetings cannot use the import exception")
+    }
+    assertEqual(invalid.reference?.path, nil, "import lookup never replaces required output")
 
     realtimeDictation.metaJson["roundTripTime"] = 424
     assertEqual(

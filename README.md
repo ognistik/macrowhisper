@@ -214,6 +214,7 @@ macrowhisper --get-action [name]
 macrowhisper --copy-action <name>
 macrowhisper --exec-action <name>
 macrowhisper --run-auto
+macrowhisper --transcribe            # transcribe the latest available audio again
 macrowhisper --schedule-action <name> # use an action for the next session
 macrowhisper --schedule-action       # cancel the scheduled action
 macrowhisper --auto-return true       # enable one-shot Return behavior
@@ -221,6 +222,8 @@ macrowhisper --mute-triggers 10m     # mute triggers temporarily
 ```
 
 `--exec-action`, `--run-auto`, and `--copy-action` use the latest valid result by default. Use `--meta` to target a recording folder, folder path, or compatible JSON file; the [CLI reference](docs/cli-reference.md) covers those forms and the full command set.
+
+For a fresh transcription, use [`--transcribe`](docs/cli-reference.md#transcribe-audio) alone, with a recording index or folder, or with an audio path such as `~/Desktop/interview.mp3`. It opens the audio in Superwhisper directly. The Superwhisper CLI is optional.
 
 The local configuration editor connects to the running daemon through a fresh
 same-user authenticated link. Defaults, Inserts, and URLs are connected and

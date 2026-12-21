@@ -180,6 +180,7 @@ class SocketCommunication {
         case removeAction
         case folderName
         case folderPath
+        case transcribe
         case editorBootstrap
         case editorPortStatus
         case setEditorPort
@@ -351,7 +352,52 @@ class SocketCommunication {
         }
         return true
     }
-    
+
+    /// Watcher pending state can outlive a failed transcription. Check audio
+    /// activity before treating a pending session as a live recording.
+    private func hasLiveRecordingAudio() -> Bool {
+        let paths = [
+            recordingsWatcher?.getMostRecentPendingRecordingPath(),
+            recordingsWatcher?.getMostRecentActiveRecordingPath()
+        ].compactMap { $0 }
+        return Set(paths).contains {
+            TranscriptionRequest.hasRecentAudio(in: URL(fileURLWithPath: $0, isDirectory: true))
+        }
+    }
+
+    /// Check the file again without blocking unrelated socket requests.
+    private func submitTranscription(_ audio: URL, replySocket: Int32) {
+        func reply(_ message: String) {
+            defer { close(replySocket) }
+            _ = sendResponse(message, to: replySocket)
+        }
+        let busy = "ERROR: A recording is still in progress. Try again after it finishes."
+        guard !hasLiveRecordingAudio(), let initial = TranscriptionRequest.audioSnapshot(audio) else {
+            logDebug("[Transcribe] Skipped submission. Recording active or audio unavailable.")
+            reply(busy)
+            return
+        }
+        queue.asyncAfter(deadline: .now() + 0.4) { [self] in
+            guard !hasLiveRecordingAudio(), TranscriptionRequest.audioSnapshot(audio) == initial else {
+                logDebug("[Transcribe] Skipped submission. Recording active or audio changed.")
+                reply(busy)
+                return
+            }
+            TranscriptionRequest.open(audio) { result in
+                self.queue.async {
+                    switch result {
+                    case .success:
+                        logInfo("[Transcribe] Opened audio in Superwhisper. The watcher will handle new recordings.")
+                        reply("OK")
+                    case .failure(let error):
+                        logWarning("[Transcribe] Superwhisper handoff failed (code \((error as NSError).code)).")
+                        reply("ERROR: \(error.localizedDescription)")
+                    }
+                }
+            }
+        }
+    }
+
     func startServer(configManager: ConfigurationManager) {
         self.configManagerRef = configManager
         let socketDir = (socketPath as NSString).deletingLastPathComponent
@@ -4080,6 +4126,33 @@ class SocketCommunication {
                     logError(response)
                 }
                 _ = sendResponse(response, to: clientSocket)
+
+            case .transcribe:
+                let arguments = commandMessage.arguments ?? [:]
+                guard Set(arguments.keys).isSubset(of: ["selector"]),
+                      arguments["selector"]?.isEmpty != true else {
+                    _ = sendResponse("ERROR: Invalid transcription request.", to: clientSocket)
+                    return
+                }
+                do {
+                    let watchPath = (configMgr.config.defaults.watch as NSString).expandingTildeInPath
+                    let recordings = URL(fileURLWithPath: watchPath, isDirectory: true)
+                        .appendingPathComponent("recordings", isDirectory: true)
+                    let audio = try TranscriptionRequest.resolve(arguments["selector"], recordingsDirectory: recordings)
+                    // Keep a separate descriptor until Launch Services responds.
+                    // The socket worker and main queue remain free during open.
+                    let replySocket = dup(clientSocket)
+                    guard replySocket >= 0 else {
+                        _ = sendResponse("ERROR: Failed to prepare transcription response.", to: clientSocket)
+                        return
+                    }
+                    var noSigPipe: Int32 = 1
+                    _ = setsockopt(replySocket, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+                    submitTranscription(audio, replySocket: replySocket)
+                } catch {
+                    logWarning("[Transcribe] Could not resolve the requested recording or audio file.")
+                    _ = sendResponse("ERROR: \(error.localizedDescription)", to: clientSocket)
+                }
 
             case .folderName:
                 let rawIndex = commandMessage.arguments?["index"] ?? "0"

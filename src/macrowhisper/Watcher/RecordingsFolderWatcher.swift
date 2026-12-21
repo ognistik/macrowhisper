@@ -20,6 +20,7 @@ class RecordingsFolderWatcher {
     private var pendingAudioFileWatchers: [String: DispatchSourceFileSystemObject] = [:]
     private var recordingHadAudioFiles: [String: Bool] = [:] // Track if recording ever had supported audio
     private var recordingTimeoutTimers: [String: DispatchSourceTimer] = [:] // Timeout timers for recordings
+    private lazy var importMonitor = RealtimeImportMonitor(queue: queue)
     private var integratedS1ResultGraceWorkItems: [String: DispatchWorkItem] = [:]
     private var processedRecordings: Set<String> = []
     private var watcherStartedAt: Date?
@@ -182,6 +183,7 @@ class RecordingsFolderWatcher {
             recordingTimeoutTimers.removeAll()
 
             // Cancel bounded metadata-settle retries.
+            importMonitor.cancelAll()
             for (_, workItem) in integratedS1ResultGraceWorkItems {
                 workItem.cancel()
             }
@@ -308,6 +310,7 @@ class RecordingsFolderWatcher {
     }
     
     private func markAsProcessed(recordingPath: String) {
+        importMonitor.cancel(recordingPath)
         processedRecordings.insert(recordingPath)
         saveProcessedRecordings()
     }
@@ -402,6 +405,7 @@ class RecordingsFolderWatcher {
                 let fullPath = "\(path)/\(dirName)"
                 let metaJsonPath = "\(fullPath)/meta.json"
                 
+                importMonitor.cancel(fullPath)
                 var hadWatchers = false
                 
                 // Remove meta.json watcher if it exists
@@ -508,33 +512,22 @@ class RecordingsFolderWatcher {
         
         let watcher = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fileDescriptor, eventMask: .all, queue: queue)
         
-        watcher.setEventHandler { [weak self] in
-            guard let self = self else { return }
-            
-            // Skip if already processed
-            if self.isAlreadyProcessed(recordingPath: recordingPath) {
-                watcher.cancel()
-                self.pendingMetaJsonFiles.removeValue(forKey: recordingPath)
-                return
-            }
-            
+        let checkCreation = { [weak self] in
+            guard let self, self.pendingMetaJsonFiles[recordingPath] === watcher else { return }
             let metaJsonPath = "\(recordingPath)/meta.json"
-            if FileManager.default.fileExists(atPath: metaJsonPath) {
-                // meta.json was created, process it immediately
+            let processed = self.isAlreadyProcessed(recordingPath: recordingPath)
+            guard processed || FileManager.default.fileExists(atPath: metaJsonPath) else { return }
+            self.pendingMetaJsonFiles.removeValue(forKey: recordingPath)?.cancel()
+            if !processed {
                 self.processMetaJson(metaJsonPath: metaJsonPath, recordingPath: recordingPath)
-                
-                // Clean up this watcher
-                watcher.cancel()
-                self.pendingMetaJsonFiles.removeValue(forKey: recordingPath)
             }
         }
-        
-        watcher.setCancelHandler {
-            close(fileDescriptor)
-        }
-        
-        watcher.resume()
+        // Fast imports may create metadata between the existence check and registration.
+        watcher.setRegistrationHandler(handler: checkCreation)
+        watcher.setEventHandler(handler: checkCreation)
+        watcher.setCancelHandler { close(fileDescriptor) }
         pendingMetaJsonFiles[recordingPath] = watcher
+        watcher.resume()
         logDebug("Started watching for meta.json creation in: \(recordingPath)")
     }
     
@@ -713,6 +706,7 @@ class RecordingsFolderWatcher {
     private func processMetaJson(
         metaJsonPath: String,
         recordingPath: String,
+        confirmedImport: Bool = false,
         allowEmptyIntegratedS1Result: Bool = false
     ) {
         // Skip if already processed
@@ -759,11 +753,14 @@ class RecordingsFolderWatcher {
                 return
             }
 
-            if RecordingMetadataSettlePolicy.shouldAwaitRealtimeFinalResult(in: metaJson) {
-                logDebug("[Validation] Waiting for final Realtime metadata for \(recordingPath).")
+            if !confirmedImport && RecordingMetadataSettlePolicy.shouldAwaitRealtimeFinalResult(in: metaJson) {
                 watchMetaJsonForChanges(metaJsonPath: metaJsonPath, recordingPath: recordingPath)
+                if isValidRecordingMetaJson(metaJson) {
+                    checkRealtimeImport(metaJsonPath: metaJsonPath, recordingPath: recordingPath)
+                }
                 return
             }
+            importMonitor.cancel(recordingPath)
 
             // Choose the required output based on languageModelName.
             // If languageModelName is not empty, wait for llmResult
@@ -1196,6 +1193,25 @@ class RecordingsFolderWatcher {
             logError("Error reading meta.json at \(metaJsonPath): \(error)")
             watchMetaJsonForChanges(metaJsonPath: metaJsonPath, recordingPath: recordingPath)
             // Don't stop early monitoring here as we're still watching for changes
+        }
+    }
+
+    private func checkRealtimeImport(metaJsonPath: String, recordingPath: String) {
+        importMonitor.check(recordingPath) { [weak self] outcome, attempts in
+            guard let self, !self.isAlreadyProcessed(recordingPath: recordingPath),
+                  self.pendingMetaJsonFiles[metaJsonPath] != nil else { return }
+            switch outcome {
+            case .imported:
+                logDebug("[ImportLookup] Confirmed file import after \(attempts) check(s). Revalidating metadata.")
+                // Only waive roundTripTime. Re-read the file in case it changed while SQLite was catching up.
+                self.processMetaJson(metaJsonPath: metaJsonPath, recordingPath: recordingPath, confirmedImport: true)
+            case .live:
+                logDebug("[ImportLookup] Live dictation. Waiting for final Realtime metadata.")
+            case .missing:
+                logDebug("[ImportLookup] No matching history entry after \(attempts) checks. Continuing to watch metadata.")
+            case .unavailable(let reason):
+                logWarning("[ImportLookup] History unavailable after \(attempts) checks (\(reason)). Continuing to watch metadata.")
+            }
         }
     }
 

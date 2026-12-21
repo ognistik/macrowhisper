@@ -104,6 +104,20 @@ recovery prompts.
   select a meeting recording for a CLI command; see the
   [CLI reference](cli-reference.md#meta-use-a-different-metajson)
 
+### Imported audio doesn't run an action
+
+Check `macrowhisper --status` for an armed watcher. If you used
+[`--transcribe`](cli-reference.md#transcribe-audio), look for `[Transcribe]`
+in the main log to confirm the handoff. Check whether Superwhisper created a
+new recording. A handoff can succeed even if transcription later fails.
+
+For voice-only Realtime imports, look for `[ImportLookup]`. A missing history
+entry can be normal during live dictation. A persistent database error may
+indicate a missing file, a lock or a schema change. Macrowhisper keeps the
+usual final metadata requirement if it cannot confirm an import. You can
+retry with Realtime disabled. If the mode uses a language model, check that
+Superwhisper produced `llmResult` before troubleshooting import detection.
+
 ### Double paste
 
 - make sure Superwhisper's **Paste result text** and **Simulate keypresses** are **Off**; Macrowhisper's insert action handles insertion
