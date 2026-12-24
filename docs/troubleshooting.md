@@ -159,6 +159,12 @@ observations, not whether the paste succeeded. These new lines contain no
 clipboard text, field text, or URLs, even in unredacted logs.
 These diagnostics are written to the main log without requiring `--verbose`.
 
+### Clipboard markers appear too early or too late
+
+Turn off **Silence removal** in Superwhisper and try a new voice-only dictation. Copy an item during a pause between sentences. Removing pauses before transcription can put word timestamps and clipboard events on different timelines, even if the saved audio still includes the pauses.
+
+[Marker placement](clipboard-and-recordings.md#clipboard-markers) is approximate. If the timing still looks off, check the word timestamps in the recording’s `meta.json` and whether the app you copied from took time to update the clipboard.
+
 ### Clipboard attachments do not paste
 
 Attachment publication logs describe the filename list Macrowhisper wrote, not a

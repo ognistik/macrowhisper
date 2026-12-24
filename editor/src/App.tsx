@@ -224,7 +224,7 @@ const defaultFieldLayouts: Partial<Record<string, DefaultFieldLayoutGroup[]>> = 
   clipboard: [
     { key: 'capture', label: 'Capture and filter', description: 'Control which recent clipboard changes Macrowhisper can use as context.', fields: ['clipboardBuffer', 'clipboardIgnore'] },
     { key: 'context', label: 'Clipboard context', description: 'Choose how eligible text and attachments are collected for an action chain.', fields: ['clipboardStacking', 'clipboardAttachments'] },
-    { key: 'markers', label: 'Inline markers', description: 'Place references near the words spoken when you copied each item. Inline references require timed voice dictation without language model output.', fields: ['clipboardAttachmentMarkers', 'clipboardContextMarkers'] },
+    { key: 'markers', label: 'Inline markers', description: 'Inline references require timed voice dictation without language model output. For better timing, turn off Silence removal in Superwhisper before recording.', fields: ['clipboardAttachmentMarkers', 'clipboardContextMarkers'] },
     { key: 'restore', label: 'After the action chain', description: 'Choose whether and when the original clipboard returns.', fields: ['restoreClipboard', 'restoreClipboardDelay'] },
   ],
   scripts: [
@@ -282,8 +282,8 @@ const actionFieldLabels: Record<string, { label: string; description: string }> 
   restoreClipboard: { label: 'Restore clipboard', description: 'Override clipboard restoration for this action chain.' },
   restoreClipboardDelay: { label: 'Clipboard restore delay', description: 'Override the delay before clipboard restoration.' },
   clipboardStacking: { label: 'Stack clipboard context', description: 'Override stacking for the chain rooted at this action.' },
-  clipboardAttachmentMarkers: { label: 'Clipboard attachment markers', description: 'Show filenames in voice-only dictations. Requires clipboard attachments.' },
-  clipboardContextMarkers: { label: 'Clipboard context markers', description: 'Wrap {{clipboardContext}} in numbered XML, including in CLI actions. Timed voice-only dictations also get inline references.' },
+  clipboardAttachmentMarkers: { label: 'Clipboard attachment markers', description: 'Show filenames in voice-only dictations. Requires clipboard attachments. For better timing, turn off Silence removal in Superwhisper.' },
+  clipboardContextMarkers: { label: 'Clipboard context markers', description: 'Wrap {{clipboardContext}} in numbered XML, including in CLI actions. Timed voice-only dictations also get inline references. For better timing, turn off Silence removal in Superwhisper.' },
   clipboardAttachments: { label: 'Clipboard attachments', description: 'Override attachment handoff for this chain.' },
   scriptAsync: { label: 'Run asynchronously', description: 'Continue without waiting for this script-like action.' },
   scriptWaitTimeout: { label: 'Script wait timeout', description: 'Maximum wait when this action is synchronous.' },
