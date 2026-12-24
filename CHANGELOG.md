@@ -3,7 +3,7 @@
 ## UNRELEASED
 
 ### Added
-* Voice-only dictations can now include timed filename references with `clipboardAttachmentMarkers` and references to copied text with `clipboardContextMarkers`. Both default to off. Filename references require `clipboardAttachments`. Text references require `{{clipboardContext}}` in the template. Recordings with LLM output skip both. See [clipboard markers](docs/clipboard-and-recordings.md#clipboard-markers).
+* Voice-only dictations can now include timed filename references with `clipboardAttachmentMarkers` and references to copied text with `clipboardContextMarkers`. Both default to off. Filename references require `clipboardAttachments`. Text references require `{{clipboardContext}}` in the template. Recordings with LLM output skip both. **For more accurate marker timing, turn off Silence removal in Superwhisper.** Removing pauses can shift inline references away from the words you were saying when you copied. See [clipboard markers](docs/clipboard-and-recordings.md#clipboard-markers).
 
 ### Changed
 * **Check actions using `clipboardStacking: true`.** A single copied text item now gets `<clipboard-context-1>` tags just like the first of several items, even with markers off. Remove redundant XML wrappers or adjust regex rules that expect plain text. For a plain URL, path or script argument, set both `clipboardStacking` and `clipboardContextMarkers` to `false`. Empty context stays empty.

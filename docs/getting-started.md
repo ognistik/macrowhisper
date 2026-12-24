@@ -155,6 +155,8 @@ Also configure Superwhisper's recording window and shortcut:
 | Cancel recording shortcut | **Escape (Esc)** | Macrowhisper sends Escape to close the recording window. |
 | Always close | **Off** | Lets Macrowhisper control when the window closes through `simEsc`. |
 
+If you enable [inline clipboard markers](clipboard-and-recordings.md#clipboard-markers), turn off **Silence removal** in Superwhisper before dictating. Removing pauses can shift word timestamps relative to your copies.
+
 Keep Macrowhisper's built-in defaults for this setup: `simEsc: true`, `simKeypress: false`, and `restoreClipboard: true`. Action overrides and special payloads can change their effective behavior; the generated `autoPaste` action is explained under [First test](#first-test).
 
 Older Superwhisper versions used **Restore Clipboard After Paste**; keep that **Off** if your version still shows it. With the current wording, use **Clipboard content → Replace with dictation**, and let Macrowhisper restore the previous clipboard.
