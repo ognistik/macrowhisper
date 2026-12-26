@@ -153,6 +153,15 @@ Turn off **Silence removal** in Superwhisper and try a new voice-only dictation.
 
 ### Clipboard attachments do not paste
 
+For automatic paste, check that the root action enables `clipboardAttachments`
+and that the successful final insert enables `clipboardAttachmentsPaste`.
+Empty or `.none` inserts, other final action types, and CLI runs do not
+automatically paste files. Try increasing `clipboardAttachmentsPasteDelay`
+if the receiving app needs more time. A detected focus change stops automatic
+pasting; check the clipboard for any files left for manual paste. A paste
+event cannot confirm that the app accepted or uploaded the file. See
+[attachment handoff](clipboard-and-recordings.md#attachment-handoff).
+
 Attachment publication logs describe the filename list Macrowhisper wrote, not a
 successful paste in the receiving app. One background check reads AppKit's file
 URLs back and warns if their count or order differs from that list. If another

@@ -650,7 +650,8 @@ func simulateEscKeyPress(activeInsert: AppConfiguration.Insert?) {
 }
 
 /// Enhanced key simulation with proper modifier handling
-func simulateKeyDown(key: Int, flags: CGEventFlags = [], diagnostics: PasteDiagnostics? = nil) {
+@discardableResult
+func simulateKeyDown(key: Int, flags: CGEventFlags = [], diagnostics: PasteDiagnostics? = nil) -> Bool {
     let source = CGEventSource(stateID: .hidSystemState)
     let keyCode = CGKeyCode(key)
     
@@ -660,8 +661,11 @@ func simulateKeyDown(key: Int, flags: CGEventFlags = [], diagnostics: PasteDiagn
     let keyUpEvent = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
     keyUpEvent?.flags = flags
 
-    keyDownEvent?.post(tap: .cghidEventTap)
-    keyUpEvent?.post(tap: .cghidEventTap)
+    let canPost = keyDownEvent != nil && keyUpEvent != nil
+    if canPost {
+        keyDownEvent?.post(tap: .cghidEventTap)
+        keyUpEvent?.post(tap: .cghidEventTap)
+    }
     if let diagnostics {
         diagnostics.recordDispatch(
             key: key,
@@ -672,16 +676,18 @@ func simulateKeyDown(key: Int, flags: CGEventFlags = [], diagnostics: PasteDiagn
             postedAt: DispatchTime.now().uptimeNanoseconds
         )
     }
+    return canPost
 }
 
 // MARK: - Simple Text Typing (Complete Solution)
 
 /// Main function to type any text
-func typeText(_ text: String) {
+@discardableResult
+func typeText(_ text: String) -> Bool {
     // Check if we have permission
     guard AXIsProcessTrusted() else {
         print("Need accessibility permission")
-        return
+        return false
     }
     
     // Small delay before starting to avoid dropping first characters in some apps
@@ -689,13 +695,14 @@ func typeText(_ text: String) {
     
     // Type each character
     for character in text {
-        typeUnicodeCharacter(character)
+        guard typeUnicodeCharacter(character) else { return false }
         Thread.sleep(forTimeInterval: 0.005) // Small delay between characters
     }
+    return true
 }
 
 /// Type any Unicode character (works for all languages and symbols)
-private func typeUnicodeCharacter(_ character: Character) {
+private func typeUnicodeCharacter(_ character: Character) -> Bool {
     let source = CGEventSource(stateID: .hidSystemState)
     let characterString = String(character)
     
@@ -706,12 +713,13 @@ private func typeUnicodeCharacter(_ character: Character) {
     // Create key down event
     let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true)
     keyDown?.keyboardSetUnicodeString(stringLength: utf16Array.count, unicodeString: &mutableArray)
-    keyDown?.post(tap: .cghidEventTap)
-    
     // Create key up event
     let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
     keyUp?.keyboardSetUnicodeString(stringLength: utf16Array.count, unicodeString: &mutableArray)
-    keyUp?.post(tap: .cghidEventTap)
+    guard let keyDown, let keyUp else { return false }
+    keyDown.post(tap: .cghidEventTap)
+    keyUp.post(tap: .cghidEventTap)
+    return true
 }
 
 // MARK: - Selected Text Retrieval
@@ -825,6 +833,87 @@ private func isInputLikeElementForSmartInsert(_ element: AXUIElement, roleHint: 
     }
 
     return false
+}
+
+/// A live, focused input used for a text paste and its subsequent attachments.
+/// Capture and recheck on the main thread immediately before posting events.
+/// Unlike general context resolution, this never uses a cached or activated app.
+struct AttachmentPasteTarget {
+    private let app: NSRunningApplication
+    private let element: AXUIElement
+
+    private static func readAttribute(
+        _ element: AXUIElement, _ attribute: String, deadline: TimeInterval
+    ) -> (AXError, CFTypeRef?) {
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0,
+              AXUIElementSetMessagingTimeout(element, Float(min(0.04, remaining))) == .success else {
+            return (.failure, nil)
+        }
+        defer { AXUIElementSetMessagingTimeout(element, 0) }
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+        guard ProcessInfo.processInfo.systemUptime <= deadline else { return (.cannotComplete, nil) }
+        return (error, value)
+    }
+
+    static func capture() -> AttachmentPasteTarget? {
+        guard Thread.isMainThread, AXIsProcessTrusted(),
+              let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated,
+              app.processIdentifier > 0 else { return nil }
+
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.15
+        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        let (focusError, focusedValue) = readAttribute(appElement, kAXFocusedUIElementAttribute, deadline: deadline)
+        guard focusError == .success, let focusedValue,
+              CFGetTypeID(focusedValue) == AXUIElementGetTypeID() else { return nil }
+        let focused = unsafeBitCast(focusedValue, to: AXUIElement.self)
+        guard pidForAXElement(focused) == app.processIdentifier else { return nil }
+
+        let (focusedError, focusedFlag) = readAttribute(focused, kAXFocusedAttribute, deadline: deadline)
+        guard focusedError == .success, focusedFlag as? Bool == true else { return nil }
+        let (roleError, roleValue) = readAttribute(focused, kAXRoleAttribute, deadline: deadline)
+        guard roleError == .success, let role = roleValue as? String,
+              !role.localizedCaseInsensitiveContains("secure") else { return nil }
+        let (subroleError, subroleValue) = readAttribute(focused, kAXSubroleAttribute, deadline: deadline)
+        if subroleError == .success {
+            guard let subrole = subroleValue as? String, !subrole.isEmpty,
+                  !subrole.localizedCaseInsensitiveContains("secure") else { return nil }
+        } else {
+            // Standard text fields and web editors may have no subrole.
+            guard subroleError == .noValue || subroleError == .attributeUnsupported else {
+                return nil
+            }
+        }
+        let (protectedError, protectedValue) = readAttribute(focused, "AXProtectedContent", deadline: deadline)
+        if protectedError == .success {
+            guard protectedValue as? Bool == false else { return nil }
+        } else {
+            guard protectedError == .noValue || protectedError == .attributeUnsupported else { return nil }
+        }
+
+        // The shared input helper also recognizes editable elements and input
+        // subroles. Bound any additional provider reads it needs.
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0,
+              AXUIElementSetMessagingTimeout(focused, Float(min(0.025, remaining))) == .success else { return nil }
+        let isInput = isInputLikeElementForSmartInsert(focused, roleHint: role)
+        AXUIElementSetMessagingTimeout(focused, 0)
+        guard isInput else { return nil }
+        // The focused field can change within the same application during AX reads.
+        let (finalFocusError, finalFocus) = readAttribute(appElement, kAXFocusedUIElementAttribute, deadline: deadline)
+        guard finalFocusError == .success, let finalFocus,
+              CFGetTypeID(finalFocus) == AXUIElementGetTypeID(), CFEqual(focusedValue, finalFocus),
+              !app.isTerminated,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return nil }
+        return AttachmentPasteTarget(app: app, element: focused)
+    }
+
+    func isStillFocused() -> Bool {
+        guard Thread.isMainThread, !app.isTerminated, let current = Self.capture(),
+              current.app.processIdentifier == app.processIdentifier else { return false }
+        return CFEqual(element, current.element)
+    }
 }
 
 /// Returns insertion boundary characters around the current cursor/selection in a focused input field.

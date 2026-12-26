@@ -159,7 +159,7 @@ private func testCurrentNoWriteAndBackupFailure() throws {
     try withTemporaryDirectory { directory in
         let currentPath = (directory as NSString).appendingPathComponent("current.json")
         let initialBytes = try fixture(version: 3, autoUpdate: true, insert: "current\\ntext")
-        let currentBytes = try AppConfiguration.addingMissingClipboardMarkerFields(to: initialBytes) ?? initialBytes
+        let currentBytes = try AppConfiguration.addingMissingClipboardSettings(to: initialBytes) ?? initialBytes
         try write(currentBytes, to: currentPath)
         let currentManager = ConfigurationManager(configPath: currentPath)
         expect(currentManager.migrateConfigurationIfNeeded() == .alreadyCurrent, "current config should not be migrated")
@@ -213,6 +213,8 @@ private func testClipboardMarkerAugmentation() throws {
         let root = try rootObject(updated)
         let defaults = root["defaults"] as! [String: Any]
         expect(defaults["clipboardAttachmentMarkers"] as? Bool == false, "missing default should be false")
+        expect(defaults["clipboardAttachmentsPaste"] as? Bool == false, "attachment paste should default to false")
+        expect(defaults["clipboardAttachmentsPasteDelay"] as? Double == 0.3, "attachment paste delay should default to 0.3 seconds")
         expect(defaults["clipboardContextMarkers"] is NSNull, "explicit null must be preserved")
         for section in ["inserts", "urls", "shortcuts", "scriptsShell", "scriptsAS"] {
             let actions = root[section] as! [String: [String: Any]]
@@ -220,8 +222,11 @@ private func testClipboardMarkerAugmentation() throws {
                 expect(action["clipboardContextMarkers"] is NSNull, "missing action field should inherit")
                 if section == "inserts" {
                     expect(action["clipboardAttachmentMarkers"] as? Bool == true, "explicit action override must survive")
+                    expect(action["clipboardAttachmentsPaste"] is NSNull, "missing paste override should inherit")
+                    expect(action["clipboardAttachmentsPasteDelay"] is NSNull, "missing paste delay should inherit")
                 } else {
                     expect(action["clipboardAttachmentMarkers"] is NSNull, "missing attachment override should inherit")
+                    expect(action["clipboardAttachmentsPaste"] == nil, "paste overrides are insert-only")
                 }
             }
         }
@@ -233,10 +238,55 @@ private func testClipboardMarkerAugmentation() throws {
 
         let trailing = Data([0xEF, 0xBB, 0xBF]) + Data("{ \"defaults\": { \"watch\": null, }, }".utf8)
         if (try? JSONSerialization.jsonObject(with: trailing)) != nil {
-            let result = try AppConfiguration.addingMissingClipboardMarkerFields(to: trailing)!
+            let result = try AppConfiguration.addingMissingClipboardSettings(to: trailing)!
             expect(result.starts(with: [0xEF, 0xBB, 0xBF]), "BOM should be preserved")
             expect((try? JSONSerialization.jsonObject(with: result)) != nil, "trailing commas should remain valid")
         }
+    }
+}
+
+private func testClipboardAttachmentPasteConfiguration() throws {
+    try withTemporaryDirectory { directory in
+        let path = (directory as NSString).appendingPathComponent("attachment-paste.json")
+        let input = Data("""
+        {
+          "configVersion": 3,
+          "defaults": { "autoUpdateConfig": false, "clipboardAttachmentsPaste": true, "clipboardAttachmentsPasteDelay": 0 },
+          "inserts": {
+            "explicit": { "action": "text", "clipboardAttachmentsPaste": false, "clipboardAttachmentsPasteDelay": 1.25 },
+            "inherit": { "action": "text", "clipboardAttachmentsPaste": null }
+          }
+        }
+        """.utf8)
+        try write(input, to: path)
+        let decoded = try JSONDecoder().decode(AppConfiguration.self, from: input)
+        expect(decoded.defaults.clipboardAttachmentsPaste, "explicit default should decode")
+        expect(decoded.defaults.clipboardAttachmentsPasteDelay == 0, "zero delay should decode")
+        expect(decoded.inserts["explicit"]?.clipboardAttachmentsPaste == false, "false override should decode")
+        expect(decoded.inserts["explicit"]?.clipboardAttachmentsPasteDelay == 1.25, "delay override should decode")
+        expect(decoded.inserts["inherit"]?.clipboardAttachmentsPaste == nil, "null override should inherit")
+        expect(decoded.inserts["inherit"]?.clipboardAttachmentsPasteDelay == nil, "omitted delay should inherit")
+        let encoded = try JSONEncoder().encode(decoded)
+        let roundTrip = try JSONDecoder().decode(AppConfiguration.self, from: encoded)
+        expect(roundTrip.defaults.clipboardAttachmentsPaste && roundTrip.defaults.clipboardAttachmentsPasteDelay == 0, "default settings should round-trip")
+        expect(roundTrip.inserts["explicit"]?.clipboardAttachmentsPaste == false && roundTrip.inserts["explicit"]?.clipboardAttachmentsPasteDelay == 1.25, "explicit overrides should round-trip")
+        expect(roundTrip.inserts["inherit"]?.clipboardAttachmentsPaste == nil && roundTrip.inserts["inherit"]?.clipboardAttachmentsPasteDelay == nil, "inherited overrides should round-trip")
+        let augmented = try AppConfiguration.addingMissingClipboardSettings(to: input)!
+        let root = try rootObject(augmented)
+        let inserts = root["inserts"] as! [String: [String: Any]]
+        expect(inserts["explicit"]?["clipboardAttachmentsPaste"] as? Bool == false, "augmentation should preserve explicit false")
+        expect(inserts["explicit"]?["clipboardAttachmentsPasteDelay"] as? Double == 1.25, "augmentation should preserve explicit delay")
+        expect(inserts["inherit"]?["clipboardAttachmentsPaste"] is NSNull, "augmentation should preserve null")
+        expect(ConfigurationManager.validateConfig(at: path).isValid, "nonnegative delays should validate")
+
+        let invalid = Data("""
+        { "configVersion": 3, "defaults": { "clipboardAttachmentsPasteDelay": -0.1 },
+          "inserts": { "bad": { "action": "text", "clipboardAttachmentsPasteDelay": -1 } } }
+        """.utf8)
+        try write(invalid, to: path)
+        let report = ConfigurationManager.validateConfig(at: path)
+        expect(!report.isValid, "negative delays must fail validation")
+        expect(Set(report.issues.map(\.path)) == Set(["defaults.clipboardAttachmentsPasteDelay", "inserts.bad.clipboardAttachmentsPasteDelay"]), "negative delays should report their paths")
     }
 }
 
@@ -402,6 +452,7 @@ private struct ConfigurationV3MigrationRegression {
             try testSequentialMigrationAndCrossActionEscapes()
             try testCurrentNoWriteAndBackupFailure()
             try testClipboardMarkerAugmentation()
+            try testClipboardAttachmentPasteConfiguration()
             try testCurrentConfigSavePreservesUntouchedActions()
             try testRaceSymlinkAndInvalidPreservation()
             print("Configuration v3 migration regression passed")

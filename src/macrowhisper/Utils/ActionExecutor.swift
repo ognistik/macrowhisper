@@ -810,13 +810,14 @@ class ActionExecutor {
             : (configManager.config.defaults.restoreClipboardDelay ?? 0.3)
         
         clipboardMonitor.executeInsertWithEnhancedClipboardSync(
-            insertAction: { [weak self] in
+            insertAction: { [weak self] hasFinalAttachments in
                 // Execute the insert action without ESC (already handled by clipboard monitor)
                 return self?.socketCommunication.applyInsertWithoutEsc(
                     processedInsert.text,
                     activeInsert: insert,
-                    isAutoPaste: isAutoPaste
-                ) ?? false
+                    isAutoPaste: isAutoPaste,
+                    hasFinalAttachments: hasFinalAttachments
+                ) ?? .failure
             },
             actionDelay: actionDelay,
             shouldEsc: shouldEsc,

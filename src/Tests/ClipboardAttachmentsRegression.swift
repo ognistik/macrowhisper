@@ -797,6 +797,35 @@ private func runClipboardAttachmentsRegression() {
     assertAttachment(mixedFileHandoff.transcodedTIFFImageCount == 1, "TIFF-to-PNG normalization is diagnosed")
     assertAttachment(mixedFileHandoff.imageNormalizationFailureCount == 0, "valid raw images have no normalization failures")
     assertAttachment((try? Data(contentsOf: mixedFileHandoff.fileURLs[2])) == png, "materialized PNG bytes are exact")
+    let missingFile = borrowedDirectory.appendingPathComponent("missing.pdf")
+    let partiallyAvailable = attachmentStore.prepare(
+        ClipboardPayload(items: [.fileURL(missingFile), .fileURL(borrowedFile)]),
+        requireExistingFiles: true
+    )
+    assertAttachment(
+        partiallyAvailable.materializationFailureCount == 1 && partiallyAvailable.fileURLs == [borrowedFile],
+        "a missing file interrupts automatic pasting but leaves later files available for handoff"
+    )
+    let sequenceBoard = NSPasteboard.withUniqueName()
+    defer { sequenceBoard.releaseGlobally() }
+    sequenceBoard.setString("dictation", forType: .string)
+    var expected = sequenceBoard.changeCount
+    for file in mixedFileHandoff.fileURLs {
+        let count = attachmentStore.publish([file], to: sequenceBoard, expectedChangeCount: expected)
+        assertAttachment(count == sequenceBoard.changeCount && count != expected, "single-file publication advances ownership")
+        expected = sequenceBoard.changeCount
+        assertAttachment(
+            readBackClipboardFileURLRepresentation([file], from: sequenceBoard, expectedChangeCount: expected) == .matched,
+            "each sequential publication exposes only its file URL"
+        )
+    }
+    sequenceBoard.clearContents()
+    sequenceBoard.setString("new user copy", forType: .string)
+    assertAttachment(
+        attachmentStore.publish([borrowedFile], to: sequenceBoard, expectedChangeCount: expected) == nil &&
+        sequenceBoard.string(forType: .string) == "new user copy",
+        "stale automatic publication leaves the user's newer copy intact"
+    )
     assertAttachment(attachmentStore.commit(mixedFileHandoff, to: pasteboard), "ordered attachment file-list commits successfully")
     let filenamesData = pasteboard.data(forType: CLIPBOARD_FILENAMES_PASTEBOARD_TYPE)
     let filenames = filenamesData.flatMap {

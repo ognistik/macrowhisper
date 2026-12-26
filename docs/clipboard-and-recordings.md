@@ -29,6 +29,8 @@ Capture is bounded to 50 clipboard operations per session and 100 entries in the
 - `clipboardBuffer`
 - `clipboardStacking`
 - `clipboardAttachments`
+- `clipboardAttachmentsPaste`
+- `clipboardAttachmentsPasteDelay`
 - `clipboardAttachmentMarkers`
 - `clipboardContextMarkers`
 - `clipboardIgnore`
@@ -41,6 +43,8 @@ How they work together:
 - an action-level `clipboardStacking` value overrides the default for the full chain; `null` or omission inherits the default
 - `clipboardAttachments = false` preserves the existing string-only `{{clipboardContext}}` projection
 - `clipboardAttachments = true` enables supported attachment handoff for the full root action chain; `null` or omission inherits the default
+- `clipboardAttachmentsPaste = true` opts the final watcher insert into automatic pasting; it defaults to `false` and can be overridden on an insert
+- `clipboardAttachmentsPasteDelay` controls the automatic-paste timing in seconds; it defaults to `0.3` and must be nonnegative
 - `restoreClipboard = true` permits original-clipboard restoration at finalization; ordinary action chains restore on their final step even when no ESC is simulated, while auto-return uses the effective ESC path
 
 Use `macrowhisper --reset-clipboard` when you copied the wrong content or no longer want previously captured clipboard context sent to the action. During a recording it resets that recording's shared clipboard-context session; outside a recording it resets the pre-recording buffer. Any new copy made afterward can be captured normally.
@@ -82,7 +86,7 @@ Missing configuration file
 </clipboard-context-1>
 ```
 
-Press Command-V to paste the file after the action succeeds. The reference is ordinary text. The receiving app decides how to handle the paste.
+Press Command-V to paste the file after the action succeeds, or enable [automatic attachment pasting](#automatic-attachment-pasting) on the final insert. The reference is ordinary text. The receiving app decides how to handle the paste.
 
 - `clipboardAttachmentMarkers` requires `clipboardAttachments`. It uses filenames without paths. A raw image gets its generated PNG name. Multiple files copied together share a position. Duplicate names get ordinals such as `[1: panel.png]` and `[2: panel.png]`. A late conversion, clipboard write or action failure can leave a reference without a matching file.
 - `clipboardContextMarkers` adds references only in templates that also use `{{clipboardContext}}`. The actual text stays where the placeholder appears. Keep the numbered tags intact when using custom replacements.
@@ -97,13 +101,13 @@ Press Command-V to paste the file after the action succeeds. The reference is or
 
 #### Attachment handoff
 
-Attachment handoff is manual-paste-only and is separate from both the string `{{clipboardContext}}` value and the original-clipboard snapshot. `clipboardAttachments = true` enables supported file/image handoff even when the action does not contain `{{clipboardContext}}`. The placeholder remains string-only; an attachment-only clipboard operation therefore expands to an empty value when the placeholder is present.
+Attachment handoff is separate from both the string `{{clipboardContext}}` value and the original-clipboard snapshot. `clipboardAttachments = true` enables supported file/image handoff even when the action does not contain `{{clipboardContext}}`. The placeholder remains string-only; an attachment-only clipboard operation therefore expands to an empty value when the placeholder is present.
 
-The effective root action setting applies to the full chain. When attachments are enabled, any successfully executed action path is eligible; no context-placeholder consumer is required. On successful completion, an eligible attachment handoff is the final clipboard outcome even when the final step has `restoreClipboard: false`. Failed, cancelled, or structurally invalid chains never hand attachments off. If stacking is disabled and a text copy follows an attachment copy, the later text operation wins, no older attachment is handed off, and normal clipboard-restoration behavior applies.
+The effective root action setting applies to the full chain. When attachments are enabled, any successfully executed action path is eligible; no context-placeholder consumer is required. With automatic pasting disabled, an eligible attachment handoff is the final clipboard outcome after successful completion, even when the final step has `restoreClipboard: false`. Failed, cancelled, or structurally invalid chains never hand attachments off. If stacking is disabled and a text copy follows an attachment copy, the later text operation wins, no older attachment is handed off, and normal clipboard-restoration behavior applies.
 
 Clipboard stacking is operation-based: one stable pasteboard operation (`NSPasteboard.changeCount`) is one history operation, with its ordered representations kept together. With stacking disabled, only the latest eligible operation is selected. With stacking enabled, text operations contribute to the string context and attachment operations contribute to one ordered file handoff. Reset boundaries, `clipboardIgnore`, the pre-recording buffer, internal-write suppression, overlap handling, and chain execution-group ownership apply to both.
 
-For reliable multi-attachment paste, final handoff publishes every attachment in one eager Finder-compatible filename array. AppKit synthesizes the public file-URL flavors from that array without depending on lazy NSURL pasteboard writers. Existing files remain borrowed URLs. Raw images stay in bounded memory during capture and are written only when a successful action reaches final handoff: PNG representations are validated and atomically materialized unchanged, while TIFF-only data is transcoded to PNG because many upload targets do not consistently accept TIFF files. If `clipboardBuffer` is active and at least one configured action can enable attachments, bounded raw image bytes may be retained during pre-recording monitoring, but no cache file is created unless a later successful action hands that image off. If the final clipboard commit cannot be completed safely, the attempted generation is discarded.
+For reliable manual multi-attachment paste, final handoff publishes every attachment in one eager Finder-compatible filename array. AppKit synthesizes the public file-URL flavors from that array without depending on lazy NSURL pasteboard writers. Existing files remain borrowed URLs. Raw images stay in bounded memory during capture and are written only when a successful action reaches final handoff: PNG representations are validated and atomically materialized unchanged, while TIFF-only data is transcoded to PNG because many upload targets do not consistently accept TIFF files. If `clipboardBuffer` is active and at least one configured action can enable attachments, bounded raw image bytes may be retained during pre-recording monitoring, but no cache file is created unless a later successful action hands that image off. If the final clipboard commit cannot be completed safely, the attempted generation is discarded.
 
 After publication, one background check asks AppKit to read the file URLs back and compares their count and order with the published list. It skips the check if the clipboard has changed, and never retries, opens the files, or rewrites the clipboard. A missing or mismatched URL list produces a privacy-safe warning. Publication and successful readback do not establish that the receiving app has permission to open the files or completed a paste. See [attachment troubleshooting](troubleshooting.md#clipboard-attachments-do-not-paste) for protected-folder and file-access limitations.
 
@@ -118,6 +122,26 @@ Each managed generation directory is one cleanup unit. Files that another tool c
 Faithful supported representations are ordered text, file URLs, PNG, and TIFF. Files remain URLs and are not read into memory. Images are bounded to 64 MiB each and 192 MiB in aggregate; the oldest pre-recording image data is evicted before active-session or original-snapshot data. An oversized attachment remains classified as an attachment, never falls back to incidental text, and produces a privacy-safe diagnostic without handing off that unavailable item. If a complete original snapshot cannot be retained within those bounds, Macrowhisper refuses a misleading partial/text-only restoration, leaves the current clipboard untouched, and records a diagnostic. Arbitrary private pasteboard types are out of scope.
 
 Pure CLI execution and `--copy-action` do not perform attachment handoff. CLI original-clipboard restoration may still preserve the supported representations.
+
+##### Automatic attachment pasting
+
+Enable automatic pasting on an insert for an app you trust. **Buffered copies are included.** With the default five-second buffer, a file copied just before you start speaking could be pasted too. Set `defaults.clipboardBuffer` to `0` to limit capture to the recording.
+
+```json
+"sendWithFiles": {
+  "action": "{{swResult}}",
+  "clipboardAttachments": true,
+  "clipboardAttachmentsPaste": true,
+  "clipboardAttachmentsPasteDelay": 0.3,
+  "simReturn": true
+}
+```
+
+The root `clipboardAttachments` setting selects the files for the entire chain. The final insert's `clipboardAttachmentsPaste` and `clipboardAttachmentsPasteDelay` settings inherit from `defaults` when omitted or `null`. Automatic pasting runs only after a successful, nonempty watcher insert that is the final step. One-shot auto-return also supports it when it actually inserts text. Empty or `.none` inserts and chains ending in another action type use the ordinary handoff behavior. CLI execution never automatically pastes attachments. A failed or cancelled chain does not hand files off.
+
+Macrowhisper inserts the text, then pastes each selected file in order, including files copied together. It waits `clipboardAttachmentsPasteDelay` before the first paste and each subsequent item, with a minimum of 0.05 seconds to give the receiving app time to read the clipboard. It also allows at least 0.05 seconds after the last paste before Return or a clipboard change, even if the relevant delays are zero. `simReturn` and one-shot auto-return press Return after the attachments. If Macrowhisper detects an interruption such as a focus change, or cannot materialize an attachment, it stops automatic pasting and suppresses Return. It can leave the remaining available files for manual paste when safe. It never replaces a newer clipboard copy or another execution group's clipboard state.
+
+When restoration is enabled and permitted by the existing restoration rules, Macrowhisper restores the original clipboard after the sequence using `restoreClipboardDelay`. Otherwise the full attachment list remains available for manual paste. With automatic pasting disabled, the usual manual handoff remains in effect. Paste delivery is best effort. Macrowhisper cannot verify that the app accepted or uploaded a file.
 
 ### `clipboardIgnore` example
 

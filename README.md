@@ -79,7 +79,7 @@ configuration is JSON, those same values appear in the file as `\\n` and
 `\\\\n`. The generated `$schema` reference is managed automatically when a local
 schema is available. Version 1 and 2 files migrate automatically when
 `defaults.autoUpdateConfig` is enabled, with a backup before each version change.
-Startup also adds missing clipboard marker settings to current-version files without changing existing values or creating a backup. Set it to `false` to keep the existing file and run `--update-config` later.
+Startup also adds missing clipboard marker and attachment paste settings to current-version files without changing existing values or creating a backup. Set it to `false` to keep the existing file and run `--update-config` later.
 Before using CLI commands that save changes to an older configuration, migrate
 it with `--update-config`; ordinary action execution continues to work.
 
@@ -94,7 +94,7 @@ macrowhisper --reset-config
 ```
 
 After editing, validate the file. `--update-config` migrates older files through
-each configuration version and adds missing clipboard marker settings to current
+each configuration version and adds missing clipboard marker and attachment paste settings to current
 files while preserving existing settings:
 
 ```bash

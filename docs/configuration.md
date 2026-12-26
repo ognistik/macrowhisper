@@ -73,7 +73,7 @@ Quick reference:
 
 | Field type | If action value is `null` or omitted | If action value is set |
 | --- | --- | --- |
-| Boolean and number overrides such as `simEsc`, `restoreClipboard`, `actionDelay`, `simReturn`, `simKeypress`, `smartCasing`, `smartPunctuation`, `smartSpacing` | Use the matching value from `defaults` | The action value wins |
+| Boolean and number overrides such as `simEsc`, `restoreClipboard`, `actionDelay`, `simReturn`, `simKeypress`, `smartCasing`, `smartPunctuation`, `smartSpacing`, `clipboardAttachmentsPaste`, `clipboardAttachmentsPasteDelay` | Use the matching value from `defaults` | The action value wins |
 | `moveTo` | Use `defaults.moveTo` | A nonempty path or `.delete` overrides the default; `""` keeps the recording folder in place, even when `defaults.moveTo` is nonempty |
 | `icon` | Use `defaults.icon` | The action value wins |
 | `nextAction` | Use `defaults.nextAction` on the first step only | The action value wins |
@@ -170,14 +170,14 @@ If you prefer editing everything by hand:
 - any action you define must include `action`
 - `autoUpdateConfig` defaults to `true`, so set it to `false` if you want to run configuration updates yourself
 
-If you want to go back to a built-in root default later, set that defaults value to null (or remove it). Macrowhisper resolves the value in memory. Automatic updates can add missing clipboard marker settings to a current-version file without changing existing values.
+If you want to go back to a built-in root default later, set that defaults value to null (or remove it). Macrowhisper resolves the value in memory. Automatic updates can add missing clipboard marker and attachment paste settings to a current-version file without changing existing values.
 
 Versioning notes:
 
 - `configVersion: 3` is the current format
 - if `configVersion` is missing, Macrowhisper treats it as version 1 behavior
-- with `autoUpdateConfig: true`, startup migrates older files one version at a time and adds missing clipboard marker settings to current files. Existing values and formatting are preserved. A current file with both settings already present is left unchanged
-- each version change creates one immutable `<filename>.backup.pre-vN` copy before replacing the older file. Adding marker settings or saving routine changes does not create a backup
+- with `autoUpdateConfig: true`, startup migrates older files one version at a time and adds missing clipboard marker and attachment paste settings to current files. Existing values and formatting are preserved. A current file with all those settings already present is left unchanged
+- each version change creates one immutable `<filename>.backup.pre-vN` copy before replacing the older file. Adding these settings or saving routine changes does not create a backup
 - with `autoUpdateConfig: false`, files stay unchanged on disk during startup; older files continue to run through the compatibility layer. Run `macrowhisper --update-config` when you are ready to update them
 - before using CLI commands that save configuration changes to an older file, run `macrowhisper --update-config`; ordinary action execution does not require migration
 - migration leaves invalid files, unsupported future versions, and unknown fields unchanged rather than discarding settings
@@ -215,7 +215,7 @@ Already-version-3 files keep their existing action text on load. Saving an unrel
 
 These settings live under `defaults`.
 
-At the defaults level, `null` is accepted for backward compatibility and resolves to the built-in value in memory. Version migration may persist the corresponding explicit value. Adding missing clipboard marker settings preserves existing nulls and other values.
+At the defaults level, `null` is accepted for backward compatibility and resolves to the built-in value in memory. Version migration may persist the corresponding explicit value. Adding missing clipboard marker and attachment paste settings preserves existing nulls and other values.
 
 When Macrowhisper creates a configuration, it selects the Superwhisper folder once and writes the resolved path to `defaults.watch`. It first honors Superwhisper's configured folder, then checks the current `~/superwhisper` and legacy `~/Documents/superwhisper` locations. Paths inside the user's home directory are written with `~` so configs stay portable and do not expose the local username; custom locations outside the home directory remain absolute. If Superwhisper has not created either folder yet, Macrowhisper uses `~/superwhisper`, matching new Superwhisper installations. Healthy explicit `watch` values are never migrated automatically. If a configured recordings folder later moves or disappears, Macrowhisper checks Superwhisper's current preference and the known legacy-to-current location, requires a real replacement `recordings` folder, and persists an unambiguous repair. If recovery is not immediately possible, Macrowhisper waits for the original folder to return and occasionally checks whether Superwhisper's setting now points to a valid location. This lightweight recovery monitoring stops as soon as the recordings folder is available again.
 
@@ -242,14 +242,16 @@ When Macrowhisper creates a configuration, it selects the Superwhisper folder on
 | `scriptAsync` | bool/null | `true` | Whether Shortcut, shell, and AppleScript actions run asynchronously by default. |
 | `scriptWaitTimeout` | number/null | `3` | Max wait time when `scriptAsync` is `false`; the runtime uses at least `0.1` seconds. |
 | `clipboardStacking` | bool/null | `false` | Choose all eligible clipboard operations or only the most recent one for text context and attachment handoff. Stacking numbers even a single text item with XML tags. Actions can override it. |
-| `clipboardAttachments` | bool/null | `false` | Preserve supported files and raw images for a later manual paste, independently of `{{clipboardContext}}` placeholder use. Actions can override it. |
+| `clipboardAttachments` | bool/null | `false` | Preserve supported files and raw images for handoff, independently of `{{clipboardContext}}` placeholder use. The root action can override it. |
+| `clipboardAttachmentsPaste` | bool/null | `false` | Automatically paste selected attachments after a successful final watcher insert. Insert actions can override it. See [attachment handoff](clipboard-and-recordings.md#attachment-handoff). |
+| `clipboardAttachmentsPasteDelay` | number/null | `0.3` | Nonnegative delay in seconds for automatic attachment pasting. Insert actions can override it. |
 | `clipboardAttachmentMarkers` | bool/null | `false` | Insert timed filename references in voice-only dictations with attachment handoff enabled. For [marker timing](clipboard-and-recordings.md#clipboard-markers), turn off Silence removal in Superwhisper. |
 | `clipboardContextMarkers` | bool/null | `false` | Number `{{clipboardContext}}` with XML tags in all execution modes. Timed voice-only dictations also get inline references. For [marker timing](clipboard-and-recordings.md#clipboard-markers), turn off Silence removal in Superwhisper. |
 | `clipboardBuffer` | number/null | `5` | How many seconds of clipboard history to capture before recording. `0` disables the buffer. |
 | `clipboardIgnore` | string/null | `""` | Case-insensitive regex checked against the front app name or bundle ID during clipboard capture. Empty or `null` means no ignore rules. |
 | `bypassModes` | string/null | `""` | Pipe-separated Superwhisper mode names that exactly match, case-insensitively, to bypass Macrowhisper. Empty or `null` disables bypass. |
 | `muteTriggers` | bool/null | `false` | Mute trigger matching globally. |
-| `autoUpdateConfig` | bool/null | `true` | Allow startup to migrate older versions and add missing clipboard marker settings. `false` leaves updates to `--update-config`. |
+| `autoUpdateConfig` | bool/null | `true` | Allow startup to migrate older versions and add missing clipboard marker and attachment paste settings. `false` leaves updates to `--update-config`. |
 | `redactedLogs` | bool/null | `true` | Hide sensitive content in logs. |
 | `nextAction` | string/null | `""` | Default next action to use as the first chain step. Empty or `null` means no default chain step. |
 

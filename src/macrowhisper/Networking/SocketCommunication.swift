@@ -2678,39 +2678,68 @@ class SocketCommunication {
     func applyInsertWithoutEsc(
         _ text: String,
         activeInsert: AppConfiguration.Insert?,
-        isAutoPaste: Bool = false
-    ) -> Bool {
+        isAutoPaste: Bool = false,
+        hasFinalAttachments: Bool
+    ) -> MonitoredInsertResult {
         let diagnostics = PasteDiagnostics()
         let resolvedText = resolveSmartInsertTextIfNeeded(
             text,
             activeInsert: activeInsert,
             diagnostics: diagnostics
         )
-
-        if resolvedText.isEmpty || resolvedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || resolvedText == ".none" {
-            // For empty or .none actions, skip paste work while still honoring simReturn.
+        if resolvedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || resolvedText == ".none" {
             performSimReturnIfNeeded(activeInsert: activeInsert)
-            return true
+            return .success
         }
-        
-        if isAutoPaste {
-            if !requestAccessibilityPermission() { logWarning("Accessibility permission denied"); return false }
-            if !isInInputField() {
-                logDebug("Clipboard-monitored auto paste - not in input field, direct paste only")
-                suppressSelfClipboardCapture(resolvedText)
-                let write = ClipboardAccess.writeText(resolvedText)
-                diagnostics.recordClipboardWrite(succeeded: write.succeeded, changeCount: write.changeCount)
-                simulateKeyDown(key: 9, flags: .maskCommand, diagnostics: diagnostics) // Cmd+V
-                performSimReturnIfNeeded(activeInsert: activeInsert); return true
-            }
+
+        let defaults = globalConfigManager?.config.defaults ?? AppConfiguration.Defaults.defaultValues()
+        let pasteAttachments = hasFinalAttachments &&
+            (activeInsert?.clipboardAttachmentsPaste ?? defaults.clipboardAttachmentsPaste)
+        let behavior = simReturnBehavior(activeInsert: activeInsert, defaults: defaults)
+        if pasteAttachments && behavior.clearsAutoReturn {
+            globalState.autoReturnEnabled = false
         }
-        
-        // No ESC key press or actionDelay - these are handled by ClipboardMonitor
-        pasteTextNoRestore(resolvedText, activeInsert: activeInsert, diagnostics: diagnostics)
-        performSimReturnIfNeeded(activeInsert: activeInsert)
-        return true
+        if isAutoPaste && !requestAccessibilityPermission() {
+            logWarning("Accessibility permission denied")
+            return .failure
+        }
+
+        // .autoPaste outside an input still pastes text directly, even when
+        // simulated typing is configured. Never send attachments to that target.
+        let direct = isAutoPaste && !isInInputField()
+        let target = pasteAttachments && !direct ? AttachmentPasteTarget.capture() : nil
+        let count: Int?
+        if direct {
+            suppressSelfClipboardCapture(resolvedText)
+            let write = ClipboardAccess.writeText(resolvedText)
+            diagnostics.recordClipboardWrite(succeeded: write.succeeded, changeCount: write.changeCount)
+            let posted = (!pasteAttachments || (write.succeeded && ClipboardAccess.changeCount == write.changeCount)) &&
+                simulateKeyDown(key: 9, flags: .maskCommand, diagnostics: diagnostics)
+            count = posted && write.succeeded ? write.changeCount : nil
+        } else {
+            count = pasteTextNoRestore(
+                resolvedText, activeInsert: activeInsert, diagnostics: diagnostics,
+                guardDispatch: pasteAttachments
+            )
+        }
+        guard pasteAttachments else {
+            performSimReturnIfNeeded(activeInsert: activeInsert)
+            return .success
+        }
+        guard let count else {
+            logWarning("[Attachments] Text dispatch failed, skipping attachment pastes and Return")
+            return .failure
+        }
+        return MonitoredInsertResult(succeeded: true, attachmentPaste: AttachmentPasteRequest(
+            changeCount: count,
+            interval: max(0, activeInsert?.clipboardAttachmentsPasteDelay ?? defaults.clipboardAttachmentsPasteDelay),
+            returnDelay: behavior.shouldPressReturn ? behavior.delay : nil,
+            isStillFocused: { target?.isStillFocused() == true },
+            postPaste: { simulateKeyDown(key: 9, flags: .maskCommand) },
+            postReturn: { simulateKeyDown(key: 36) }
+        ))
     }
-    
+
     // MARK: - CLI Execution Methods for Non-Insert Actions
     
     // Simple execution methods for CLI commands (no ESC, no clipboard monitoring, no moveTo handling)
@@ -2937,24 +2966,35 @@ class SocketCommunication {
     }
 
     // Version of pasteText that doesn't save/restore clipboard (used with ClipboardMonitor)
-    private func pasteTextNoRestore(_ text: String, activeInsert: AppConfiguration.Insert?, diagnostics: PasteDiagnostics) {
+    @discardableResult
+    private func pasteTextNoRestore(
+        _ text: String, activeInsert: AppConfiguration.Insert?, diagnostics: PasteDiagnostics,
+        guardDispatch: Bool = false
+    ) -> Int? {
         let shouldSimulate = activeInsert?.simKeypress ?? globalConfigManager?.config.defaults.simKeypress ?? false
         if shouldSimulate {
-            // Use the new comprehensive CGEvent-based typing
-            typeText(text)
-        } else {
-            pasteUsingClipboardNoRestore(text, activeInsert: activeInsert, diagnostics: diagnostics)
+            let count = guardDispatch ? ClipboardAccess.changeCount : 0
+            return typeText(text) ? count : nil
         }
+        return pasteUsingClipboardNoRestore(
+            text, activeInsert: activeInsert, diagnostics: diagnostics, guardDispatch: guardDispatch
+        )
     }
-    
-    private func performSimReturnIfNeeded(activeInsert: AppConfiguration.Insert?) {
-        let defaults = globalConfigManager?.config.defaults ?? AppConfiguration.Defaults.defaultValues()
-        let behavior = SimReturnBehaviorResolver.resolve(
+
+    private func simReturnBehavior(
+        activeInsert: AppConfiguration.Insert?, defaults: AppConfiguration.Defaults
+    ) -> SimReturnBehavior {
+        SimReturnBehaviorResolver.resolve(
             actionSimReturn: activeInsert?.simReturn,
             defaultSimReturn: defaults.simReturn,
             returnDelay: defaults.returnDelay,
             autoReturnEnabled: globalState.autoReturnEnabled
         )
+    }
+
+    private func performSimReturnIfNeeded(activeInsert: AppConfiguration.Insert?) {
+        let defaults = globalConfigManager?.config.defaults ?? AppConfiguration.Defaults.defaultValues()
+        let behavior = simReturnBehavior(activeInsert: activeInsert, defaults: defaults)
         SimReturnBehaviorResolver.perform(
             behavior,
             sleep: { delay in Thread.sleep(forTimeInterval: delay) },
@@ -3008,7 +3048,10 @@ class SocketCommunication {
     }
     
     // Version of pasteUsingClipboard that doesn't save/restore clipboard (used with ClipboardMonitor)
-    private func pasteUsingClipboardNoRestore(_ text: String, activeInsert: AppConfiguration.Insert?, diagnostics: PasteDiagnostics) {
+    private func pasteUsingClipboardNoRestore(
+        _ text: String, activeInsert: AppConfiguration.Insert?, diagnostics: PasteDiagnostics,
+        guardDispatch: Bool
+    ) -> Int? {
         let smartCasingEnabled = activeInsert?.smartCasing ?? globalConfigManager?.config.defaults.smartCasing ?? true
         let smartPunctuationEnabled = activeInsert?.smartPunctuation ?? globalConfigManager?.config.defaults.smartPunctuation ?? true
         let smartSpacingEnabled = activeInsert?.smartSpacing ?? globalConfigManager?.config.defaults.smartSpacing ?? true
@@ -3029,7 +3072,9 @@ class SocketCommunication {
                 "leadingSpaces=\(countLeadingSpaces(confirm)) visible=\(summarizeForLogs(visibleWhitespace(confirm), maxPreview: 120))"
             )
         }
-        simulateKeyDown(key: 9, flags: .maskCommand, diagnostics: diagnostics) // Cmd+V
+        guard !guardDispatch || (write.succeeded && ClipboardAccess.changeCount == write.changeCount),
+              simulateKeyDown(key: 9, flags: .maskCommand, diagnostics: diagnostics) else { return nil }
+        return write.changeCount
     }
 
     /// Handles client connections with timeout protection to prevent blocking

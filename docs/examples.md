@@ -25,6 +25,8 @@
     "clipboardBuffer": 5,
     "clipboardStacking": false,
     "clipboardAttachments": false,
+    "clipboardAttachmentsPaste": false,
+    "clipboardAttachmentsPasteDelay": 0.3,
     "icon": "",
     "moveTo": "",
     "clipboardIgnore": "",

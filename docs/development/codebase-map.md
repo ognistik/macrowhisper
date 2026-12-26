@@ -95,7 +95,7 @@ regression runners](README.md#focused-regression-runners) for the commands.
 
 ### 1. Main Application ([src/macrowhisper/main.swift](../../src/macrowhisper/main.swift))
 - Parses CLI commands, starts the socket server, and owns watcher lifecycle
-- Applies sequential startup migration to older config versions and adds missing clipboard marker settings when `defaults.autoUpdateConfig` is enabled
+- Applies sequential startup migration to older config versions and adds missing clipboard marker and attachment paste settings when `defaults.autoUpdateConfig` is enabled
 - Exposes config utilities like `--update-config`, `--validate-config`, `--set-config`, and `--reset-config`
 - Exposes runtime/action commands like `--exec-action`, `--run-auto`, `--get-action`, `--copy-action`, `--folder-name`, `--folder-path`, and `--mute-triggers`
 - Reinitializes watchers live when config path or watch path changes
@@ -106,6 +106,7 @@ regression runners](README.md#focused-regression-runners) for the commands.
 - Defines the full config model and sets `currentConfigVersion = 3`
 - Centralizes defaults and normalized persistence behavior for root defaults and all action types
 - Provides `clipboardAttachments` (default `false`) with nullable action overrides; the effective root setting applies to the full chain and enables native handoff independently of string-placeholder use
+- Provides insert overrides for `clipboardAttachmentsPaste` (default `false`) and `clipboardAttachmentsPasteDelay` (default `0.3` seconds)
 - All action types support `nextAction`, `inputCondition`, trigger fields, and per-action clipboard timing settings
 - Script-like actions (`shortcut`, `shell`, `AppleScript`) also support `scriptAsync` and `scriptWaitTimeout`
 - Reserved action templates are runtime-significant:
@@ -180,7 +181,7 @@ regression runners](README.md#focused-regression-runners) for the commands.
 - Handles overlap/pending-restore execution groups so chained or adjacent recordings do not corrupt each other
 - Filters duplicate/system clipboard writes and resets contaminated history after action execution
 - Treats `NSPasteboard.changeCount` as the operation boundary for ordered text/file-URL/PNG/TIFF representations; attachment retention is bounded to 64 MiB per image and 192 MiB total
-- Keeps the context payload separate from the original snapshot; successful eligible chains can hand attachments off for manual paste even when `restoreClipboard` is `false`
+- Keeps the context payload separate from the original snapshot; successful eligible chains can hand attachments off even when `restoreClipboard` is `false`. A final watcher insert can opt into automatic pasting.
 - Converts final file/raw-image/mixed handoff into one eager ordered Finder filename array from which AppKit synthesizes file URLs; raw PNG is validated and raw TIFF is normalized to PNG only at successful final handoff, in a managed cache that preserves existing current-clipboard files across restart, rejects stale references, reclaims interrupted empty generations, retains unreferenced files for 24 hours, and caps generated data at 1 GiB
 - Provides CLI-safe clipboard cleanup/restoration hooks used by socket commands
 

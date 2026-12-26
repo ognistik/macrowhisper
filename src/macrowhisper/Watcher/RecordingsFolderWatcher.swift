@@ -993,12 +993,13 @@ class RecordingsFolderWatcher {
                 }
 
                 clipboardMonitor.executeInsertWithEnhancedClipboardSync(
-                    insertAction: { [weak self] in
+                    insertAction: { [weak self] hasFinalAttachments in
                         let success = self?.socketCommunication.applyInsertWithoutEsc(
                             textToInsert,
                             activeInsert: autoReturnInsert,
-                            isAutoPaste: false
-                        ) ?? false
+                            isAutoPaste: false,
+                            hasFinalAttachments: hasFinalAttachments
+                        ) ?? .failure
                         cancelAutoReturnTimeout()
                         return success
                     },

@@ -444,6 +444,20 @@ class ConfigurationManager {
     private static func validationIssues(for config: AppConfiguration) -> [ConfigValidationIssue] {
         var issues: [ConfigValidationIssue] = []
 
+        func validateAttachmentPasteDelay(_ delay: Double?, path: String) {
+            guard let delay, delay < 0 else { return }
+            issues.append(ConfigValidationIssue(
+                path: path,
+                message: "clipboard attachment paste delay must be nonnegative",
+                kind: .semantic,
+                rawValue: String(delay)
+            ))
+        }
+        validateAttachmentPasteDelay(config.defaults.clipboardAttachmentsPasteDelay, path: "defaults.clipboardAttachmentsPasteDelay")
+        for (name, insert) in config.inserts {
+            validateAttachmentPasteDelay(insert.clipboardAttachmentsPasteDelay, path: "inserts.\(name).clipboardAttachmentsPasteDelay")
+        }
+
         if let version = config.configVersion, version < 1 || version > AppConfiguration.currentConfigVersion {
             let message = version < 1
                 ? "configuration version must be at least 1"
@@ -1374,14 +1388,14 @@ class ConfigurationManager {
         "watch", "disableUpdateCheck", "muteNotifications", "activeAction", "icon", "moveTo", "simEsc",
         "simKeypress", "smartCasing", "smartPunctuation", "smartSpacing", "actionDelay", "history",
         "simReturn", "returnDelay", "restoreClipboard", "restoreClipboardDelay", "scheduledActionTimeout",
-        "scriptAsync", "scriptWaitTimeout", "clipboardStacking", "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "clipboardBuffer",
+        "scriptAsync", "scriptWaitTimeout", "clipboardStacking", "clipboardAttachments", "clipboardAttachmentsPaste", "clipboardAttachmentsPasteDelay", "clipboardAttachmentMarkers", "clipboardContextMarkers", "clipboardBuffer",
         "clipboardIgnore", "bypassModes", "muteTriggers", "autoUpdateConfig", "redactedLogs", "nextAction",
         "noUpdates", "noNoti", "noEsc", "pressReturn"
     ]
     private static let insertKeys: Set<String> = [
         "action", "icon", "moveTo", "simEsc", "simKeypress", "smartCasing", "smartPunctuation", "smartSpacing",
         "actionDelay", "simReturn", "restoreClipboard", "restoreClipboardDelay", "clipboardStacking",
-        "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "inputCondition", "nextAction", "triggerVoice", "triggerApps", "triggerModes",
+        "clipboardAttachments", "clipboardAttachmentsPaste", "clipboardAttachmentsPasteDelay", "clipboardAttachmentMarkers", "clipboardContextMarkers", "inputCondition", "nextAction", "triggerVoice", "triggerApps", "triggerModes",
         "triggerUrls", "triggerLogic", "noEsc", "pressReturn"
     ]
     private static let urlKeys: Set<String> = [
@@ -1435,7 +1449,7 @@ class ConfigurationManager {
     }
 
     /// Migrates a legacy configuration through each supported version step.
-    /// Current-version files only receive missing clipboard marker settings.
+    /// Current-version files only receive missing clipboard settings.
     func migrateConfigurationIfNeeded() -> ConfigurationMigrationResult {
         syncQueue.sync {
             let requestedPath = configPath
@@ -1469,7 +1483,7 @@ class ConfigurationManager {
                 return .failed
             }
             if !isLegacy {
-                return addMissingClipboardMarkerFields(
+                return addMissingClipboardSettings(
                     originalData: originalData,
                     requestedPath: requestedPath,
                     targetPath: targetPath
@@ -1573,13 +1587,13 @@ class ConfigurationManager {
 
     // Called on syncQueue after the same validation and unknown-field checks as
     // version migrations. Preserve every existing byte outside the added keys.
-    private func addMissingClipboardMarkerFields(
+    private func addMissingClipboardSettings(
         originalData: Data,
         requestedPath: String,
         targetPath: String
     ) -> ConfigurationMigrationResult {
         do {
-            guard let candidateData = try AppConfiguration.addingMissingClipboardMarkerFields(to: originalData) else {
+            guard let candidateData = try AppConfiguration.addingMissingClipboardSettings(to: originalData) else {
                 return .alreadyCurrent
             }
             guard var verified = try? JSONDecoder().decode(AppConfiguration.self, from: candidateData),
@@ -1595,7 +1609,7 @@ class ConfigurationManager {
 #endif
             guard Self.resolveSymlink(requestedPath) == targetPath,
                   (try? Data(contentsOf: URL(fileURLWithPath: targetPath), options: .uncached)) == originalData else {
-                logError("Configuration changed while marker settings were being prepared; leaving it untouched")
+                logError("Configuration changed while clipboard settings were being prepared; leaving it untouched")
                 return .failed
             }
             let temporaryPath = targetPath + ".tmp.\(UUID().uuidString)"
@@ -1604,7 +1618,7 @@ class ConfigurationManager {
             try candidateData.write(to: URL(fileURLWithPath: temporaryPath))
             guard Self.resolveSymlink(requestedPath) == targetPath,
                   (try? Data(contentsOf: URL(fileURLWithPath: targetPath), options: .uncached)) == originalData else {
-                logError("Configuration changed immediately before marker settings replacement; leaving it untouched")
+                logError("Configuration changed immediately before clipboard settings replacement; leaving it untouched")
                 return .failed
             }
             _ = try fileManager.replaceItem(
@@ -1616,10 +1630,10 @@ class ConfigurationManager {
             )
             _config = verified
             suppressNextConfigReload = true
-            logInfo("Added missing clipboard marker settings to configuration")
+            logInfo("Added missing clipboard settings to configuration")
             return .migrated
         } catch {
-            logError("Adding clipboard marker settings failed: \(error.localizedDescription)")
+            logError("Adding clipboard settings failed: \(error.localizedDescription)")
             return .failed
         }
     }
