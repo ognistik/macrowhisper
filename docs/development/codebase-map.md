@@ -50,6 +50,7 @@ src/
 │   │   ├── BrowserURLNormalization.swift # Browser URL normalization for trigger/url context
 │   │   ├── SmartInsertBoundary.swift     # Smart casing/punctuation/spacing boundary logic
 │   │   ├── SmartInsertHeuristics.swift   # Pure helpers used by smart insertion
+│   │   ├── SmartInsertTextMarkers.swift  # Field-scoped browser and Electron cursor recovery
 │   │   ├── SimReturnBehavior.swift       # Return-key timing/behavior helpers
 │   │   ├── SchemaManager.swift           # Local schema discovery and `$schema` management
 │   │   ├── ServiceManager.swift          # launchd integration

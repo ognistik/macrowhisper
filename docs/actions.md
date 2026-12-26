@@ -115,6 +115,8 @@ Extra insert-only fields:
 
 If Accessibility is unavailable or the insertion context is low-confidence, smart casing, smart punctuation, and smart spacing are skipped for that insertion.
 
+In supported browsers and Electron apps, Macrowhisper can use Accessibility text markers when the usual field value or selection is unavailable, or when a field appears to start or end at the cursor. For example, if the editor reports only `We ` before the cursor, markers can reveal `agree` after it. With all three smart features on, dictating `Probably.` then produces `We probably agree`. Macrowhisper keeps the original context if it cannot verify the marker range within the focused field or the two readings disagree. No extra setting is required.
+
 When the context is available, smart casing lowercases a mid-sentence first letter and uppercases strong sentence or line starts while preserving headings, lists, `I`, and all-uppercase words. Smart punctuation removes conflicting boundary punctuation, including terminal `.`, `!`, or `?` when text is being continued, and does not add punctuation. Smart spacing adjusts word and wrapper boundaries without adding a space where whitespace already exists. Macrowhisper trims surrounding whitespace from the text before these checks.
 
 Smart casing also recognizes some empty terminal prompts. The line before the cursor must contain at least two private-use font symbols, end in a symbol followed by horizontal whitespace, and contain only those symbols, horizontal whitespace, or the home-directory marker `~`. Accessibility must report no selection and at least two NUL characters immediately after the cursor. Typing a word after the prompt restores ordinary sentence handling. This check affects capitalization only.

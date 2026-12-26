@@ -291,6 +291,7 @@ The compile inputs and runner names are:
 | `sim-return-behavior` | `src/macrowhisper/Utils/SimReturnBehavior.swift` + `src/Tests/SimReturnBehaviorRegression.swift` |
 | `smart-insert-boundary` | `src/macrowhisper/Utils/SmartInsertBoundary.swift` + `src/Tests/SmartInsertBoundaryRegression.swift` |
 | `smart-insert-heuristics` | `src/macrowhisper/Utils/SmartInsertBoundary.swift` + `src/macrowhisper/Utils/SmartInsertHeuristics.swift` + `src/Tests/SmartInsertHeuristicsRegression.swift` |
+| `smart-insert-markers` | `src/macrowhisper/Utils/SmartInsertTextMarkers.swift` + `src/Tests/SmartInsertTextMarkersRegression.swift` |
 | `accessibility-focus-policy` | `src/macrowhisper/Utils/AccessibilityFocusPolicy.swift` + `src/Tests/AccessibilityFocusPolicyRegression.swift` |
 | `paste-diagnostics` | `src/macrowhisper/Utils/PasteDiagnostics.swift` + `src/Tests/PasteDiagnosticsRegression.swift` |
 | `browser-url-normalization` | `src/macrowhisper/Utils/BrowserURLNormalization.swift` + `src/Tests/BrowserURLNormalizationRegression.swift` |
