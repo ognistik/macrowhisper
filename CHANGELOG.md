@@ -4,6 +4,7 @@
 
 ### Added
 * Optional automatic attachment pasting for a successful final watcher insert. Enable `clipboardAttachments` and `clipboardAttachmentsPaste`, and adjust `clipboardAttachmentsPasteDelay` for the receiving app. Files are pasted in order before Return. The default remains manual handoff. See [attachment handoff](docs/clipboard-and-recordings.md#attachment-handoff).
+* Macrowhisper now recognizes CRA (`dk.kildahl.cra`) for [URL triggers](docs/triggers-and-conditions.md#triggerurls) and browser context.
 * Voice-only dictations can now include timed filename references with `clipboardAttachmentMarkers` and references to copied text with `clipboardContextMarkers`. Both default to off. Filename references require `clipboardAttachments`. Text references require `{{clipboardContext}}` in the template. Recordings with LLM output skip both. **For more accurate marker timing, turn off Silence removal in Superwhisper.** Removing pauses can shift inline references away from the words you were saying when you copied. See [clipboard markers](docs/clipboard-and-recordings.md#clipboard-markers).
 
 ### Changed

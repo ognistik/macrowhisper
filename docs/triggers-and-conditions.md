@@ -167,7 +167,7 @@ Examples:
 - `https://google.com` matches `http://google.com/maps`
 - `https://google.com` does not match `docs.google.com`
 
-If no active browser URL is available, a URL trigger does not match. URL capture works only for supported browsers. If your browser is not behaving correctly with `triggerUrls`, open a GitHub issue with details.
+If no active browser URL is available, a URL trigger does not match. URL capture works only for supported browsers, including CRA (`dk.kildahl.cra`). If your browser is not behaving correctly with `triggerUrls`, open a GitHub issue with details.
 
 ### `triggerLogic`
 
