@@ -1449,7 +1449,7 @@ class ConfigurationManager {
     }
 
     /// Migrates a legacy configuration through each supported version step.
-    /// Current-version files only receive missing clipboard settings.
+    /// Current-version updates sort settings and fill missing clipboard fields.
     func migrateConfigurationIfNeeded() -> ConfigurationMigrationResult {
         syncQueue.sync {
             let requestedPath = configPath
@@ -1483,7 +1483,7 @@ class ConfigurationManager {
                 return .failed
             }
             if !isLegacy {
-                return addMissingClipboardSettings(
+                return updateCurrentSettings(
                     originalData: originalData,
                     requestedPath: requestedPath,
                     targetPath: targetPath
@@ -1586,14 +1586,14 @@ class ConfigurationManager {
     }
 
     // Called on syncQueue after the same validation and unknown-field checks as
-    // version migrations. Preserve every existing byte outside the added keys.
-    private func addMissingClipboardSettings(
+    // version migrations. Retain the original JSON representation of each setting.
+    private func updateCurrentSettings(
         originalData: Data,
         requestedPath: String,
         targetPath: String
     ) -> ConfigurationMigrationResult {
         do {
-            guard let candidateData = try AppConfiguration.addingMissingClipboardSettings(to: originalData) else {
+            guard let candidateData = try AppConfiguration.updatingSettings(in: originalData) else {
                 return .alreadyCurrent
             }
             guard var verified = try? JSONDecoder().decode(AppConfiguration.self, from: candidateData),
@@ -1630,10 +1630,10 @@ class ConfigurationManager {
             )
             _config = verified
             suppressNextConfigReload = true
-            logInfo("Added missing clipboard settings to configuration")
+            logInfo("Updated configuration settings and alphabetical order")
             return .migrated
         } catch {
-            logError("Adding clipboard settings failed: \(error.localizedDescription)")
+            logError("Updating configuration settings failed: \(error.localizedDescription)")
             return .failed
         }
     }

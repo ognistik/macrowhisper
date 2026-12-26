@@ -176,7 +176,7 @@ Versioning notes:
 
 - `configVersion: 3` is the current format
 - if `configVersion` is missing, Macrowhisper treats it as version 1 behavior
-- with `autoUpdateConfig: true`, startup migrates older files one version at a time and adds missing clipboard marker and attachment paste settings to current files. Existing values and formatting are preserved. A current file with all those settings already present is left unchanged
+- with `autoUpdateConfig: true`, startup migrates older files one version at a time and adds missing clipboard marker and attachment paste settings to current files. Settings inside `defaults` and each action are sorted alphabetically, including clipboard fields added by earlier versions. Current-version updates keep the original values, formatting, section order, and order of named actions. Complete files that are already sorted stay byte-for-byte unchanged
 - each version change creates one immutable `<filename>.backup.pre-vN` copy before replacing the older file. Adding these settings or saving routine changes does not create a backup
 - with `autoUpdateConfig: false`, files stay unchanged on disk during startup; older files continue to run through the compatibility layer. Run `macrowhisper --update-config` when you are ready to update them
 - before using CLI commands that save configuration changes to an older file, run `macrowhisper --update-config`; ordinary action execution does not require migration

@@ -159,7 +159,7 @@ private func testCurrentNoWriteAndBackupFailure() throws {
     try withTemporaryDirectory { directory in
         let currentPath = (directory as NSString).appendingPathComponent("current.json")
         let initialBytes = try fixture(version: 3, autoUpdate: true, insert: "current\\ntext")
-        let currentBytes = try AppConfiguration.addingMissingClipboardSettings(to: initialBytes) ?? initialBytes
+        let currentBytes = try AppConfiguration.updatingSettings(in: initialBytes) ?? initialBytes
         try write(currentBytes, to: currentPath)
         let currentManager = ConfigurationManager(configPath: currentPath)
         expect(currentManager.migrateConfigurationIfNeeded() == .alreadyCurrent, "current config should not be migrated")
@@ -238,7 +238,7 @@ private func testClipboardMarkerAugmentation() throws {
 
         let trailing = Data([0xEF, 0xBB, 0xBF]) + Data("{ \"defaults\": { \"watch\": null, }, }".utf8)
         if (try? JSONSerialization.jsonObject(with: trailing)) != nil {
-            let result = try AppConfiguration.addingMissingClipboardSettings(to: trailing)!
+            let result = try AppConfiguration.updatingSettings(in: trailing)!
             expect(result.starts(with: [0xEF, 0xBB, 0xBF]), "BOM should be preserved")
             expect((try? JSONSerialization.jsonObject(with: result)) != nil, "trailing commas should remain valid")
         }
@@ -271,7 +271,7 @@ private func testClipboardAttachmentPasteConfiguration() throws {
         expect(roundTrip.defaults.clipboardAttachmentsPaste && roundTrip.defaults.clipboardAttachmentsPasteDelay == 0, "default settings should round-trip")
         expect(roundTrip.inserts["explicit"]?.clipboardAttachmentsPaste == false && roundTrip.inserts["explicit"]?.clipboardAttachmentsPasteDelay == 1.25, "explicit overrides should round-trip")
         expect(roundTrip.inserts["inherit"]?.clipboardAttachmentsPaste == nil && roundTrip.inserts["inherit"]?.clipboardAttachmentsPasteDelay == nil, "inherited overrides should round-trip")
-        let augmented = try AppConfiguration.addingMissingClipboardSettings(to: input)!
+        let augmented = try AppConfiguration.updatingSettings(in: input)!
         let root = try rootObject(augmented)
         let inserts = root["inserts"] as! [String: [String: Any]]
         expect(inserts["explicit"]?["clipboardAttachmentsPaste"] as? Bool == false, "augmentation should preserve explicit false")
@@ -288,6 +288,42 @@ private func testClipboardAttachmentPasteConfiguration() throws {
         expect(!report.isValid, "negative delays must fail validation")
         expect(Set(report.issues.map(\.path)) == Set(["defaults.clipboardAttachmentsPasteDelay", "inserts.bad.clipboardAttachmentsPasteDelay"]), "negative delays should report their paths")
     }
+}
+
+private func testClipboardSettingsKeyOrder() throws {
+    let sections = ["scriptsAS", "inserts", "urls", "shortcuts", "scriptsShell"]
+    let action = #"{ "triggerLogic": "or", "action": "a\"b\\c" }"#
+    let insertFields = #""clipboardAttachmentsPaste": null, "clipboardAttachmentsPasteDelay": null"#
+    func section(_ name: String, sorted: Bool) -> String {
+        let fields = sorted
+            ? #""action": "a\"b\\c", "clipboardAttachmentMarkers": null, "# +
+                (name == "inserts" ? insertFields + ", " : "") +
+                #""clipboardContextMarkers": null, "triggerLogic": "or""#
+            : ""
+        let value = sorted ? "{ " + fields + " }" : action
+        return "  \"\(name)\": { \"z\": \(value), \"a\": \(value) }"
+    }
+    let defaults = #"    "watch": "/tmp/watch",\n    "actionDelay": 1.2300e+02,\n    "clipboardAttachmentsPaste": true"#
+    let sortedDefaults = #"    "actionDelay": 1.2300e+02,\n    "clipboardAttachmentMarkers": false,\n    "clipboardAttachmentsPaste": true,\n    "clipboardAttachmentsPasteDelay": 0.3,\n    "clipboardContextMarkers": false,\n    "watch": "/tmp/watch""#
+    func document(_ fields: String, sorted: Bool) -> String {
+        "{\n  \"configVersion\": 3,\n  \"defaults\": {\n" +
+            fields.replacingOccurrences(of: #"\n"#, with: "\n") + "\n  },\n" +
+            sections.map { section($0, sorted: sorted) }.joined(separator: ",\n") + "\n}\n"
+    }
+    let input = Data(document(defaults, sorted: false).utf8)
+    let expected = Data(document(sortedDefaults, sorted: true).utf8)
+    let updated = try AppConfiguration.updatingSettings(in: input)
+    expect(updated == expected, "settings must sort and fill in place while preserving values and section and action order")
+    expect(try AppConfiguration.updatingSettings(in: expected) == nil, "sorted update must be idempotent")
+
+    // All required fields already exist. Sorting must still run.
+    let sortedText = String(decoding: expected, as: UTF8.self)
+    let pair = "    \"actionDelay\": 1.2300e+02,\n    \"clipboardAttachmentMarkers\": false,"
+    let reversed = "    \"clipboardAttachmentMarkers\": false,\n    \"actionDelay\": 1.2300e+02,"
+    expect(sortedText.contains(pair), "sorted fixture contains the test fields")
+    let unsorted = Data(sortedText.replacingOccurrences(of: pair, with: reversed).utf8)
+    expect(try AppConfiguration.updatingSettings(in: unsorted) == expected,
+           "existing settings must sort even when no fields are missing")
 }
 
 private func testCurrentConfigSavePreservesUntouchedActions() throws {
@@ -453,6 +489,7 @@ private struct ConfigurationV3MigrationRegression {
             try testCurrentNoWriteAndBackupFailure()
             try testClipboardMarkerAugmentation()
             try testClipboardAttachmentPasteConfiguration()
+            try testClipboardSettingsKeyOrder()
             try testCurrentConfigSavePreservesUntouchedActions()
             try testRaceSymlinkAndInvalidPreservation()
             print("Configuration v3 migration regression passed")

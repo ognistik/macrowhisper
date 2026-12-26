@@ -117,7 +117,7 @@ folder reappears. It does not create the folder. Changes to the config file
 are watched and valid updates reload while the daemon runs; invalid JSON or
 validation applies the default configuration in memory until the file is fixed.
 On startup, `defaults.autoUpdateConfig` controls whether older configurations
-are migrated and missing clipboard marker and attachment paste settings are added. A current file
-that already contains the settings is left unchanged.
+are migrated, missing clipboard settings are added, and settings within `defaults`
+and each action are sorted alphabetically. A complete, sorted file stays unchanged.
 
 ---
