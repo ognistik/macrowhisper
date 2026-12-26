@@ -385,6 +385,168 @@ private func encoded<T: Encodable>(_ value: T) throws -> Data {
     return try encoder.encode(value)
 }
 
+/// Exercise the same generic HTTP transaction used by the connected editor.
+/// Script source travels as a JSON string throughout, including literal
+/// backslash escapes and real source line breaks.
+private func runScriptActionEditingRegression(
+    port: UInt16,
+    authorization: String,
+    configPath: URL
+) throws {
+    let headers = [
+        "Authorization": authorization,
+        "Origin": "http://127.0.0.1:\(port)",
+        "Content-Type": "application/json"
+    ]
+    func snapshot() throws -> ConfigurationSnapshot {
+        let response = try request(
+            port: port, method: "GET", path: "/api/config",
+            headers: ["Authorization": authorization]
+        )
+        assertTrue(response.status == 200, "script action snapshot is available")
+        return try decode(ConfigurationSnapshot.self, response)
+    }
+    func edit(_ edits: [ConfigurationEdit], revision: ConfigurationRevision) throws -> HTTPTestResponse {
+        try request(
+            port: port, method: "POST", path: "/api/config/edits",
+            headers: headers,
+            body: encoded(EditorEditRequest(expectedRevision: revision, edits: edits))
+        )
+    }
+    func set(_ path: [String], _ value: ConfigurationJSONValue) -> ConfigurationEdit {
+        ConfigurationEdit(path: path, operation: .set, value: value)
+    }
+    func remove(_ path: [String]) -> ConfigurationEdit {
+        ConfigurationEdit(path: path, operation: .remove)
+    }
+
+    let shell = #"""
+    #!/bin/zsh
+    printf '%s\n' '{"pattern":"\\d+","quote":"a\"b"}'
+    echo "{{swResult}}"
+    """#
+    let appleScript = #"""
+    set message to "quoted \"text\" and \\n"
+    return {message, "{{swResult}}"}
+    """#
+    let shortcut = "Open Notes — \"Daily\""
+    let shortcutName = "shortcut.with.dots"
+    let shellName = "shell: \"quoted\""
+    let appleName = "AppleScript / test"
+    let initial = try snapshot()
+    let creation = try edit([
+        set(["shortcuts", shortcutName], .object([
+            "action": .string(shortcut),
+            "nextAction": .string(shellName),
+            "scriptAsync": .boolean(false),
+            "scriptWaitTimeout": .number(0.5)
+        ])),
+        set(["scriptsShell", shellName], .object([
+            "action": .string(shell),
+            "nextAction": .string(appleName),
+            "triggerVoice": .string("run shell"),
+            "restoreClipboard": .boolean(false)
+        ])),
+        set(["scriptsAS", appleName], .object([
+            "action": .string(appleScript),
+            "nextAction": .string("paste"),
+            "scriptAsync": .boolean(false)
+        ]))
+    ], revision: initial.revision)
+    assertTrue(creation.status == 200, "all script action types can be created in one transaction")
+    let created = try decode(ConfigurationSnapshot.self, creation)
+    assertTrue(created.config.shortcuts[shortcutName]?.action == shortcut, "Shortcut payload round trips")
+    assertTrue(created.config.scriptsShell[shellName]?.action == shell, "shell source preserves line breaks, JSON and backslashes")
+    assertTrue(created.config.scriptsAS[appleName]?.action == appleScript, "AppleScript source preserves quotes and escapes")
+    assertTrue(created.config.shortcuts[shortcutName]?.scriptAsync == false, "script async false survives")
+    assertTrue(created.config.scriptsShell[shellName]?.restoreClipboard == false, "script override false survives")
+    assertTrue(created.config.scriptsAS[appleName]?.nextAction == "paste", "cross-group script references survive")
+    let reloaded = try snapshot()
+    assertTrue(reloaded.config.scriptsShell[shellName]?.action == shell, "script source survives a fresh HTTP snapshot")
+    let disk = try JSONSerialization.jsonObject(with: Data(contentsOf: configPath)) as? [String: Any]
+    let diskShells = disk?["scriptsShell"] as? [String: [String: Any]]
+    let diskAppleScripts = disk?["scriptsAS"] as? [String: [String: Any]]
+    assertTrue(diskShells?[shellName]?["action"] as? String == shell, "shell source is stored exactly on disk")
+    assertTrue(diskAppleScripts?[appleName]?["action"] as? String == appleScript, "AppleScript source is stored exactly on disk")
+
+    let bytesBeforeRejection = try Data(contentsOf: configPath)
+    let invalid = try edit([
+        set(["scriptsShell", shellName, "action"], .boolean(false))
+    ], revision: created.revision)
+    assertTrue(invalid.status == 422, "script payload rejects non-string values")
+    let invalidError = try decode(ConfigurationTransactionError.self, invalid)
+    assertTrue(invalidError.code == .typeMismatch && invalidError.path == ["scriptsShell", shellName, "action"], "script validation reports structured paths")
+    let unknownKey = try edit([
+        set(["scriptsShell", "unknown field"], .object([
+            "action": .string(shell),
+            "editorOnly": .string("unsupported")
+        ]))
+    ], revision: created.revision)
+    assertTrue(unknownKey.status == 422, "script action creation preserves the unknown-field guard")
+    let unknownKeyError = try decode(ConfigurationTransactionError.self, unknownKey)
+    assertTrue(unknownKeyError.code == .unknownKey, "unknown script fields return the stable unknownKey code")
+    let unknown = try edit([
+        set(["scriptsAS", appleName, "openWith"], .string("Finder"))
+    ], revision: created.revision)
+    assertTrue(unknown.status == 422, "script actions reject URL-only fields")
+    let missingReference = try edit([
+        set(["shortcuts", shortcutName, "nextAction"], .string("missing action"))
+    ], revision: created.revision)
+    assertTrue(missingReference.status == 422, "script actions reject missing chain targets")
+    let cycle = try edit([
+        set(["scriptsAS", appleName, "nextAction"], .string(shortcutName))
+    ], revision: created.revision)
+    assertTrue(cycle.status == 422, "cross-group script chain cycles are rejected")
+    assertTrue(try Data(contentsOf: configPath) == bytesBeforeRejection, "invalid script edits never change the file")
+    let stale = try edit([set(["scriptsShell", shellName, "action"], .string("stale"))], revision: initial.revision)
+    assertTrue(stale.status == 409, "stale script edits cannot overwrite a newer revision")
+
+    let renamedName = "renamed.shell"
+    let rename = try edit([
+        set(["scriptsShell", renamedName], .object([
+            "action": .string(shell),
+            "nextAction": .string(appleName),
+            "triggerVoice": .string("run shell"),
+            "restoreClipboard": .boolean(false)
+        ])),
+        set(["shortcuts", shortcutName, "nextAction"], .string(renamedName)),
+        remove(["scriptsShell", shellName])
+    ], revision: created.revision)
+    assertTrue(rename.status == 200, "script rename and incoming reference update commit together")
+    let renamed = try decode(ConfigurationSnapshot.self, rename)
+    assertTrue(renamed.config.scriptsShell[shellName] == nil && renamed.config.scriptsShell[renamedName]?.action == shell, "renaming preserves shell source")
+    let duplicateName = "duplicate shell"
+    let duplicate = try edit([
+        set(["scriptsShell", duplicateName], .object([
+            "action": .string(renamed.config.scriptsShell[renamedName]!.action),
+            "nextAction": .string(appleName),
+            "triggerVoice": .string("run shell"),
+            "restoreClipboard": .boolean(false)
+        ]))
+    ], revision: renamed.revision)
+    assertTrue(duplicate.status == 200, "script action duplication commits through the same endpoint")
+    let duplicated = try decode(ConfigurationSnapshot.self, duplicate)
+    assertTrue(duplicated.config.scriptsShell[duplicateName]?.action == shell, "duplicated script source is unchanged")
+    let blockedDelete = try edit([remove(["scriptsShell", renamedName])], revision: duplicated.revision)
+    assertTrue(blockedDelete.status == 422, "deleting a referenced script is rejected")
+    let deletion = try edit([
+        set(["shortcuts", shortcutName, "nextAction"], .null),
+        remove(["scriptsShell", renamedName]),
+        remove(["scriptsShell", duplicateName]),
+        remove(["scriptsAS", appleName]),
+        remove(["shortcuts", shortcutName])
+    ], revision: duplicated.revision)
+    assertTrue(deletion.status == 200, "script actions can be deleted after removing references")
+    let deleted = try decode(ConfigurationSnapshot.self, deletion)
+    assertTrue(
+        deleted.config.shortcuts[shortcutName] == nil &&
+        deleted.config.scriptsShell[renamedName] == nil &&
+        deleted.config.scriptsShell[duplicateName] == nil &&
+        deleted.config.scriptsAS[appleName] == nil,
+        "script deletion removes all requested actions"
+    )
+}
+
 private func runEditorServerDisableRegression(resourceRoot: URL) throws {
     let root = try makeTemporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -1116,6 +1278,12 @@ private func runEditorServerRegression() throws {
     assertTrue(staleResponse.status == 409, "stale revision returns conflict")
     let staleError = try decode(ConfigurationTransactionError.self, staleResponse)
     assertTrue(staleError.code == .staleRevision, "stale response preserves transaction error code")
+
+    try runScriptActionEditingRegression(
+        port: port,
+        authorization: authorization,
+        configPath: configPath
+    )
 
     let foreignOriginResponse = try request(
         port: port,

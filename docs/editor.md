@@ -10,14 +10,14 @@ There is no second editor database.
 
 ## Current scope
 
-The connected, writable slice covers Defaults, Inserts, and URLs:
+The connected editor writes Defaults and all five action types:
 
 | Area | Connected behavior |
 | --- | --- |
 | Defaults | Review shared behavior in concise section summaries, then open one area at a time to change paths, timing, clipboard, recording, and chain controls. Defaults starts fully collapsed whenever you enter it. |
 | Inserts | Create, duplicate, rename, edit, and delete Insert actions; add only the overrides, triggers, conditions, and links that differ from normal behavior. Conditions use plain-language inside/outside choices and can target Payload or an eligible setting that the action explicitly configures. |
 | URLs | Create, duplicate, rename, edit, and delete URL actions. Edit the URL, opening choices, configured overrides, conditions, triggers, and chain links. Conditions label the URL-content target **Payload**, as they do for Inserts. A real line feed is allowed inside the replacement portion of a complete supported placeholder; line breaks elsewhere remain visible for repair and block saving rather than being silently removed. |
-| Shortcuts, Shell, AppleScript | Names and counts come from the authenticated live snapshot, but the type-specific panels remain read-only until their editor slices are implemented. In the standalone Vite preview, these values are fixtures. |
+| Shortcuts, Shell, AppleScript | Create, duplicate, rename, edit, and delete actions. Set Shortcut input or run mode, edit multiline shell or AppleScript source, and configure execution settings, conditions, triggers, and chains. |
 
 To paste captured files after dictation, open **Defaults → Clipboard**. Enable
 **Clipboard attachments**, then **Paste clipboard attachments** under
@@ -63,25 +63,23 @@ sidebar, it moves to the editor heading. Press **⌘K** to reveal the sidebar if
 needed and focus its search without changing scope: at the root
 it searches across all five action groups, and inside a group it searches that
 group's actions. Focusing an empty search leaves the current sidebar contents
-in place. Names from every action group can still appear in the Defaults,
-Insert, and URL pickers.
+in place. Names from every action group can appear in fallback and chain pickers.
 Within each group's unfiltered sidebar list, actions appear alphabetically by
 their stored names, including actions just created or renamed.
 Inside a group, search filters the existing action list once, keeping its
-heading and Back control visible. **New Insert** and **New URL** are available
-before searching in their respective groups; once a query is entered, a divider
+heading and Back control visible. Each group offers a **New** action control
+before searching; once a query is entered, a divider
 takes the creation control's place above the results. Choosing a creation
 control opens a name-only form: a new Insert starts with `{{swResult}}` as its
 payload, and a new URL starts with an empty URL payload. The action is created
-only after the name is submitted. The query and results remain visible after
+only after the name is submitted. New Shortcuts start with `{{swResult}}` input;
+Shell and AppleScript source starts empty. The query and results remain visible after
 selecting an action. Selecting a pinned action
 or root search result keeps the root sidebar open; selecting a group result
 keeps that group list open. Leaving a group clears its search query. An
-unmatched Inserts or URLs search can offer **Create Insert “<query>”** or
-**Create URL “<query>”** when the name is unused across all groups; the creation
-form opens with the name prefilled, and the action is created only after the
-name is submitted. The read-only action groups have no create
-control. Defaults and action pickers keep the
+unmatched group search can offer creation with the query as the name when it is
+unused across all groups. The form opens with the name prefilled, and the action
+is created only after the name is submitted. Defaults and action pickers keep the
 no-action/inheritance choices explicit and support arrow-key selection. In
 action rows, the stored action name is always primary. An action's overflow
 trigger displays only an ellipsis, stays at the top right on narrow screens, and
@@ -92,14 +90,12 @@ stored payload uses `.autoPaste` or `.none`; the detail never replaces the
 stored name. URL actions also show **Do nothing** as secondary template detail
 when the stored payload uses `.none`. Long secondary descriptions stay on one
 truncated line when the row is hovered or reached by keyboard focus; the full
-text is available as a tooltip. Cross-group pickers can link to actions whose type-specific editor is
-still read-only. Manual JSON editing and the existing CLI remain available for
-Shortcut, Shell, and AppleScript actions.
+text is available as a tooltip. Cross-group pickers can link to any action.
 
 Use the Up and Down arrows to move the keyboard highlight through visible
 sidebar entries and Return to open the highlighted destination. At the root,
 this includes Defaults and all five action groups; inside a group, it starts
-with **All sections**, then **New Insert** or **New URL** when shown, followed
+with **All sections**, then the group's **New** control when shown, followed
 by the visible actions. Moving the pointer over a sidebar row clears the
 keyboard highlight. The current page marker stays quieter than the keyboard
 target. Choosing a group focuses its action list; choosing **All sections**
@@ -108,8 +104,8 @@ from there. Choosing an action keeps its row focused on
 desktop; on mobile, the navigation drawer closes and focus moves to the editor
 heading. Escape clears a nonempty query first. Press Escape again with an empty
 query to leave search on desktop or close the drawer and return focus to the
-sidebar toggle at narrow widths. When an Insert or URL action row has keyboard
-focus, Delete or Backspace opens its existing deletion confirmation; these keys do not delete
+sidebar toggle at narrow widths. When an action row has keyboard focus, Delete or Backspace opens its deletion
+confirmation; these keys do not delete
 while typing in search or another field. Use the plain number keys to browse
 the rail: **0** returns to the root **All sections** view without opening
 Defaults; **1–5** open the Inserts, URLs, Shortcuts, Shell, and AppleScript
@@ -218,6 +214,42 @@ from `.none`. When a URL action has no configured overrides, its Action
 settings section says **No settings added** and keeps the Add setting control
 available. Its subtitle is **Add opening choices or override Defaults for this
 action.**
+
+### Shortcut, Shell, and AppleScript payloads
+
+For a Shortcut, choose **Run with input**, **Run without input**, or **Do nothing**.
+The input is a template sent to the Shortcut named by the action. Empty or
+whitespace-only input skips the Shortcut. **Run without
+input** stores `.run` and keeps conditions available. Renaming or duplicating a
+Shortcut action changes the exact macOS Shortcut name it invokes; it does not
+rename or copy the Shortcut in the Shortcuts app.
+
+Switching away from custom input or code keeps a temporary copy in this tab.
+Switch back to restore it. Reloading the page clears the temporary copy.
+
+For Shell, choose **Run a command** or **Do nothing**. For AppleScript, choose
+**Run AppleScript** or **Do nothing**. The monospaced multiline fields preserve
+source lines, quotes, backslashes, and language escapes as entered. The shell
+runs through `/bin/bash -c` and AppleScript through `osascript -e`. Static source
+stays literal, including `\n`; the editor handles JSON serialization on save.
+
+The placeholder toolbar and occurrence inspector are available in custom input
+and source. **Default** escaping follows the action type, **JSON string** uses
+JSON string escaping, and **Raw** leaves the value unchanged. Shell escaping
+handles backslashes, double quotes, backticks, and dollar signs. Place shell
+placeholders inside double quotes when passing a value as one argument, and
+review the surrounding command for the intended quoting. Single quotes and
+other shell syntax are not automatically escaped. AppleScript escaping handles
+backslashes and double quotes, so place ordinary placeholders inside AppleScript
+string quotes. Use `raw:` deliberately when a placeholder supplies source code.
+See [escaping rules](placeholders-and-context.md#escaping-rules) for details.
+
+**Run asynchronously** and **Script wait timeout** inherit from Defaults unless
+explicitly overridden. The built-in values are asynchronous execution and three
+seconds. With asynchronous execution off, Macrowhisper waits up to the timeout
+and can pass nonempty standard output to a later action through
+`{{actionResult}}`. Runtime waits at least 0.1 seconds. **Do nothing** stores
+`.none` and retains the other saved settings for when custom content is restored.
 
 ## Open the editor
 
@@ -446,10 +478,10 @@ values retain their JSON meaning:
   after visiting another action. Reloading the editor clears this temporary
   recovery value.
 
-Action names are unique across all five action groups. Insert rename updates
+Action names are unique across all five action groups. Renaming any action updates
 inbound `activeAction` and `nextAction` references in the same transaction.
 **Save name**
-and navigation away from a renamed Insert wait for its pending field saves and
+and navigation away from a renamed action wait for its pending field saves and
 resolve dirty drafts before sending the rename. A failed or conflicted field
 save leaves the draft available for Retry, Revert, or conflict review and holds
 the rename until that draft is resolved. Rename
@@ -462,7 +494,7 @@ recently used configurations that still have pins; removing the last pin
 removes that configuration from this history. A temporarily unavailable file
 does not erase its pins. If an action was removed from a configuration while
 the editor was elsewhere, its pin is removed after that configuration and its
-valid action list load again. Renaming an Insert in the editor keeps its pin.
+valid action list load again. Renaming an action in the editor keeps its pin.
 Any Insert,
 including an `.autoPaste` action, can be deleted. When a deleted Insert is
 still referenced, the confirmation lists the affected settings and clears
@@ -470,10 +502,9 @@ those fallback and chain links in the same transaction as the deletion.
 Affected chains stop at the referring action, the Default next action becomes
 **No next action**, and the Default fallback becomes **No fallback**.
 
-URL actions use the same globally unique names and cross-group reference rules.
-Rename updates inbound `activeAction` and `nextAction` links. Deleting a URL
-action confirms any affected settings, then clears those links and removes the
-action in one transaction.
+URL, Shortcut, Shell, and AppleScript actions use the same name and reference
+rules. Deleting any action confirms affected settings, then clears inbound links
+and removes the action in one transaction.
 
 The Insert overview presents the configured behavior in an **Effective
 behavior** summary with five labeled segments: **Triggers**, **Payload**,
@@ -487,8 +518,8 @@ and choosing another action resets the set. Opening a settings section shows
 configured entries first and offers an explicit Add
 control for another exception. Conditions offer **Payload** plus eligible
 settings that this action explicitly configures; inherited-only settings do not
-appear in that menu. **Payload** is the content target for both Inserts and
-URLs; setting targets are ordered alphabetically by their displayed labels. A
+appear in that menu. **Payload** is the content target for every action type; setting targets are
+ordered alphabetically by their displayed labels. A
 newly added override or condition asks for an explicit
 value before it changes the configuration. Its choices identify the value that
 currently comes from **Defaults**, but choosing that value still saves an
@@ -575,14 +606,15 @@ then saves it as `\n` and collapses that placeholder back to one line. An
 unfinished placeholder remains ordinary multiline text until its closing
 braces are present. When the configuration is saved, JSON adds its own
 escaping automatically; users never need to type JSON's extra backslashes into
-the editor. URL replacement inspectors use the same newline syntax; see
+the editor. URL and script replacement inspectors use the same newline syntax; see
 [replacement line breaks](placeholders-and-context.md#escapes-and-replacement-line-breaks).
 The inspector source selector uses the same built-in and direct Date choices as
 the insertion menu. Custom metadata keys, dot paths, and XML tags appear as
 fixed source identities: changing the source remains a deliberate raw-text
 edit, while the inspector still offers the same transform and replacement
-controls. `raw:` and `json:` prefixes are preserved through inspector edits and
-remain manually editable in the payload. Optional indexes for action results
+controls. `raw:` and `json:` prefixes are preserved through inspector edits. Shortcut,
+Shell, and AppleScript inspectors also offer an **Escaping** choice for these
+prefixes; other payloads can be edited directly. Optional indexes for action results
 and recording folders accept only digits; an invalid hand-written value stays
 intact and is flagged until corrected. Structurally unsupported syntax stays
 visible as an exact raw occurrence and is never rewritten by the visual
@@ -656,8 +688,6 @@ installation.
 
 ## Limitations
 
-Shortcut, Shell, and AppleScript type-specific editing is the next editor
-slice. Until that work lands, use the [action reference](actions.md) and the
-canonical JSON file or CLI for those actions. The editor also does not execute
-actions, preview private runtime context, or replace manual validation and
-backup practices.
+The editor does not execute actions or preview private runtime context. Keep
+using the [action reference](actions.md) for runtime behavior and maintain your
+usual validation and backup practices.

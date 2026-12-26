@@ -100,10 +100,8 @@ recoverable. While disabled, `-e` and `-eu` report that editor hosting is
 disabled.
 
 The editor is bound to `127.0.0.1` when enabled and writes Defaults, Inserts,
-and URLs. In connected mode, Shortcut, Shell, and AppleScript names come from
-the live snapshot but their type-specific panels remain read-only; use the
-canonical JSON file or the CLI for those action types. The separate Vite
-preview remains fixture-backed throughout.
+URLs, Shortcuts, Shell, and AppleScript actions. The separate Vite preview
+uses synthetic fixtures and never writes the configuration file.
 See the [local configuration editor guide](docs/editor.md) for sessions,
 conflicts, invalid files, the complete scope, and advanced port commands.
 A new browser tab needs a fresh `-e` or `-eu` link. `-e` aliases `--editor`;
@@ -226,9 +224,8 @@ macrowhisper --mute-triggers 10m     # mute triggers temporarily
 For a fresh transcription, use [`--transcribe`](docs/cli-reference.md#transcribe-audio) alone, with a recording index or folder, or with an audio path such as `~/Desktop/interview.mp3`. It opens the audio in Superwhisper directly. The Superwhisper CLI is optional.
 
 The local configuration editor connects to the running daemon through a fresh
-same-user authenticated link. Defaults, Inserts, and URLs are connected and
-writable; Shortcuts, Shell, and AppleScript are live-snapshot-backed but their
-type-specific panels remain read-only. See the [editor guide](docs/editor.md) for the live workflow
+same-user authenticated link. Defaults and all five action types are editable.
+See the [editor guide](docs/editor.md) for the live workflow
 and the [prototype guide](docs/development/web-editor-prototype.md) to review
 the synthetic fixtures without a daemon.
 

@@ -74,9 +74,8 @@ src/
 ```
 
 The root `editor/` directory contains the React/TypeScript configuration
-interface. Its connected slice serves and edits Defaults, Inserts, and URLs
-through the daemon; Shortcut, Shell, and AppleScript names come from the live
-snapshot while their type-specific panels remain read-only. The standalone
+interface. Its connected editor serves and edits Defaults and all five action
+types through the daemon. The standalone
 Vite preview is fixture-backed. `npm --prefix editor run build` writes static assets to
 `.build/editor`; the daemon never runs Vite. See the [user editor guide](../editor.md)
 and [prototype guide](web-editor-prototype.md).
@@ -141,7 +140,7 @@ Release and installation packaging move that same resource tree into
 - Preserves schema references and normalizes persisted config values
 - Reports detailed validation issues for `--validate-config`
 - Owns serialized configuration transactions used by CLI edits and the connected editor
-- Supplies revision-checked, typed snapshots and edits to the connected Defaults/Insert/URL editor while preserving invalid-file fallback state separately
+- Supplies revision-checked, typed snapshots and edits to the connected editor while preserving invalid-file fallback state separately
 - Separates disk validation and revision checks from runtime fallback loading
 
 ### 3. Recording / Watcher Pipeline
@@ -258,10 +257,10 @@ Release and installation packaging move that same resource tree into
 ### 8. Frontend editor
 
 #### [editor/src/App.tsx](../../editor/src/App.tsx) and [editor/src/store/apiStore.ts](../../editor/src/store/apiStore.ts)
-- Render Defaults, the complete Insert lifecycle, and URL actions against the shared `EditorStore` contract
+- Render Defaults and all five action types against the shared `EditorStore` contract
 - Use the live API adapter for a credential-bearing daemon URL and the fixture adapter for disconnected/prototype review
 - Queue mutations per tab, save choices immediately, and save text controls on blur while retaining dirty drafts on failure or conflict
-- Keep Shortcut, Shell, and AppleScript type-specific screens read-only in connected mode until their editors land; URL editing includes URL-specific opening choices and a value-preserving template field. Vite-preview data remains fixture-backed.
+- Provide type-specific payload controls, including URL opening choices, Shortcut run modes, and multiline script source. Vite-preview data remains fixture-backed.
 - Poll authenticated snapshots so clean fields can follow external changes without replacing dirty drafts
 - Start and poll native folder selection in connected mode while keeping the fixture preview explicitly non-filesystem-backed
 

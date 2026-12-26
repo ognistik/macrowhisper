@@ -251,11 +251,14 @@ Examples:
 
 ### Shell actions
 
-Shell actions run Terminal commands.
+Shell actions run commands with Bash. Put ordinary text placeholders inside
+double quotes so that the [default shell escaping](editor.md#shortcut-shell-and-applescript-payloads)
+applies in the intended context. In the editor, type the quotes directly.
+The examples below escape them for JSON.
 
 | Field | Type | Typical values | Notes |
 | --- | --- | --- | --- |
-| `action` | string | `"echo '{{swResult}}' \| pbcopy"`, `".none"` | The shell command to run. |
+| `action` | string | `"echo \"{{swResult}}\" \| pbcopy"`, `".none"` | The shell command to run. |
 
 By default, shell actions launch asynchronously. If you want Macrowhisper to wait for completion before continuing, set `scriptAsync: false`.
 
@@ -263,7 +266,7 @@ Examples:
 
 ```json
 "copyResult": {
-  "action": "echo '{{swResult}}' | pbcopy",
+  "action": "echo \"{{swResult}}\" | pbcopy",
   "restoreClipboard": false,
   "triggerVoice": "copy result"
 }
@@ -271,7 +274,7 @@ Examples:
 
 ```json
 "logMode": {
-  "action": "echo 'Mode: {{modeName}} | Text: {{swResult}}' >> ~/Desktop/mw-log.txt"
+  "action": "echo \"Mode: {{modeName}} | Text: {{swResult}}\" >> ~/Desktop/mw-log.txt"
 }
 ```
 
@@ -294,6 +297,9 @@ Example:
 ```
 
 Context placeholders are escaped differently depending on action type. See [Escaping Rules](placeholders-and-context.md#escaping-rules).
+The [local editor](editor.md#shortcut-shell-and-applescript-payloads) provides
+run modes, multiline source editing, and placeholder escaping choices for
+these action types.
 
 ---
 

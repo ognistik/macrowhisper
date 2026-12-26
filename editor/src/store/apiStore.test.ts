@@ -299,7 +299,7 @@ describe('ApiStore', () => {
     const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
     await store.start()
 
-    await store.renameInsert('oldName', 'new.name')
+    await store.renameAction('inserts', 'oldName', 'new.name')
     const body = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { expectedRevision: Revision; edits: Edit[] }
     expect(body.expectedRevision).toEqual(revision)
     expect(body.edits).toEqual([
@@ -320,7 +320,7 @@ describe('ApiStore', () => {
       })))
     const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
     await store.start()
-    await store.deleteInsert('oldName')
+    await store.deleteAction('inserts', 'oldName')
     const body = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { expectedRevision: Revision; edits: Edit[] }
     expect(body.expectedRevision).toEqual(revision)
     expect(body.edits).toEqual([
@@ -340,7 +340,7 @@ describe('ApiStore', () => {
     await store.start()
 
     const action = { action: 'myapp://search?q=already%20encoded&term={{swResult}}', openWith: '', openBackground: false }
-    await store.createUrl('search', action)
+    await store.createAction('urls', 'search', action)
     const body = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { edits: Edit[] }
     expect(body.edits).toEqual([{ path: ['urls', 'search'], operation: 'set', value: action }])
     store.dispose()
@@ -358,7 +358,7 @@ describe('ApiStore', () => {
     const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
     await store.start()
 
-    await store.renameUrl('open', 'renamed')
+    await store.renameAction('urls', 'open', 'renamed')
     const body = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { edits: Edit[] }
     expect(body.edits).toEqual([
       { path: ['urls', 'renamed'], operation: 'set', value: { action: 'https://example.test', nextAction: 'oldName' } },
@@ -381,12 +381,36 @@ describe('ApiStore', () => {
     const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
     await store.start()
 
-    await store.deleteUrl('open')
+    await store.deleteAction('urls', 'open')
     const body = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { edits: Edit[] }
     expect(body.edits).toEqual([
       { path: ['inserts', 'other', 'nextAction'], operation: 'set', value: '' },
       { path: ['defaults', 'activeAction'], operation: 'set', value: '' },
       { path: ['urls', 'open'], operation: 'remove' },
+    ])
+    store.dispose()
+  })
+
+  it('sends script lifecycle edits with literal source and cross-group references', async () => {
+    const payload = snapshotPayload()
+    const config = payload.config as Record<string, Record<string, unknown>>
+    const source = { action: 'tell application "Notes"\n  display dialog "{{swResult}}"\nend tell', scriptAsync: false, scriptWaitTimeout: 0 }
+    config.scriptsAS = { 'old.script': source }
+    ;(config.inserts.other as Record<string, unknown>).nextAction = 'old.script'
+    config.defaults.activeAction = 'old.script'
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(payload))
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload({ revision: { ...revision, version: 4 } })))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
+    await store.start()
+    await store.renameAction('scriptsAS', 'old.script', 'new.script')
+    const body = JSON.parse(fetchMock.mock.calls[1][1].body as string) as { expectedRevision: Revision; edits: Edit[] }
+    expect(body.expectedRevision).toEqual(revision)
+    expect(body.edits).toEqual([
+      { path: ['scriptsAS', 'new.script'], operation: 'set', value: source },
+      { path: ['inserts', 'other', 'nextAction'], operation: 'set', value: 'new.script' },
+      { path: ['defaults', 'activeAction'], operation: 'set', value: 'new.script' },
+      { path: ['scriptsAS', 'old.script'], operation: 'remove' },
     ])
     store.dispose()
   })

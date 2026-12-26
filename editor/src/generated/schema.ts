@@ -829,9 +829,677 @@ export const urlSchema = {
   }
 } as const
 
+export const shortcutSchema = {
+  "icon": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Custom icon for this action. null or omitted = inherit defaults.icon. Empty string = explicit no icon.",
+    "examples": [
+      "🎤",
+      "📝",
+      "⚡",
+      "🔗",
+      "",
+      null
+    ],
+    "default": null
+  },
+  "moveTo": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Where to move the recording folder after processing. Only the final executed action's value controls a chain. null or omitted = inherit defaults.moveTo; an explicit empty string keeps the folder in place even when defaults.moveTo is nonempty; a nonempty path moves it and '.delete' deletes it. '.none' is reserved for action templates and is not a moveTo value.",
+    "examples": [
+      "~/Documents/processed-recordings",
+      "/Users/username/Archive",
+      ".delete",
+      "",
+      null
+    ],
+    "default": null
+  },
+  "simEsc": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Simulate ESC key for this action. null = use global default, true/false = explicit override.",
+    "default": null
+  },
+  "actionDelay": {
+    "type": [
+      "number",
+      "null"
+    ],
+    "description": "Custom delay in seconds before executing this action. null = use global default, number = explicit override.",
+    "minimum": 0,
+    "default": null
+  },
+  "restoreClipboard": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboard restoration setting for this action. null = use global default, true/false = explicit override.",
+    "default": null
+  },
+  "restoreClipboardDelay": {
+    "type": [
+      "number",
+      "null"
+    ],
+    "description": "Override clipboard restore delay for this action (seconds). null = use defaults.restoreClipboardDelay.",
+    "minimum": 0,
+    "default": null
+  },
+  "clipboardStacking": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboard operation stacking for this action and its chain. null or omitted = use defaults.clipboardStacking; true numbers even one text item with XML tags and accumulates eligible clipboard text and attachment operations; false lets the most recent eligible operation control both outputs.",
+    "default": null
+  },
+  "clipboardAttachments": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override native clipboard attachment handoff for this action and its chain. null or omitted = use defaults.clipboardAttachments; true enables supported file/image handoff independently of clipboardContext placeholder use; false keeps the existing text-only behavior.",
+    "default": null
+  },
+  "clipboardAttachmentMarkers": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "default": null
+  },
+  "clipboardContextMarkers": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "default": null
+  },
+  "nextAction": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Action name to execute after this action completes. For the first chain step only, null or omitted inherits defaults.nextAction. Later steps use only their own nextAction. Empty string = explicit no next action.",
+    "default": null
+  },
+  "triggerVoice": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Voice trigger patterns. Plain phrases match and strip at the beginning; prefix a phrase with '*' to match and strip it at the end. Use '!' first for exceptions (for example '!*cancel'), and '|' for multiple triggers. Literal phrases are case-insensitive and ignore trailing punctuation written in the configuration. Suffix stripping preserves existing sentence-ending punctuation or transfers the matched transcript's terminal punctuation after removing connector punctuation. Wrap in '==' (e.g., '==^google this\\.?$==') to enable full regex matching without stripping. Use regex flags (for example '(?-i)') in raw regex to force case-sensitive matching. Empty string, null, or omit means no trigger.",
+    "examples": [
+      "!all but this",
+      "email|mail",
+      "*send it|!*cancel",
+      "==^search\\s+(.+)$==",
+      "==(?-i)^Exact Case$==",
+      ""
+    ],
+    "default": null
+  },
+  "triggerApps": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Regex pattern for application trigger matching (app name or bundle ID). Use '!' prefix for exceptions and '|' for multiple triggers. Matching is case-insensitive by default; prefix a pattern with '(?-i)' to force case-sensitive matching. null or empty string means no trigger.",
+    "examples": [
+      "com.apple.mail",
+      "Mail|Notes",
+      "^com\\.apple\\.",
+      "",
+      null
+    ],
+    "default": null
+  },
+  "triggerModes": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Regex pattern for Superwhisper mode trigger matching. Use '!' prefix for exceptions and '|' for multiple triggers. Matching is case-insensitive by default; prefix a pattern with '(?-i)' to force case-sensitive matching. A configured mode trigger does not match when the recording has no modeName or an empty modeName, including exception-only rules. null or empty string means no trigger.",
+    "examples": [
+      "email",
+      "writing|notes",
+      "^(Email|Messages)$",
+      "",
+      null
+    ],
+    "default": null
+  },
+  "triggerUrls": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Active URL trigger patterns. Use '|' for multiple tokens and '!' prefix for exceptions; '*' wildcards are unsupported. Tokens without scheme (for example 'google.com' or 'www.google.com/docs') match by host suffix and include subdomains. Tokens with 'http://' or 'https://' use exact-host matching; the scheme is ignored and an explicitly supplied port must match. Path/query suffixes are case-insensitive prefixes. Invalid tokens are skipped when another valid token can match; an all-invalid list does not match. null, empty string, or omitted means no URL trigger.",
+    "examples": [
+      "google.com",
+      "www.google.com/docs",
+      "https://google.com",
+      "https://www.google.com/other",
+      "!internal.example.com|google.com",
+      ""
+    ],
+    "default": null
+  },
+  "triggerLogic": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Logic for combining multiple triggers. Use 'and' or 'or' (case-insensitive); null defaults to 'or'. Other values fail Macrowhisper configuration validation and are rejected by the schema.",
+    "pattern": "^([Aa][Nn][Dd]|[Oo][Rr])$",
+    "default": "or"
+  },
+  "action": {
+    "type": "string",
+    "description": "Input to pass to the shortcut with placeholder support (including {{appVocabulary}}). Use '.run' to execute the shortcut without input. Empty string skips payload. '.none' applies no-op template behavior (different from empty string).",
+    "examples": [
+      "{{swResult}}",
+      "Process this: {{result}}",
+      "App terms: {{appVocabulary}}",
+      ".run",
+      ".none",
+      ""
+    ]
+  },
+  "inputCondition": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Conditional option gate for shortcut actions. Pipe-separated tokens, optional '!' negation. Allowed tokens: restoreClipboard, restoreClipboardDelay, simEsc, nextAction, moveTo, action, actionDelay, scriptAsync, scriptWaitTimeout. Strict format: case-sensitive, no whitespace. Empty string, null, or omitted disables conditioning.",
+    "examples": [
+      "",
+      "restoreClipboard|nextAction",
+      "!action|!simEsc"
+    ],
+    "default": null
+  },
+  "scriptAsync": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override async execution for this shortcut action. null = use defaults.scriptAsync.",
+    "default": null
+  },
+  "scriptWaitTimeout": {
+    "type": [
+      "number",
+      "null"
+    ],
+    "description": "Override timeout in seconds when scriptAsync is false for this shortcut action. null = use defaults.scriptWaitTimeout.",
+    "minimum": 0,
+    "default": null
+  }
+} as const
+
+export const shellSchema = {
+  "icon": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Custom icon for this action. null or omitted = inherit defaults.icon. Empty string = explicit no icon.",
+    "examples": [
+      "🎤",
+      "📝",
+      "⚡",
+      "🔗",
+      "",
+      null
+    ],
+    "default": null
+  },
+  "moveTo": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Where to move the recording folder after processing. Only the final executed action's value controls a chain. null or omitted = inherit defaults.moveTo; an explicit empty string keeps the folder in place even when defaults.moveTo is nonempty; a nonempty path moves it and '.delete' deletes it. '.none' is reserved for action templates and is not a moveTo value.",
+    "examples": [
+      "~/Documents/processed-recordings",
+      "/Users/username/Archive",
+      ".delete",
+      "",
+      null
+    ],
+    "default": null
+  },
+  "simEsc": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Simulate ESC key for this action. null = use global default, true/false = explicit override.",
+    "default": null
+  },
+  "actionDelay": {
+    "type": [
+      "number",
+      "null"
+    ],
+    "description": "Custom delay in seconds before executing this action. null = use global default, number = explicit override.",
+    "minimum": 0,
+    "default": null
+  },
+  "restoreClipboard": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboard restoration setting for this action. null = use global default, true/false = explicit override.",
+    "default": null
+  },
+  "restoreClipboardDelay": {
+    "type": [
+      "number",
+      "null"
+    ],
+    "description": "Override clipboard restore delay for this action (seconds). null = use defaults.restoreClipboardDelay.",
+    "minimum": 0,
+    "default": null
+  },
+  "clipboardStacking": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboard operation stacking for this action and its chain. null or omitted = use defaults.clipboardStacking; true numbers even one text item with XML tags and accumulates eligible clipboard text and attachment operations; false lets the most recent eligible operation control both outputs.",
+    "default": null
+  },
+  "clipboardAttachments": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override native clipboard attachment handoff for this action and its chain. null or omitted = use defaults.clipboardAttachments; true enables supported file/image handoff independently of clipboardContext placeholder use; false keeps the existing text-only behavior.",
+    "default": null
+  },
+  "clipboardAttachmentMarkers": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "default": null
+  },
+  "clipboardContextMarkers": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "default": null
+  },
+  "nextAction": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Action name to execute after this action completes. For the first chain step only, null or omitted inherits defaults.nextAction. Later steps use only their own nextAction. Empty string = explicit no next action.",
+    "default": null
+  },
+  "triggerVoice": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Voice trigger patterns. Plain phrases match and strip at the beginning; prefix a phrase with '*' to match and strip it at the end. Use '!' first for exceptions (for example '!*cancel'), and '|' for multiple triggers. Literal phrases are case-insensitive and ignore trailing punctuation written in the configuration. Suffix stripping preserves existing sentence-ending punctuation or transfers the matched transcript's terminal punctuation after removing connector punctuation. Wrap in '==' (e.g., '==^google this\\.?$==') to enable full regex matching without stripping. Use regex flags (for example '(?-i)') in raw regex to force case-sensitive matching. Empty string, null, or omit means no trigger.",
+    "examples": [
+      "!all but this",
+      "email|mail",
+      "*send it|!*cancel",
+      "==^search\\s+(.+)$==",
+      "==(?-i)^Exact Case$==",
+      ""
+    ],
+    "default": null
+  },
+  "triggerApps": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Regex pattern for application trigger matching (app name or bundle ID). Use '!' prefix for exceptions and '|' for multiple triggers. Matching is case-insensitive by default; prefix a pattern with '(?-i)' to force case-sensitive matching. null or empty string means no trigger.",
+    "examples": [
+      "com.apple.mail",
+      "Mail|Notes",
+      "^com\\.apple\\.",
+      "",
+      null
+    ],
+    "default": null
+  },
+  "triggerModes": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Regex pattern for Superwhisper mode trigger matching. Use '!' prefix for exceptions and '|' for multiple triggers. Matching is case-insensitive by default; prefix a pattern with '(?-i)' to force case-sensitive matching. A configured mode trigger does not match when the recording has no modeName or an empty modeName, including exception-only rules. null or empty string means no trigger.",
+    "examples": [
+      "email",
+      "writing|notes",
+      "^(Email|Messages)$",
+      "",
+      null
+    ],
+    "default": null
+  },
+  "triggerUrls": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Active URL trigger patterns. Use '|' for multiple tokens and '!' prefix for exceptions; '*' wildcards are unsupported. Tokens without scheme (for example 'google.com' or 'www.google.com/docs') match by host suffix and include subdomains. Tokens with 'http://' or 'https://' use exact-host matching; the scheme is ignored and an explicitly supplied port must match. Path/query suffixes are case-insensitive prefixes. Invalid tokens are skipped when another valid token can match; an all-invalid list does not match. null, empty string, or omitted means no URL trigger.",
+    "examples": [
+      "google.com",
+      "www.google.com/docs",
+      "https://google.com",
+      "https://www.google.com/other",
+      "!internal.example.com|google.com",
+      ""
+    ],
+    "default": null
+  },
+  "triggerLogic": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Logic for combining multiple triggers. Use 'and' or 'or' (case-insensitive); null defaults to 'or'. Other values fail Macrowhisper configuration validation and are rejected by the schema.",
+    "pattern": "^([Aa][Nn][Dd]|[Oo][Rr])$",
+    "default": "or"
+  },
+  "action": {
+    "type": "string",
+    "title": "Shell Command",
+    "description": "Shell command with placeholder support (including {{appVocabulary}}) and proper escaping. Empty string skips payload. '.none' applies no-op template behavior (different from empty string).",
+    "examples": [
+      "echo '{{swResult}}' | pbcopy",
+      "echo '{{appVocabulary}}'",
+      "curl -X POST 'https://api.example.com' -d '{{json:swResult}}'",
+      "osascript -e 'display notification \"{{result}}\"'",
+      ".none",
+      ""
+    ]
+  },
+  "inputCondition": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Conditional option gate for shell actions. Pipe-separated tokens, optional '!' negation. Allowed tokens: restoreClipboard, restoreClipboardDelay, simEsc, nextAction, moveTo, action, actionDelay, scriptAsync, scriptWaitTimeout. Strict format: case-sensitive, no whitespace. Empty string, null, or omitted disables conditioning.",
+    "examples": [
+      "",
+      "simEsc|actionDelay",
+      "!action|!restoreClipboard"
+    ],
+    "default": null
+  },
+  "scriptAsync": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override async execution for this shell action. null = use defaults.scriptAsync.",
+    "default": null
+  },
+  "scriptWaitTimeout": {
+    "type": [
+      "number",
+      "null"
+    ],
+    "description": "Override timeout in seconds when scriptAsync is false for this shell action. null = use defaults.scriptWaitTimeout.",
+    "minimum": 0,
+    "default": null
+  }
+} as const
+
+export const appleScriptSchema = {
+  "icon": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Custom icon for this action. null or omitted = inherit defaults.icon. Empty string = explicit no icon.",
+    "examples": [
+      "🎤",
+      "📝",
+      "⚡",
+      "🔗",
+      "",
+      null
+    ],
+    "default": null
+  },
+  "moveTo": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Where to move the recording folder after processing. Only the final executed action's value controls a chain. null or omitted = inherit defaults.moveTo; an explicit empty string keeps the folder in place even when defaults.moveTo is nonempty; a nonempty path moves it and '.delete' deletes it. '.none' is reserved for action templates and is not a moveTo value.",
+    "examples": [
+      "~/Documents/processed-recordings",
+      "/Users/username/Archive",
+      ".delete",
+      "",
+      null
+    ],
+    "default": null
+  },
+  "simEsc": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Simulate ESC key for this action. null = use global default, true/false = explicit override.",
+    "default": null
+  },
+  "actionDelay": {
+    "type": [
+      "number",
+      "null"
+    ],
+    "description": "Custom delay in seconds before executing this action. null = use global default, number = explicit override.",
+    "minimum": 0,
+    "default": null
+  },
+  "restoreClipboard": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboard restoration setting for this action. null = use global default, true/false = explicit override.",
+    "default": null
+  },
+  "restoreClipboardDelay": {
+    "type": [
+      "number",
+      "null"
+    ],
+    "description": "Override clipboard restore delay for this action (seconds). null = use defaults.restoreClipboardDelay.",
+    "minimum": 0,
+    "default": null
+  },
+  "clipboardStacking": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboard operation stacking for this action and its chain. null or omitted = use defaults.clipboardStacking; true numbers even one text item with XML tags and accumulates eligible clipboard text and attachment operations; false lets the most recent eligible operation control both outputs.",
+    "default": null
+  },
+  "clipboardAttachments": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override native clipboard attachment handoff for this action and its chain. null or omitted = use defaults.clipboardAttachments; true enables supported file/image handoff independently of clipboardContext placeholder use; false keeps the existing text-only behavior.",
+    "default": null
+  },
+  "clipboardAttachmentMarkers": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "default": null
+  },
+  "clipboardContextMarkers": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "default": null
+  },
+  "nextAction": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Action name to execute after this action completes. For the first chain step only, null or omitted inherits defaults.nextAction. Later steps use only their own nextAction. Empty string = explicit no next action.",
+    "default": null
+  },
+  "triggerVoice": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Voice trigger patterns. Plain phrases match and strip at the beginning; prefix a phrase with '*' to match and strip it at the end. Use '!' first for exceptions (for example '!*cancel'), and '|' for multiple triggers. Literal phrases are case-insensitive and ignore trailing punctuation written in the configuration. Suffix stripping preserves existing sentence-ending punctuation or transfers the matched transcript's terminal punctuation after removing connector punctuation. Wrap in '==' (e.g., '==^google this\\.?$==') to enable full regex matching without stripping. Use regex flags (for example '(?-i)') in raw regex to force case-sensitive matching. Empty string, null, or omit means no trigger.",
+    "examples": [
+      "!all but this",
+      "email|mail",
+      "*send it|!*cancel",
+      "==^search\\s+(.+)$==",
+      "==(?-i)^Exact Case$==",
+      ""
+    ],
+    "default": null
+  },
+  "triggerApps": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Regex pattern for application trigger matching (app name or bundle ID). Use '!' prefix for exceptions and '|' for multiple triggers. Matching is case-insensitive by default; prefix a pattern with '(?-i)' to force case-sensitive matching. null or empty string means no trigger.",
+    "examples": [
+      "com.apple.mail",
+      "Mail|Notes",
+      "^com\\.apple\\.",
+      "",
+      null
+    ],
+    "default": null
+  },
+  "triggerModes": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Regex pattern for Superwhisper mode trigger matching. Use '!' prefix for exceptions and '|' for multiple triggers. Matching is case-insensitive by default; prefix a pattern with '(?-i)' to force case-sensitive matching. A configured mode trigger does not match when the recording has no modeName or an empty modeName, including exception-only rules. null or empty string means no trigger.",
+    "examples": [
+      "email",
+      "writing|notes",
+      "^(Email|Messages)$",
+      "",
+      null
+    ],
+    "default": null
+  },
+  "triggerUrls": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Active URL trigger patterns. Use '|' for multiple tokens and '!' prefix for exceptions; '*' wildcards are unsupported. Tokens without scheme (for example 'google.com' or 'www.google.com/docs') match by host suffix and include subdomains. Tokens with 'http://' or 'https://' use exact-host matching; the scheme is ignored and an explicitly supplied port must match. Path/query suffixes are case-insensitive prefixes. Invalid tokens are skipped when another valid token can match; an all-invalid list does not match. null, empty string, or omitted means no URL trigger.",
+    "examples": [
+      "google.com",
+      "www.google.com/docs",
+      "https://google.com",
+      "https://www.google.com/other",
+      "!internal.example.com|google.com",
+      ""
+    ],
+    "default": null
+  },
+  "triggerLogic": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Logic for combining multiple triggers. Use 'and' or 'or' (case-insensitive); null defaults to 'or'. Other values fail Macrowhisper configuration validation and are rejected by the schema.",
+    "pattern": "^([Aa][Nn][Dd]|[Oo][Rr])$",
+    "default": "or"
+  },
+  "action": {
+    "type": "string",
+    "title": "AppleScript Code",
+    "description": "AppleScript code with placeholder support (including {{appVocabulary}}) and proper quote escaping. Empty string skips payload. '.none' applies no-op template behavior (different from empty string).",
+    "examples": [
+      "tell application \"TextEdit\" to make new document with properties {text:\"{{json:swResult}}\"}",
+      "tell application \"Keyboard Maestro Engine\" to do script \"Sample Macro\" with parameter \"{{swResult}}\"",
+      "tell application \"Notes\" to activate -- {{appVocabulary}}",
+      "{{raw:swResult}}",
+      ".none",
+      ""
+    ]
+  },
+  "inputCondition": {
+    "type": [
+      "string",
+      "null"
+    ],
+    "description": "Conditional option gate for AppleScript actions. Pipe-separated tokens, optional '!' negation. Allowed tokens: restoreClipboard, restoreClipboardDelay, simEsc, nextAction, moveTo, action, actionDelay, scriptAsync, scriptWaitTimeout. Strict format: case-sensitive, no whitespace. Empty string, null, or omitted disables conditioning.",
+    "examples": [
+      "",
+      "nextAction|moveTo",
+      "!simEsc|!action"
+    ],
+    "default": null
+  },
+  "scriptAsync": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override async execution for this AppleScript action. null = use defaults.scriptAsync.",
+    "default": null
+  },
+  "scriptWaitTimeout": {
+    "type": [
+      "number",
+      "null"
+    ],
+    "description": "Override timeout in seconds when scriptAsync is false for this AppleScript action. null = use defaults.scriptWaitTimeout.",
+    "minimum": 0,
+    "default": null
+  }
+} as const
+
 export type DefaultsSchemaKey = keyof typeof defaultsSchema
 export type InsertSchemaKey = keyof typeof insertSchema
 export type UrlSchemaKey = keyof typeof urlSchema
+export type ShortcutSchemaKey = keyof typeof shortcutSchema
+export type ShellSchemaKey = keyof typeof shellSchema
+export type AppleScriptSchemaKey = keyof typeof appleScriptSchema
 
 type Primitive<T> = T extends 'string' ? string
   : T extends 'number' | 'integer' ? number
@@ -842,3 +1510,6 @@ type Value<T> = T extends { readonly type: infer U }
 export type SchemaDefaults = { [K in DefaultsSchemaKey]?: Value<(typeof defaultsSchema)[K]> }
 export type SchemaInsert = { [K in InsertSchemaKey]?: Value<(typeof insertSchema)[K]> } & { action: string }
 export type SchemaUrl = { [K in UrlSchemaKey]?: Value<(typeof urlSchema)[K]> } & { action: string }
+export type SchemaShortcut = { [K in ShortcutSchemaKey]?: Value<(typeof shortcutSchema)[K]> } & { action: string }
+export type SchemaShell = { [K in ShellSchemaKey]?: Value<(typeof shellSchema)[K]> } & { action: string }
+export type SchemaAppleScript = { [K in AppleScriptSchemaKey]?: Value<(typeof appleScriptSchema)[K]> } & { action: string }

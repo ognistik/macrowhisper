@@ -43,14 +43,10 @@ function liveLikeStore(fixture = new FixtureStore('populated', { writeDelayMs: 3
     subscribe: (listener) => fixture.subscribe(listener),
     request: (edits) => fixture.request(edits),
     mutate: (request) => fixture.mutate(request),
-    createInsert: (name, action) => fixture.createInsert(name, action),
-    duplicateInsert: (sourceName, targetName) => fixture.duplicateInsert(sourceName, targetName),
-    renameInsert: (sourceName, targetName) => fixture.renameInsert(sourceName, targetName),
-    deleteInsert: (name) => fixture.deleteInsert(name),
-    createUrl: (name, action) => fixture.createUrl(name, action),
-    duplicateUrl: (sourceName, targetName) => fixture.duplicateUrl(sourceName, targetName),
-    renameUrl: (sourceName, targetName) => fixture.renameUrl(sourceName, targetName),
-    deleteUrl: (name) => fixture.deleteUrl(name),
+    createAction: fixture.createAction.bind(fixture),
+    duplicateAction: fixture.duplicateAction.bind(fixture),
+    renameAction: fixture.renameAction.bind(fixture),
+    deleteAction: fixture.deleteAction.bind(fixture),
   }
 }
 
@@ -69,14 +65,10 @@ function switchablePinStore(initialPins: Record<string, PinnedActionRef[]> = {})
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
     request: (edits) => fixture.request(edits),
     mutate: (request) => fixture.mutate(request),
-    createInsert: (name, action) => fixture.createInsert(name, action),
-    duplicateInsert: (sourceName, targetName) => fixture.duplicateInsert(sourceName, targetName),
-    renameInsert: (sourceName, targetName) => fixture.renameInsert(sourceName, targetName),
-    deleteInsert: (name) => fixture.deleteInsert(name),
-    createUrl: (name, action) => fixture.createUrl(name, action),
-    duplicateUrl: (sourceName, targetName) => fixture.duplicateUrl(sourceName, targetName),
-    renameUrl: (sourceName, targetName) => fixture.renameUrl(sourceName, targetName),
-    deleteUrl: (name) => fixture.deleteUrl(name),
+    createAction: fixture.createAction.bind(fixture),
+    duplicateAction: fixture.duplicateAction.bind(fixture),
+    renameAction: fixture.renameAction.bind(fixture),
+    deleteAction: fixture.deleteAction.bind(fixture),
     getPinnedActions,
     setPinnedActions,
   }
@@ -2032,10 +2024,10 @@ describe('configuration editor interactions', () => {
       }
       return originalMutate(request)
     })
-    const originalRename = store.renameInsert.bind(store)
-    const renameSpy = vi.spyOn(store, 'renameInsert').mockImplementation((source, target) => {
+    const originalRename = store.renameAction.bind(store)
+    const renameSpy = vi.spyOn(store, 'renameAction').mockImplementation((group, source, target) => {
       expect(store.getSnapshot().inserts[source].action).toBe('Updated before rename.')
-      return originalRename(source, target)
+      return originalRename(group, source, target)
     })
 
     try {
@@ -2069,7 +2061,7 @@ describe('configuration editor interactions', () => {
   it('keeps a failed field draft recoverable and blocks Save name until it is saved', async () => {
     const user = userEvent.setup()
     const store = renderWithStore()
-    const renameSpy = vi.spyOn(store, 'renameInsert')
+    const renameSpy = vi.spyOn(store, 'renameAction')
     const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
     await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
     await user.click(within(screen.getByRole('navigation', { name: 'Insert actions' })).getByRole('option', { name: /quickReply/ }))
@@ -2164,7 +2156,7 @@ describe('configuration editor interactions', () => {
       }
       return originalMutate(request)
     })
-    const renameSpy = vi.spyOn(store, 'renameInsert')
+    const renameSpy = vi.spyOn(store, 'renameAction')
 
     try {
       const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
@@ -3666,7 +3658,7 @@ describe('configuration editor interactions', () => {
   it('keeps a failed URL creation in the name form and allows a retry', async () => {
     const user = userEvent.setup()
     const store = new FixtureStore('populated')
-    vi.spyOn(store, 'createUrl').mockRejectedValueOnce(new Error('Could not save this URL.'))
+    vi.spyOn(store, 'createAction').mockRejectedValueOnce(new Error('Could not save this URL.'))
     render(<App store={store} />)
     await user.click(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /^URLs/ }))
     const actionList = screen.getByRole('navigation', { name: 'URL actions' })

@@ -5,11 +5,8 @@
 This branch has two editor modes. The connected mode is served by the running
 Macrowhisper daemon after `macrowhisper --editor` (or `-e`) opens a one-use
 authenticated loopback URL. It reads and writes the canonical JSON file through
-the manager's revision-checked transaction API. The connected editing scope is
-Defaults, Inserts, and URLs. Shortcut, Shell, and AppleScript names and counts
-come from the live snapshot for cross-action context, but their type-specific
-panels remain read-only. In the Vite preview, all configuration data is
-fixture-backed.
+the manager's revision-checked transaction API. Defaults and all five action
+types are editable. In the Vite preview, all configuration data is fixture-backed.
 
 Vite development mode remains fixture-backed on any available port, even if an
 old live-editor credential exists in browser storage. Packaged builds use the
@@ -23,7 +20,7 @@ and ordinary action disclosures instead start from a tidy, fully collapsed
 overview whenever the user enters that editor; a section that needs repair may
 open itself to expose the problem. See the [user editor guide](../editor.md) for
 the supported connected behavior and the
-[implementation plan](web-editor-plan.md) for the remaining expansion gates.
+[implementation plan](web-editor-plan.md) for architecture and release gates.
 
 Pins are keyed to the manager-selected configuration path and stored outside
 the JSON file. The preference history contains at most 10 recently used paths
@@ -92,7 +89,7 @@ dependency only; an installed editor uses bundled static assets.
 
 ### Binary and installation status
 
-The connected slice is implemented for the signed local build, release archive,
+The connected editor is implemented for the signed local build, release archive,
 and script installer. Node is not required to run it. All distribution paths use
 the same layout:
 
@@ -147,7 +144,7 @@ or expand placeholders against private runtime context.
 - Field save acknowledgement is intentionally brief: the live editor keeps `Saving…` while a write is pending and clears `Saved` after roughly two seconds; the fixture preview uses `Updating preview…` and `Updated in preview` instead. Errors persist until resolved. Action creation has a separate `Creating…` state, leaves no persistent `Saved` header after success, and keeps failures in the creation form so the name can be corrected or retried. Descriptions use a protected reading measure so long copy wraps before entering the utility rail's visual territory. Status and `Use built-in` occupy a stable, right-aligned trailing rail beside the field label; it is optically aligned with the corresponding desktop control, moves to the lower input baseline when a custom two-control editor is open, and remains visually empty when idle so routine state changes do not resize the row. Revert suppresses the field's blur commit and restores the last accepted value without issuing a write. Save activity is not folded into a section's effective-behavior summary.
 - Clearing an ordinary numeric Default and leaving the field—or pressing Enter—saves `null` to use the shipped value. An explicit `0` remains distinct, History keeps its blank `Keep forever` meaning while displaying `days` beside numeric values, and nonempty invalid or negative values continue to surface validation errors.
 - The sidebar ends with one compact status control. Healthy state stays quiet; saving, failure, fallback, and disconnection remain explicit. Its popover shows the selected configuration filename, bounded Copy/Reveal actions, Appearance, and the **⌘⇧S**, **⌘K**, and **0–5** keyboard shortcuts. The full path stays available through the filename tooltip and Copy path. Failure, fallback, and disconnection add explanatory copy plus a Copy diagnostics action containing the path, schema, revision, generation, fingerprint, and disk state; raw technical metadata is absent from the healthy panel and primary page chrome.
-- Start with Defaults, then select an Insert and a URL action. Open Editor details to compare System, Light, and Dark.
+- Start with Defaults, then select actions in each of the five groups. Open Editor details to compare System, Light, and Dark.
 - Change a discrete choice and observe its pending acknowledgement. Type into
   a text control and leave it to commit; there is no global Save button.
 - Add and remove an action override, verify the Add menu and configured rows
@@ -156,8 +153,8 @@ or expand placeholders against private runtime context.
   stored sibling settings and conditions must survive payload-mode changes while
   the protected template behavior remains explicit.
 - Open Conditions on an empty and configured custom action. Verify its
-  plain-language rows, that Add condition offers Payload for Insert and URL
-  content plus eligible explicitly configured settings in display-label order,
+  plain-language rows, that Add condition offers Payload plus eligible explicitly
+  configured settings in display-label order,
   and that an unmet setting uses Defaults while
   an unmet Payload rule skips the payload. Confirm inert saved rules remain
   visible with a route to configure their target, and unusual expressions keep
@@ -211,6 +208,26 @@ or expand placeholders against private runtime context.
 - Review narrow windows and keyboard navigation as well as the desktop layout.
 - Confirm plain **0–5** navigate the sidebar without visible number badges, and that the bottom-left **Editor details** popover lists the shortcuts. At desktop widths, **⌘⇧S** should move focus to the main editor heading when focus is in the sidebar and leave focus in place when it is outside. At narrow widths, opening the drawer should keep editor focus; if focus enters the drawer, closing it with the shortcut should restore prior editor focus when available. Resizing into the narrow layout should move focus from the disappearing sidebar to the editor heading.
 
+### Shortcut and script checks
+
+- Create each action from its group using the name-only form. Confirm a
+  Shortcut starts with `{{swResult}}` input and Shell and AppleScript start
+  empty. Check duplicate names across groups, cancel, retry after a failed
+  create, and rename or delete with inbound fallback and chain references.
+- Verify Shortcut **Run with input**, **Run without input**, and **Do nothing**.
+  The no-input mode stores `.run` and retains conditions. Renaming or
+  duplicating changes the exact macOS Shortcut name being called.
+- Enter multiline Shell and AppleScript source with quotes, backslashes,
+  regexes, literal `\n`, and real newlines. Save and reopen to confirm the
+  source round-trips unchanged. Check placeholder insertion, inspection, and
+  **Default**, **JSON string**, and **Raw** escaping without expanding live
+  context. Verify **Do nothing** preserves the previous custom source when
+  switching back and keeps inactive settings available for recovery.
+- Exercise inherited and explicit asynchronous settings and timeout values.
+  Check Payload and eligible configured setting conditions, trigger editing,
+  and chain links for all three groups. Fixture saves stay in memory; use an
+  isolated signed runtime setup to verify canonical JSON writes and conflicts.
+
 The current prototype was inspected at 1440, 1024, 960, 781, 780, and 390 CSS pixels in
 light and dark modes. Browser checks covered immediate choice acknowledgement,
 blur-only text commits, caret insertion, native Undo after placeholder
@@ -222,17 +239,22 @@ visible voice Beginning/End placement, contextual row actions, persistent Except
 badges, heterogeneous phrase/regex editing, pending-row cleanup, separator
 cleanup on deliberate edit, unreadable-value recovery, and invalid logic repair.
 Automated UI coverage exercises the same save and conflict state transitions,
-condition and trigger recovery, and checks that Defaults and Insert field
-metadata stays in step with the generated schema projection. The generated
-projection also includes URL editor fields. A production placeholder regression
+condition and trigger recovery, and field coverage against the schema projection.
+The projection includes Defaults and all five action types. A production placeholder regression
 keeps a static `already%20encoded` segment intact while encoding a dynamic
 `a b/c` value as `a%20b%2Fc`.
+
+The Shortcut, Shell, and AppleScript forms were checked in Chrome at 1280 CSS
+pixels and WebKit at 990 and 390 CSS pixels. The packaged frontend connected
+to an isolated editor server with a temporary configuration. The checks
+compared saved source on disk and after a browser reload, including real line
+breaks and literal backslashes. They did not execute the actions.
 
 This pass did not complete a Safari, VoiceOver, or 200% browser-zoom audit.
 Those remain required before the connected editor is release-ready.
 
 Passing fixture tests does not establish browser authentication, disk
-persistence, or watcher integration. Those require the connected slice and an
+persistence, or watcher integration. Those require the connected editor and an
 isolated signed runtime test setup described in the development guide.
 
 ## Configuration transaction boundary
@@ -257,7 +279,7 @@ the runtime view, including its established in-memory fallback for invalid
 JSON; the snapshot reports that disk error separately. The callback is installed before the socket begins
 accepting commands. CLI removal retains its existing active-action cleanup.
 Browser deletion lists inbound references, then clears them and removes the
-Insert in one revision-checked transaction so no dangling link is published.
+action in one revision-checked transaction so no dangling link is published.
 
 A disk fingerprint catches ordinary external edits, including changes that
 arrive before a watcher notification. Atomic replacement is not a filesystem

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createFixtureSnapshot } from '../fixtures'
-import { urlSchema } from '../generated/schema'
-import type { Edit, InsertConfig, PinnedActionRef, UrlConfig } from '../model/types'
+import { appleScriptSchema, shellSchema, shortcutSchema, urlSchema } from '../generated/schema'
+import type { ActionGroup, Edit, InsertConfig, PinnedActionRef, UrlConfig } from '../model/types'
 import { EditorStoreError, isEditorStoreError } from '../model/types'
 import { FixtureStore } from './fixtureStore'
 
@@ -132,14 +132,14 @@ describe('FixtureStore transactions', () => {
 
   it('treats dotted and prototype-looking action names as literal path segments', async () => {
     const store = new FixtureStore()
-    await store.createInsert('name.with.dots', insert('payload'))
-    await store.createInsert('__proto__', insert('safe payload'))
+    await store.createAction('inserts', 'name.with.dots', insert('payload'))
+    await store.createAction('inserts', '__proto__', insert('safe payload'))
 
     expect(store.getSnapshot().inserts['name.with.dots'].action).toBe('payload')
     expect(store.getSnapshot().inserts['__proto__'].action).toBe('safe payload')
     expect(({} as Record<string, unknown>).polluted).toBeUndefined()
 
-    await store.renameInsert('name.with.dots', 'renamed.with.dots')
+    await store.renameAction('inserts', 'name.with.dots', 'renamed.with.dots')
     expect(store.getSnapshot().inserts).not.toHaveProperty('name.with.dots')
     expect(store.getSnapshot().inserts['renamed.with.dots'].action).toBe('payload')
   })
@@ -152,14 +152,14 @@ describe('FixtureStore transactions', () => {
       edit(['urls', 'search', 'nextAction'], 'dailyNotes'),
     ]))
 
-    const renamed = await store.renameInsert('dailyNotes', 'notes.with.dots')
+    const renamed = await store.renameAction('inserts', 'dailyNotes', 'notes.with.dots')
     expect(renamed.snapshot.defaults.nextAction).toBe('notes.with.dots')
     expect(renamed.snapshot.inserts.quickReply.nextAction).toBe('notes.with.dots')
     expect(renamed.snapshot.urls.search.nextAction).toBe('notes.with.dots')
     expect(renamed.snapshot.inserts['notes.with.dots']).toBeDefined()
     expect(renamed.snapshot.inserts.dailyNotes).toBeUndefined()
 
-    const deleted = await store.deleteInsert('notes.with.dots')
+    const deleted = await store.deleteAction('inserts', 'notes.with.dots')
     expect(deleted.snapshot.defaults.nextAction).toBe('')
     expect(deleted.snapshot.inserts.quickReply.nextAction).toBe('')
     expect(deleted.snapshot.urls.search.nextAction).toBe('')
@@ -177,10 +177,10 @@ describe('FixtureStore transactions', () => {
       triggerVoice: 'search this',
     }
 
-    await store.createUrl('webSearch', config)
+    await store.createAction('urls', 'webSearch', config)
     expect(store.getSnapshot().urls.webSearch).toEqual(config)
 
-    await store.duplicateUrl('webSearch', 'webSearchCopy')
+    await store.duplicateAction('urls', 'webSearch', 'webSearchCopy')
     expect(store.getSnapshot().urls.webSearchCopy).toEqual(config)
     await store.mutate(store.request([edit(['urls', 'webSearchCopy', 'openWith'], 'Google Chrome')]))
     expect(store.getSnapshot().urls.webSearch.openWith).toBe('Safari')
@@ -189,22 +189,104 @@ describe('FixtureStore transactions', () => {
       edit(['defaults', 'nextAction'], 'webSearch'),
       edit(['inserts', 'quickReply', 'nextAction'], 'webSearch'),
     ]))
-    const renamed = await store.renameUrl('webSearch', 'webSearchDocs')
+    const renamed = await store.renameAction('urls', 'webSearch', 'webSearchDocs')
     expect(renamed.snapshot.urls.webSearchDocs).toEqual(config)
     expect(renamed.snapshot.urls).not.toHaveProperty('webSearch')
     expect(renamed.snapshot.defaults.nextAction).toBe('webSearchDocs')
     expect(renamed.snapshot.inserts.quickReply.nextAction).toBe('webSearchDocs')
 
-    const deleted = await store.deleteUrl('webSearchDocs')
+    const deleted = await store.deleteAction('urls', 'webSearchDocs')
     expect(deleted.snapshot.urls).not.toHaveProperty('webSearchDocs')
     expect(deleted.snapshot.defaults.nextAction).toBe('')
     expect(deleted.snapshot.inserts.quickReply.nextAction).toBe('')
   })
 
+  it('supports script action lifecycles and rewrites references across every group', async () => {
+    const store = new FixtureStore()
+    const groups: ActionGroup[] = ['shortcuts', 'scriptsShell', 'scriptsAS']
+    const source = 'tell application "Notes"\n  echo "{{swResult}}"\nend tell'
+    const config = { action: source, scriptAsync: false, scriptWaitTimeout: 0, icon: '', simEsc: null }
+
+    for (const group of groups) {
+      await store.createAction(group, group, config)
+      await store.duplicateAction(group, group, group + '.copy')
+      expect(store.getSnapshot()[group][group + '.copy']).toEqual(config)
+      await store.deleteAction(group, group + '.copy')
+      expect(store.getSnapshot()[group]).not.toHaveProperty(group + '.copy')
+    }
+
+    await store.mutate(store.request([
+      edit(['defaults', 'nextAction'], 'shortcuts'),
+      edit(['inserts', 'quickReply', 'nextAction'], 'shortcuts'),
+      edit(['urls', 'search', 'nextAction'], 'shortcuts'),
+      edit(['scriptsShell', 'scriptsShell', 'nextAction'], 'shortcuts'),
+      edit(['scriptsAS', 'scriptsAS', 'nextAction'], 'shortcuts'),
+    ]))
+    const renamed = await store.renameAction('shortcuts', 'shortcuts', 'shortcut.renamed')
+    expect(renamed.snapshot.shortcuts['shortcut.renamed']).toEqual(config)
+    expect(renamed.snapshot.shortcuts.shortcuts).toBeUndefined()
+    expect(renamed.snapshot.defaults.nextAction).toBe('shortcut.renamed')
+    expect(renamed.snapshot.inserts.quickReply.nextAction).toBe('shortcut.renamed')
+    expect(renamed.snapshot.urls.search.nextAction).toBe('shortcut.renamed')
+    expect(renamed.snapshot.scriptsShell.scriptsShell.nextAction).toBe('shortcut.renamed')
+    expect(renamed.snapshot.scriptsAS.scriptsAS.nextAction).toBe('shortcut.renamed')
+
+    const deleted = await store.deleteAction('shortcuts', 'shortcut.renamed')
+    expect(deleted.snapshot.defaults.nextAction).toBe('')
+    expect(deleted.snapshot.inserts.quickReply.nextAction).toBe('')
+    expect(deleted.snapshot.urls.search.nextAction).toBe('')
+    expect(deleted.snapshot.scriptsShell.scriptsShell.nextAction).toBe('')
+    expect(deleted.snapshot.scriptsAS.scriptsAS.nextAction).toBe('')
+  })
+
+  it('validates script fields against the production projections', async () => {
+    const store = new FixtureStore()
+    const schemas = { shortcuts: shortcutSchema, scriptsShell: shellSchema, scriptsAS: appleScriptSchema }
+    for (const group of Object.keys(schemas) as Array<keyof typeof schemas>) {
+      const schema = schemas[group]
+      expect(Object.keys(schema).sort()).toEqual(Object.keys(shortcutSchema).sort())
+      const name = 'test-' + group
+      await store.createAction(group, name, { action: '' })
+      for (const [field, definition] of Object.entries(schema)) {
+        const types: readonly string[] = Array.isArray(definition.type) ? definition.type : [definition.type]
+        const kind = types.find((type) => type !== 'null')
+        const value = kind === 'boolean' ? false : kind === 'number' ? 0
+          : field === 'inputCondition' ? 'scriptAsync|!scriptWaitTimeout'
+            : field === 'triggerLogic' ? 'or' : field === 'nextAction' ? 'dailyNotes' : ''
+        await store.mutate(store.request([edit([group, name, field], value)]))
+        expect(store.getSnapshot()[group][name][field]).toBe(value)
+      }
+      for (const field of ['simKeypress', 'simReturn', 'openWith']) {
+        await expect(store.mutate(store.request([edit([group, name, field], 'bad')])))
+          .rejects.toMatchObject({ code: 'validation', path: [group, name, field] })
+      }
+      await expect(store.mutate(store.request([edit([group, name, 'inputCondition'], 'simReturn')])))
+        .rejects.toMatchObject({ code: 'validation', path: [group, name, 'inputCondition'] })
+    }
+  })
+
+  it('canonicalizes only changed script replacement newlines on save', async () => {
+    const store = new FixtureStore()
+    const source = 'first line\nsecond line {{swResult||x||one\n' + '\\' + '\nlast}} trailing\n'
+    const canonical = 'first line\nsecond line {{swResult||x||one\\n' + '\\'.repeat(3) + 'nlast}} trailing\n'
+    for (const group of ['shortcuts', 'scriptsShell', 'scriptsAS'] as const) {
+      await store.createAction(group, 'code-' + group, { action: source })
+      expect(store.getSnapshot()[group]['code-' + group].action).toBe(canonical)
+      const malformed = 'literal {{bad key||x||one\ntwo}} and \\{{swResult||x||a\nb}}'
+      await store.mutate(store.request([edit([group, 'code-' + group, 'action'], malformed)]))
+      expect(store.getSnapshot()[group]['code-' + group].action).toBe(malformed)
+    }
+
+    // A loaded v3 value stays byte-for-byte unchanged on unrelated saves.
+    store.simulateExternalChange((snapshot) => { snapshot.scriptsAS['code-scriptsAS'].action = source })
+    await store.mutate(store.request([edit(['defaults', 'actionDelay'], 0.2)]))
+    expect(store.getSnapshot().scriptsAS['code-scriptsAS'].action).toBe(source)
+  })
+
   it('preserves empty and .none URL payloads and nullable URL overrides', async () => {
     const store = new FixtureStore()
-    await store.createUrl('emptyUrl', { action: '', openWith: '', openBackground: null })
-    await store.createUrl('noOpUrl', { action: '.none', openWith: null, openBackground: false })
+    await store.createAction('urls', 'emptyUrl', { action: '', openWith: '', openBackground: null })
+    await store.createAction('urls', 'noOpUrl', { action: '.none', openWith: null, openBackground: false })
 
     expect(store.getSnapshot().urls.emptyUrl).toEqual({ action: '', openWith: '', openBackground: null })
     expect(store.getSnapshot().urls.noOpUrl).toEqual({ action: '.none', openWith: null, openBackground: false })
@@ -288,9 +370,9 @@ describe('FixtureStore transactions', () => {
     const store = new FixtureStore()
     await store.mutate(store.request([edit(['defaults', 'activeAction'], 'search')]))
 
-    const renamed = await store.renameUrl('search', 'searchWeb')
+    const renamed = await store.renameAction('urls', 'search', 'searchWeb')
     expect(renamed.snapshot.defaults.activeAction).toBe('searchWeb')
-    const deleted = await store.deleteUrl('searchWeb')
+    const deleted = await store.deleteAction('urls', 'searchWeb')
     expect(deleted.snapshot.defaults.activeAction).toBe('')
   })
 
@@ -343,6 +425,18 @@ describe('FixtureStore transactions', () => {
     await expect(store.mutate(freshRequest)).resolves.toMatchObject({
       snapshot: { urls: { search: { action: 'https://example.test/?q={{swResult}}' } } },
     })
+  })
+
+  it('injects and recovers conflicts for script actions', async () => {
+    const store = new FixtureStore('conflict')
+    const original = store.getSnapshot().scriptsShell.copyResult.action
+    const path = ['scriptsShell', 'copyResult', 'action']
+    const request = store.request([edit(path, 'echo "{{swResult}}"')])
+    await expect(store.mutate(request)).rejects.toMatchObject({ code: 'conflict', path: ['scriptsShell'] })
+    expect(store.getSnapshot().scriptsShell.copyResult.action).toBe(original + ' [remote edit]')
+    await expect(store.mutate(request)).rejects.toMatchObject({ code: 'stale' })
+    await store.mutate(store.request([edit(path, 'echo "{{swResult}}"')]))
+    expect(store.getSnapshot().scriptsShell.copyResult.action).toBe('echo "{{swResult}}"')
   })
 
   it('does not publish failed writes and can reconnect or retry', async () => {

@@ -1,3 +1,5 @@
+import type { SchemaInsert, SchemaUrl, SchemaShortcut, SchemaShell, SchemaAppleScript } from '../generated/schema'
+
 export type Scalar = string | number | boolean | null
 export type JsonValue = Scalar | JsonValue[] | { [key: string]: JsonValue }
 
@@ -71,71 +73,15 @@ export interface DefaultsConfig {
   [key: string]: JsonValue | undefined
 }
 
-export interface InsertConfig {
-  action: string
-  icon?: string | null
-  moveTo?: string | null
-  simEsc?: boolean | null
-  simKeypress?: boolean | null
-  smartCasing?: boolean | null
-  smartPunctuation?: boolean | null
-  smartSpacing?: boolean | null
-  actionDelay?: number | null
-  simReturn?: boolean | null
-  restoreClipboard?: boolean | null
-  restoreClipboardDelay?: number | null
-  clipboardStacking?: boolean | null
-  clipboardAttachments?: boolean | null
-  clipboardAttachmentsPaste?: boolean | null
-  clipboardAttachmentsPasteDelay?: number | null
-  clipboardAttachmentMarkers?: boolean | null
-  clipboardContextMarkers?: boolean | null
-  inputCondition?: string | null
-  nextAction?: string | null
-  triggerVoice?: string | null
-  triggerApps?: string | null
-  triggerModes?: string | null
-  triggerUrls?: string | null
-  triggerLogic?: string | null
-  scriptAsync?: boolean | null
-  scriptWaitTimeout?: number | null
-  openWith?: string | null
-  openBackground?: boolean | null
-
-  // Action groups may contain fields from a newer Macrowhisper schema. The
-  // fixture preserves those fields, but the mutation API treats them as
-  // read-only until the editor has an explicit schema projection for them.
-  [key: string]: JsonValue | undefined
-}
-
-/** Configuration fields accepted by URL actions. Insert and script-only
- * settings are intentionally absent; the index signature keeps snapshots from
- * newer schemas lossless until the editor supports those fields. */
-export interface UrlConfig {
-  action: string
-  icon?: string | null
-  moveTo?: string | null
-  simEsc?: boolean | null
-  actionDelay?: number | null
-  restoreClipboard?: boolean | null
-  restoreClipboardDelay?: number | null
-  clipboardStacking?: boolean | null
-  clipboardAttachments?: boolean | null
-  clipboardAttachmentMarkers?: boolean | null
-  clipboardContextMarkers?: boolean | null
-  inputCondition?: string | null
-  nextAction?: string | null
-  triggerVoice?: string | null
-  triggerApps?: string | null
-  triggerModes?: string | null
-  triggerUrls?: string | null
-  triggerLogic?: string | null
-  openWith?: string | null
-  openBackground?: boolean | null
-  [key: string]: JsonValue | undefined
-}
-
-export type ActionConfig = InsertConfig
+// Project editable properties from the production schema. Retain unfamiliar
+// fields from newer snapshots without making them writable in the editor.
+type ActionRecord<T> = T & { [key: string]: JsonValue | undefined }
+export type InsertConfig = ActionRecord<SchemaInsert>
+export type UrlConfig = ActionRecord<SchemaUrl>
+export type ShortcutConfig = ActionRecord<SchemaShortcut>
+export type ShellConfig = ActionRecord<SchemaShell>
+export type AppleScriptConfig = ActionRecord<SchemaAppleScript>
+export type ActionConfig = InsertConfig | UrlConfig | ShortcutConfig | ShellConfig | AppleScriptConfig
 
 export interface ConfigSnapshot {
   revision: Revision
@@ -144,9 +90,9 @@ export interface ConfigSnapshot {
   defaults: DefaultsConfig
   inserts: Record<string, InsertConfig>
   urls: Record<string, UrlConfig>
-  shortcuts: Record<string, ActionConfig>
-  scriptsShell: Record<string, ActionConfig>
-  scriptsAS: Record<string, ActionConfig>
+  shortcuts: Record<string, ShortcutConfig>
+  scriptsShell: Record<string, ShellConfig>
+  scriptsAS: Record<string, AppleScriptConfig>
   disk: {
     status: 'valid' | 'invalid' | 'empty' | 'unavailable'
     message?: string
@@ -183,14 +129,10 @@ export interface EditorStore {
   subscribe(listener: StoreListener): () => void
   request(edits: Edit[]): EditRequest
   mutate(request: EditRequest): Promise<MutationResult>
-  createInsert(name: string, action: InsertConfig): Promise<MutationResult>
-  duplicateInsert(sourceName: string, targetName: string): Promise<MutationResult>
-  renameInsert(sourceName: string, targetName: string): Promise<MutationResult>
-  deleteInsert(name: string): Promise<MutationResult>
-  createUrl(name: string, action: UrlConfig): Promise<MutationResult>
-  duplicateUrl(sourceName: string, targetName: string): Promise<MutationResult>
-  renameUrl(sourceName: string, targetName: string): Promise<MutationResult>
-  deleteUrl(name: string): Promise<MutationResult>
+  createAction(group: ActionGroup, name: string, action: ActionConfig): Promise<MutationResult>
+  duplicateAction(group: ActionGroup, sourceName: string, targetName: string): Promise<MutationResult>
+  renameAction(group: ActionGroup, sourceName: string, targetName: string): Promise<MutationResult>
+  deleteAction(group: ActionGroup, name: string): Promise<MutationResult>
   /** Present the daemon-owned macOS directory picker when the live bridge is available. */
   chooseDirectory?(purpose: FolderPickerPurpose): Promise<string | null>
   /** Reveal the manager-selected configuration file without accepting a browser-provided path. */
@@ -257,7 +199,7 @@ export type FixtureExternalChange =
 export interface ActionListItem {
   name: string
   group: ActionGroup
-  action: InsertConfig | UrlConfig
+  action: ActionConfig
   source: 'custom' | 'inherited' | 'template' | 'invalid'
 }
 

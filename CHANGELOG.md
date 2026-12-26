@@ -3,6 +3,7 @@
 ## UNRELEASED
 
 ### Added
+* The [configuration editor](docs/editor.md#shortcut-shell-and-applescript-payloads) now supports Shortcuts, Shell, and AppleScript actions, including multiline code, placeholder escaping, and script wait settings.
 * [`--transcribe`](docs/cli-reference.md#transcribe-audio) opens the latest available recording, a previous recording by index or folder, or an audio file in Superwhisper for fresh transcription. It works even if the original transcript failed and requires no Superwhisper CLI.
 * Optional automatic attachment pasting for a successful final watcher insert. Enable `clipboardAttachments` and `clipboardAttachmentsPaste`, and adjust `clipboardAttachmentsPasteDelay` for the receiving app. Files are pasted in order before Return. The default remains manual handoff. See [attachment handoff](docs/clipboard-and-recordings.md#attachment-handoff).
 * Macrowhisper now recognizes CRA (`dk.kildahl.cra`) for [URL triggers](docs/triggers-and-conditions.md#triggerurls) and browser context.
@@ -33,6 +34,7 @@
 * The Insert editor now shows ordinary custom text with real line breaks while keeping complete placeholders inline. Returns typed inside a placeholder are normalized to `\n` when the edit is saved, without rewriting text under the cursor.
 
 ### Fixed
+* Hovering over a collapsed editor section now keeps the highlight inside its rounded corners.
 * Voice-only Realtime imports can run actions when Superwhisper omits the live timing marker. Macrowhisper checks local history read-only and retries delayed entries. Modes with a language model still require its output.
 * Smart casing now capitalizes dictation at empty graphical shell prompts when Accessibility reports decorative font symbols followed by blank terminal cells. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
 * Smart casing now treats an empty `❯` prompt as the start of a sentence and still recognizes text you’ve already typed after the prompt. ([#35](https://github.com/ognistik/macrowhisper/issues/35))

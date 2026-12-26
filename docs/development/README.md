@@ -48,9 +48,8 @@ with `swiftc` as listed below.
 The editor has two deliberately separate modes. A browser opened by
 `macrowhisper --editor` or by a URL printed with `--editor url` connects to the
 daemon and writes the canonical JSON file through authenticated, revision-checked transactions. The
-connected scope is Defaults, Inserts, and URLs. Shortcut, Shell, and AppleScript
-names come from the live snapshot, but their type-specific panels remain
-read-only; only the standalone Vite preview is fixture-backed. The [user editor guide](../editor.md)
+connected scope covers Defaults and all five action types. The standalone Vite
+preview is fixture-backed. The [user editor guide](../editor.md)
 covers the workflow and [prototype guide](web-editor-prototype.md) covers the
 synthetic preview.
 

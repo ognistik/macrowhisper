@@ -193,7 +193,7 @@ const sharedOtherActions = {
     'Create task': { action: '{{swResult}}', triggerVoice: 'task', scriptAsync: null, scriptWaitTimeout: null, triggerLogic: 'or' } as ActionConfig,
   },
   scriptsShell: {
-    copyResult: { action: "echo '{{swResult}}' | pbcopy", restoreClipboard: false, scriptAsync: true, triggerVoice: 'copy result', triggerLogic: 'or' } as ActionConfig,
+    copyResult: { action: 'echo "{{swResult}}" | pbcopy', restoreClipboard: false, scriptAsync: true, triggerVoice: 'copy result', triggerLogic: 'or' } as ActionConfig,
   },
   scriptsAS: {
     notify: { action: 'display notification "{{swResult}}"', scriptAsync: true, triggerVoice: 'notify', triggerLogic: 'or' } as ActionConfig,
@@ -203,7 +203,7 @@ const sharedOtherActions = {
 export const scenarioDefinitions: ScenarioDefinition[] = [
   { id: 'populated', label: 'Populated', detail: 'A healthy config with inherited and custom Inserts.' },
   { id: 'invalid', label: 'Invalid field', detail: 'The file is readable, but one Insert has invalid condition and links.' },
-  { id: 'conflict', label: 'Conflict', detail: 'A remote revision is waiting for the selected Insert.' },
+  { id: 'conflict', label: 'Conflict', detail: 'A remote revision is waiting for the selected action.' },
   { id: 'empty', label: 'Empty Inserts', detail: 'No Insert actions exist yet.' },
   { id: 'disconnected', label: 'Disconnected', detail: 'The fixture API is offline. Drafts stay local.' },
 ]

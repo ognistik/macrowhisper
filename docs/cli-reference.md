@@ -162,9 +162,8 @@ the old listener and preference remain. An old tab may disconnect, so keep it
 open until any unsaved drafts are copied or reapplied after opening the current
 address with `-e` or `--editor url`.
 
-The connected editor writes Defaults, Inserts, and URLs. Shortcut, Shell, and
-AppleScript names come from its live snapshot, but their type-specific screens
-remain read-only. The standalone Vite preview is the fixture-backed mode. See the
+The connected editor writes Defaults, Inserts, URLs, Shortcuts, Shell, and
+AppleScript actions. The standalone Vite preview is the fixture-backed mode. See the
 [local configuration editor guide](editor.md) for the controls, inheritance,
 save timing, conflict handling, invalid-file behavior, and resource layout.
 

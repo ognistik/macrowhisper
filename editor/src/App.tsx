@@ -27,6 +27,7 @@ import {
   UpdateIcon,
 } from '@radix-ui/react-icons'
 import { getAllActionNames } from './fixtures'
+import { payloadFields, payloadModeFor, payloadDetail } from './payloadFields'
 import { defaultsSchema } from './generated/schema'
 import { ActionPicker } from './components/ActionPicker'
 import type { ActionPickerOption } from './components/ActionPicker'
@@ -47,20 +48,17 @@ import type {
   Edit,
   EditorStore,
   FolderPickerPurpose,
-  InsertConfig,
+  ActionConfig,
   JsonValue,
   PinnedActionRef,
   Revision,
   Scalar,
   StoreScenario,
   ThemeChoice,
-  UrlConfig,
 } from './model/types'
 import { isEditorStoreError } from './model/types'
 
 type Screen = 'defaults' | ActionGroup
-type EditableActionGroup = 'inserts' | 'urls'
-type EditableActionConfig = InsertConfig | UrlConfig
 type FieldValue = Scalar | undefined
 type DraftStatus = 'dirty' | 'saving' | 'saved' | 'error'
 
@@ -94,14 +92,22 @@ type SelectOption = ActionPickerOption
 const groups: GroupDefinition[] = [
   { id: 'inserts', label: 'Inserts', shortLabel: 'Insert', icon: <FileTextIcon />, description: 'Paste or type text into the focused app.' },
   { id: 'urls', label: 'URLs', shortLabel: 'URL', icon: <GlobeIcon />, description: 'Open links with the default or chosen app.' },
-  { id: 'shortcuts', label: 'Shortcuts', shortLabel: 'Shortcut', icon: <LightningBoltIcon />, description: 'Run a macOS Shortcut.' },
-  { id: 'scriptsShell', label: 'Shell', shortLabel: 'Shell', icon: <CodeIcon />, description: 'Run a shell command.' },
-  { id: 'scriptsAS', label: 'AppleScript', shortLabel: 'AppleScript', icon: <RocketIcon />, description: 'Run AppleScript source.' },
+  { id: 'shortcuts', label: 'Shortcuts', shortLabel: 'Shortcut', icon: <LightningBoltIcon />, description: 'Run a macOS Shortcut by name.' },
+  { id: 'scriptsShell', label: 'Shell', shortLabel: 'Shell', icon: <CodeIcon />, description: 'Run a command in Bash.' },
+  { id: 'scriptsAS', label: 'AppleScript', shortLabel: 'AppleScript', icon: <RocketIcon />, description: 'Automate Mac apps with AppleScript.' },
 ]
 
 // Action override membership. The editor sorts configured and available fields by visible label.
-export const overrideFields = ['actionDelay', 'clipboardAttachments', 'clipboardAttachmentsPaste', 'clipboardAttachmentsPasteDelay', 'clipboardAttachmentMarkers', 'clipboardContextMarkers', 'restoreClipboardDelay', 'icon', 'moveTo', 'simReturn', 'restoreClipboard', 'simEsc', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'clipboardStacking', 'simKeypress']
-const urlOverrideFields = ['actionDelay', 'clipboardAttachments', 'clipboardAttachmentMarkers', 'clipboardContextMarkers', 'openBackground', 'openWith', 'restoreClipboardDelay', 'icon', 'moveTo', 'restoreClipboard', 'simEsc', 'clipboardStacking']
+const sharedOverrideFields = ['actionDelay', 'clipboardAttachments', 'clipboardAttachmentMarkers', 'clipboardContextMarkers', 'restoreClipboardDelay', 'icon', 'moveTo', 'restoreClipboard', 'simEsc', 'clipboardStacking']
+export const overrideFields = [...sharedOverrideFields, 'clipboardAttachmentsPaste', 'clipboardAttachmentsPasteDelay', 'simReturn', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'simKeypress']
+const scriptOverrideFields = [...sharedOverrideFields, 'scriptAsync', 'scriptWaitTimeout']
+const overridesByGroup: Record<ActionGroup, string[]> = {
+  inserts: overrideFields,
+  urls: [...sharedOverrideFields, 'openBackground', 'openWith'],
+  shortcuts: scriptOverrideFields,
+  scriptsShell: scriptOverrideFields,
+  scriptsAS: scriptOverrideFields,
+}
 
 const groupById = new Map(groups.map((group) => [group.id, group]))
 
@@ -293,8 +299,8 @@ const actionFieldLabels: Record<string, { label: string; description: string }> 
   clipboardAttachments: { label: 'Clipboard attachments', description: 'Override attachment capture for the chain rooted at this action.' },
   clipboardAttachmentsPaste: { label: 'Paste clipboard attachments', description: 'Paste captured files in order when this is the successful final Insert, before Return. Requires clipboard attachments on the root action.' },
   clipboardAttachmentsPasteDelay: { label: 'Attachment paste delay', description: 'Override the wait before the first paste and between files. The effective minimum is 0.05 seconds.' },
-  scriptAsync: { label: 'Run asynchronously', description: 'Continue without waiting for this script-like action.' },
-  scriptWaitTimeout: { label: 'Script wait timeout', description: 'Maximum wait when this action is synchronous.' },
+  scriptAsync: { label: 'Run asynchronously', description: 'Turn off to wait for completion and make output available to later steps through {{actionResult}}.' },
+  scriptWaitTimeout: { label: 'Script wait timeout', description: 'Applies only when waiting for completion. Macrowhisper waits at least 0.1 seconds.' },
   nextAction: { label: 'Next action', description: 'Continue with another action after this step.' },
 }
 
@@ -717,26 +723,25 @@ function cloneValue<T>(value: T): T {
   return structuredClone(value)
 }
 
-function sourceForAction(action: EditableActionConfig, snapshot: ConfigSnapshot, group: EditableActionGroup = 'inserts'): 'custom' | 'inherited' | 'template' | 'invalid' {
+function sourceForAction(action: ActionConfig, snapshot: ConfigSnapshot, group: ActionGroup = 'inserts'): 'custom' | 'inherited' | 'template' | 'invalid' {
   const nextAction = typeof action.nextAction === 'string' ? action.nextAction.trim() : ''
   if ((nextAction && !findAction(snapshot, nextAction)) || action.triggerLogic === 'xor') return 'invalid'
   if ((group === 'inserts' && action.action === '.autoPaste') || action.action === '.none') return 'template'
-  const fields = group === 'urls' ? urlOverrideFields : overrideFields
+  const fields = overridesByGroup[group]
   if (fields.every((field) => action[field] === null || action[field] === undefined)) return 'inherited'
   return 'custom'
 }
 
 /** Keep serialized sentinel names in the data model, but give them a human
  * label anywhere an action is presented as something a person can choose. */
-function actionDisplayName(name: string, action?: EditableActionConfig): string {
+function actionDisplayName(name: string, action?: ActionConfig): string {
   void action
   return name
 }
 
-function actionDisplayDetail(_name: string, action: EditableActionConfig, group: ActionGroup = 'inserts'): string {
-  if (group === 'inserts' && action.action === '.autoPaste') return 'Auto-paste · Template'
-  if (action.action === '.none') return 'Do nothing · Template'
-  return action.action.replace(/\s+/g, ' ') || (group === 'urls' ? 'No URL entered' : 'Empty payload')
+function actionDisplayDetail(_name: string, action: ActionConfig, group: ActionGroup = 'inserts'): string {
+  const detail = payloadDetail(group, action.action, 'list')
+  return detail || action.action.replace(/\s+/g, ' ') || payloadFields[group].emptySummary
 }
 
 function schemaDefault(key: string): Scalar {
@@ -785,7 +790,7 @@ function effectiveActionLabel(snapshot: ConfigSnapshot, valueFor: (path: string[
     const action = snapshot[group.id][name]
     if (!action) continue
     if (field === 'activeAction') return actionDisplayName(name, action)
-    if (action.action === '.autoPaste') return 'Built-in auto-paste'
+    if (group.id === 'inserts' && action.action === '.autoPaste') return 'Built-in auto-paste'
     if (action.action === '.none') return 'Built-in do-nothing template'
     return actionDisplayName(name, action)
   }
@@ -1006,13 +1011,9 @@ function actionOptions(snapshot: ConfigSnapshot, currentPath?: string[]): Select
     .filter((item) => !(currentPath && item.group === currentPath[0] && item.name === currentPath[1]))
     .sort((a, b) => a.name.localeCompare(b.name))
   for (const item of names) {
-    const action = (snapshot[item.group] as Record<string, EditableActionConfig>)[item.name]
+    const action = snapshot[item.group][item.name]
     const groupLabel = groupById.get(item.group)?.shortLabel ?? item.group
-    const templateDetail = item.group === 'inserts' && action.action === '.autoPaste'
-      ? 'Auto-paste template'
-      : action.action === '.none'
-        ? 'Do nothing template'
-        : ''
+    const templateDetail = payloadDetail(item.group, action.action)
     options.push({
       value: item.name,
       label: item.name,
@@ -1035,7 +1036,7 @@ function fallbackActionOptions(snapshot: ConfigSnapshot): ActionPickerOption[] {
   ]
 }
 
-function findAction(snapshot: ConfigSnapshot, name: string): { group: ActionGroup; action: EditableActionConfig } | undefined {
+function findAction(snapshot: ConfigSnapshot, name: string): { group: ActionGroup; action: ActionConfig } | undefined {
   for (const group of groups) {
     const action = snapshot[group.id][name]
     if (action) return { group: group.id, action }
@@ -1435,12 +1436,13 @@ function FallbackTopbarControl({ snapshot, value, entry, disabled, onChange, onR
   </div>
 }
 
-function EmptyState({ actionNoun = 'Insert', onCreate }: { actionNoun?: 'Insert' | 'URL'; onCreate: () => void }) {
+function EmptyState({ group, onCreate }: { group: GroupDefinition; onCreate: () => void }) {
+  const actionNoun = group.shortLabel
   return (
     <div className="empty-state">
       <div className="empty-state-mark"><PlusIcon aria-hidden="true" /></div>
-      <h2 tabIndex={-1}>No {actionNoun === 'URL' ? 'URLs' : 'Inserts'} yet</h2>
-      <p>{actionNoun === 'URL' ? 'Create a reusable URL action. Static text stays as entered, and placeholder values are encoded when the action runs.' : 'Create a reusable text action for the app you’re working in. You can add placeholders after the action exists.'}</p>
+      <h2 tabIndex={-1}>No {group.label} yet</h2>
+      <p>{group.id !== 'inserts' && group.id !== 'urls' ? group.description : actionNoun === 'URL' ? 'Create a reusable URL action. Static text stays as entered, and placeholder values are encoded when the action runs.' : 'Create a reusable text action for the app you’re working in. You can add placeholders after the action exists.'}</p>
       <button type="button" className="primary-button" onClick={onCreate}><PlusIcon aria-hidden="true" /> Create {actionNoun}</button>
     </div>
   )
@@ -1492,7 +1494,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const [drafts, setDrafts] = useState<Record<string, DraftEntry>>({})
   const [createOpen, setCreateOpen] = useState(false)
   const [duplicateOpen, setDuplicateOpen] = useState(false)
-  const [lifecycleGroup, setLifecycleGroup] = useState<EditableActionGroup>('inserts')
+  const [lifecycleGroup, setLifecycleGroup] = useState<ActionGroup>('inserts')
   const [createName, setCreateName] = useState('')
   const [lifecycleError, setLifecycleError] = useState('')
   const [lifecycleStatus, setLifecycleStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
@@ -1768,7 +1770,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   }, [theme])
 
   useEffect(() => {
-    if ((screen === 'inserts' || screen === 'urls') && selectedName && !snapshot[screen][selectedName]) {
+    if (isActionGroup(screen) && selectedName && !snapshot[screen][selectedName]) {
       const nextName = Object.keys(snapshot[screen])[0] ?? ''
       setSelectedName(nextName)
       setRenameValue(nextName)
@@ -2169,6 +2171,8 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     setLifecycleError('')
     setLifecycleStatus('idle')
     setPayloadRecovery({})
+    setCreateOpen(false)
+    setDuplicateOpen(false)
     setScreen('defaults')
     setRailGroup(null)
     setSelectedName(next === 'empty' ? '' : 'dailyNotes')
@@ -2215,12 +2219,15 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
           : { kind: 'action-row', group: target.screen, name: target.name }
       }
     }
+    setDuplicateOpen(false)
+    setCreateOpen(false)
     setScreen(target.screen)
+    setLifecycleError('')
     setLifecycleStatus('idle')
     if (isActionGroup(target.screen)) {
       const nextName = target.name ?? ''
       setSelectedName(nextName)
-      if (target.screen === 'inserts' || target.screen === 'urls') setRenameValue(nextName)
+      setRenameValue(nextName)
       if (!target.preserveRail) {
         setRailGroup(target.screen)
         updateSidebarSearch('')
@@ -2261,8 +2268,8 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
       }
       return true
     }
-    if ((screen === 'inserts' || screen === 'urls') && renameValue.trim() !== selectedName) {
-      const renamed = screen === 'urls' ? await renameUrl() : await renameInsert()
+    if (isActionGroup(screen) && renameValue.trim() !== selectedName) {
+      const renamed = await renameAction(screen)
       if (!renamed) {
         setNavPrompt(target)
         return false
@@ -2289,7 +2296,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   }
 
   const requestDeleteAction = async (group: ActionGroup, name: string) => {
-    if (group !== 'inserts' && group !== 'urls') return
+    if (isLegacySnapshot(snapshotRef.current)) return
     if (await requestNavigation({ screen: group, name, label: name, preserveRail: true, focusTarget: false })) setDeleteOpen(true)
   }
 
@@ -2357,7 +2364,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     void requestNavigation({ screen: 'defaults', label: 'Defaults', scenario: next })
   }
 
-  const openCreate = (group: EditableActionGroup = 'inserts', prefilledName = '') => {
+  const openCreate = (group: ActionGroup = 'inserts', prefilledName = '') => {
     if (isLegacySnapshot(snapshotRef.current)) return
     if (railGroup !== group) updateSidebarSearch('')
     setRailGroup(group)
@@ -2369,7 +2376,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     setLifecycleError('')
   }
 
-  const openDuplicate = (group: EditableActionGroup) => {
+  const openDuplicate = (group: ActionGroup) => {
     if (isLegacySnapshot(snapshotRef.current)) return
     if (railGroup !== group) updateSidebarSearch('')
     setRailGroup(group)
@@ -2381,11 +2388,11 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     setLifecycleError('')
   }
 
-  const createAction = async (duplicate: boolean, group: EditableActionGroup = lifecycleGroup) => {
+  const createAction = async (duplicate: boolean, group: ActionGroup = lifecycleGroup) => {
     if (isLegacySnapshot(snapshotRef.current)) return false
     if (lifecycleStatus === 'saving' || lifecyclePromiseRef.current) return false
     setLifecycleError('')
-    const noun = group === 'urls' ? 'URL' : 'Insert'
+    const noun = groupById.get(group)!.shortLabel
     if (!createName.trim()) {
       setLifecycleError(`Give the ${noun} a name.`)
       return false
@@ -2393,13 +2400,14 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     setLifecycleStatus('saving')
     const operation = (async () => {
       try {
-        const result = group === 'urls'
-          ? duplicate
-            ? await store.duplicateUrl(selectedName, createName)
-            : await store.createUrl(createName, { action: '', triggerLogic: 'or' })
-          : duplicate
-            ? await store.duplicateInsert(selectedName, createName)
-            : await store.createInsert(createName, { action: '{{swResult}}', triggerLogic: 'or' })
+        if (!await flushDrafts()) {
+          setLifecycleError('Resolve the pending changes before creating an action.')
+          setLifecycleStatus('idle')
+          return false
+        }
+        const result = duplicate
+          ? await store.duplicateAction(group, selectedName, createName)
+          : await store.createAction(group, createName, { action: payloadFields[group].initial, triggerLogic: 'or' })
         snapshotRef.current = result.snapshot
         setSnapshot(result.snapshot)
         const createdName = createName.trim()
@@ -2431,7 +2439,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     }
   }
 
-  const renameAction = async (group: EditableActionGroup): Promise<boolean> => {
+  const renameAction = async (group: ActionGroup): Promise<boolean> => {
     if (isLegacySnapshot(snapshotRef.current)) return false
     if (lifecycleStatus === 'saving' || lifecyclePromiseRef.current) return false
     const clean = renameValue.trim()
@@ -2443,13 +2451,11 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     const operation = (async () => {
       if (!await flushDrafts()) {
         setLifecycleStatus('idle')
-        setLifecycleError(`Save or resolve the pending field changes before renaming this ${group === 'urls' ? 'URL' : 'Insert'}.`)
+        setLifecycleError(`Save or resolve the pending field changes before renaming this ${groupById.get(group)!.shortLabel}.`)
         return false
       }
       try {
-        const result = group === 'urls'
-          ? await store.renameUrl(selectedName, clean)
-          : await store.renameInsert(selectedName, clean)
+        const result = await store.renameAction(group, selectedName, clean)
         snapshotRef.current = result.snapshot
         setSnapshot(result.snapshot)
         if (isPinned(group, selectedName)) {
@@ -2469,7 +2475,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         return true
       } catch (error) {
         setLifecycleStatus('idle')
-        setLifecycleError(error instanceof Error ? error.message : `The ${group === 'urls' ? 'URL' : 'Insert'} could not be renamed.`)
+        setLifecycleError(error instanceof Error ? error.message : `The ${groupById.get(group)!.shortLabel} could not be renamed.`)
         return false
       }
     })()
@@ -2481,19 +2487,14 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     }
   }
 
-  const renameInsert = () => renameAction('inserts')
-  const renameUrl = () => renameAction('urls')
-
-  const deleteAction = async (group: EditableActionGroup) => {
+  const deleteAction = async (group: ActionGroup) => {
     if (isLegacySnapshot(snapshotRef.current)) return false
     if (lifecycleStatus === 'saving' || lifecyclePromiseRef.current) return false
     setLifecycleError('')
     setLifecycleStatus('saving')
     const operation = (async () => {
       try {
-        const result = group === 'urls'
-          ? await store.deleteUrl(selectedName)
-          : await store.deleteInsert(selectedName)
+        const result = await store.deleteAction(group, selectedName)
         snapshotRef.current = result.snapshot
         setSnapshot(result.snapshot)
         if (isPinned(group, selectedName)) {
@@ -2520,7 +2521,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         return true
       } catch (error) {
         setLifecycleStatus('idle')
-        setLifecycleError(error instanceof Error ? error.message : `The ${group === 'urls' ? 'URL' : 'Insert'} could not be deleted.`)
+        setLifecycleError(error instanceof Error ? error.message : `The ${groupById.get(group)!.shortLabel} could not be deleted.`)
         return false
       }
     })()
@@ -2601,10 +2602,10 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
             onSelect={(name) => void handleSelectAction(browsedGroup.id, name)}
             onRequestDelete={(name) => void requestDeleteAction(browsedGroup.id, name)}
             onClearSearch={() => { updateSidebarSearch(''); globalSearchRef.current?.focus() }}
-            onCreate={() => openCreate(browsedGroup.id === 'urls' ? 'urls' : 'inserts')}
-            onCreateFromSearch={() => openCreate(browsedGroup.id === 'urls' ? 'urls' : 'inserts', globalSearch.trim())}
-            createOpen={createOpen}
-            duplicateOpen={duplicateOpen}
+            onCreate={() => openCreate(browsedGroup.id)}
+            onCreateFromSearch={() => openCreate(browsedGroup.id, globalSearch.trim())}
+            createOpen={createOpen && lifecycleGroup === browsedGroup.id}
+            duplicateOpen={duplicateOpen && lifecycleGroup === browsedGroup.id}
             createName={createName}
             setCreateName={setCreateName}
             onSubmitCreate={() => void createAction(duplicateOpen, lifecycleGroup)}
@@ -2684,56 +2685,52 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         <fieldset disabled={updateRequired} className="workspace-editing-disabled" aria-label={updateRequired ? 'Configuration editing disabled until migration' : undefined}>
           {screen === 'defaults' ? (
             <DefaultsScreen snapshot={snapshot} valueFor={valueFor} drafts={drafts} textHandlers={textHandlers} setDraftValue={setDraftValue} commitField={commitField} revertField={revertField} retryField={retryField} resyncField={resyncField} folderPickerPreview={Boolean(fixtureStore)} chooseDirectory={chooseDirectory} />
-          ) : screen === 'inserts' || screen === 'urls' ? (
-            currentAction ? (
-              <ActionEditor
-                key={`${screen}:${selectedName}`}
-                groupId={screen}
-                snapshot={snapshot}
-                selectedName={selectedName}
-                action={currentAction}
-                drafts={drafts}
-                valueFor={valueFor}
-                setDraftValue={setDraftValue}
-                commitField={commitField}
-                revertField={revertField}
-                retryField={retryField}
-                resyncField={resyncField}
-                renameValue={renameValue}
-                setRenameValue={setRenameValue}
-                onRename={screen === 'urls' ? renameUrl : renameInsert}
-                onDuplicate={() => openDuplicate(screen)}
-                onDelete={() => setDeleteOpen(true)}
-                pinned={isPinned(screen, selectedName)}
-                onTogglePin={() => togglePinnedAction(screen, selectedName)}
-                onBack={() => setMobileNavOpen(true)}
-                lifecycleError={lifecycleError}
-                lifecycleStatus={lifecycleStatus}
-                editingBlocked={updateRequired}
-                recoveredPayload={payloadRecovery[selectedName]}
-                onRetainPayload={(text) => setPayloadRecovery((current) => ({ ...current, [selectedName]: text }))}
-                onClearRetainedPayload={() => setPayloadRecovery((current) => {
-                  if (!(selectedName in current)) return current
-                  const next = { ...current }
-                  delete next[selectedName]
-                  return next
-                })}
-                folderPickerPreview={Boolean(fixtureStore)}
-                chooseDirectory={chooseDirectory}
-                checkRegex={checkRegex}
-              />
-            ) : (
-              <EmptyState actionNoun={screen === 'urls' ? 'URL' : 'Insert'} onCreate={() => openCreate(screen)} />
-            )
+          ) : currentAction ? (
+            <ActionEditor
+              key={`${screen}:${selectedName}`}
+              groupId={screen}
+              snapshot={snapshot}
+              selectedName={selectedName}
+              action={currentAction}
+              drafts={drafts}
+              valueFor={valueFor}
+              setDraftValue={setDraftValue}
+              commitField={commitField}
+              revertField={revertField}
+              retryField={retryField}
+              resyncField={resyncField}
+              renameValue={renameValue}
+              setRenameValue={setRenameValue}
+              onRename={() => renameAction(screen)}
+              onDuplicate={() => openDuplicate(screen)}
+              onDelete={() => setDeleteOpen(true)}
+              pinned={isPinned(screen, selectedName)}
+              onTogglePin={() => togglePinnedAction(screen, selectedName)}
+              onBack={() => setMobileNavOpen(true)}
+              lifecycleError={createOpen || duplicateOpen ? '' : lifecycleError}
+              lifecycleStatus={lifecycleStatus}
+              editingBlocked={updateRequired}
+              recoveredPayload={payloadRecovery[selectedName]}
+              onRetainPayload={(text) => setPayloadRecovery((current) => ({ ...current, [selectedName]: text }))}
+              onClearRetainedPayload={() => setPayloadRecovery((current) => {
+                if (!(selectedName in current)) return current
+                const next = { ...current }
+                delete next[selectedName]
+                return next
+              })}
+              folderPickerPreview={Boolean(fixtureStore)}
+              chooseDirectory={chooseDirectory}
+              checkRegex={checkRegex}
+            />
           ) : (
-            <UnsupportedActionGroup group={currentGroup!} selectedName={selectedName} snapshot={snapshot} fixtureBacked={Boolean(fixtureStore)} pinned={Boolean(selectedName && isPinned(currentGroup!.id, selectedName))} onTogglePin={() => { if (selectedName) togglePinnedAction(currentGroup!.id, selectedName) }} />
+            <EmptyState group={currentGroup!} onCreate={() => openCreate(screen)} />
           )}
         </fieldset>
       </main>
 
       {isNarrow && mobileNavOpen && <button type="button" className="mobile-nav-backdrop" tabIndex={-1} aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
 
-      {deleteOpen && <DeleteDialog actionNoun={screen === 'urls' ? 'URL' : 'Insert'} name={actionDisplayName(selectedName, currentAction)} storedName={selectedName} fixtureBacked={Boolean(fixtureStore)} references={inboundReferences(snapshot, selectedName)} onClose={() => setDeleteOpen(false)} onDelete={() => void deleteAction(screen === 'urls' ? 'urls' : 'inserts')} busy={lifecycleStatus === 'saving'} />}
+      {deleteOpen && isActionGroup(screen) && <DeleteDialog actionNoun={currentGroup!.shortLabel} name={actionDisplayName(selectedName, currentAction)} storedName={selectedName} fixtureBacked={Boolean(fixtureStore)} references={inboundReferences(snapshot, selectedName)} onClose={() => setDeleteOpen(false)} onDelete={() => void deleteAction(screen)} busy={lifecycleStatus === 'saving'} />}
       {navPrompt && <NavigationDialog target={navPrompt.label} onClose={() => setNavPrompt(null)} onDiscard={discardAndNavigate} />}
     </div>
     </PreviewModeContext.Provider>
@@ -3045,14 +3042,14 @@ interface SidebarActionResult {
   group: ActionGroup
   name: string
   groupDefinition: GroupDefinition
-  action: EditableActionConfig
+  action: ActionConfig
   rank: number
 }
 
 type SidebarDestination =
   | { kind: 'defaults'; label: 'Defaults'; detail: 'Workspace'; rank: number }
   | { kind: 'group'; groupDefinition: GroupDefinition; detail: string; rank: number }
-  | { kind: 'create'; group: EditableActionGroup; label: 'New Insert' | 'New URL'; detail: 'Create action'; rank: number }
+  | { kind: 'create'; group: ActionGroup; label: string; detail: 'Create action'; rank: number }
   | ({ kind: 'action' } & SidebarActionResult)
 
 interface SidebarActionSearchProps {
@@ -3069,9 +3066,9 @@ interface SidebarActionSearchProps {
   inputRef: React.RefObject<HTMLInputElement | null>
 }
 
-function sidebarActionSearchRank(name: string, group: GroupDefinition, action: EditableActionConfig, query: string, scoped: boolean): number {
+function sidebarActionSearchRank(name: string, group: GroupDefinition, action: ActionConfig, query: string, scoped: boolean): number {
   const normalizedName = name.toLocaleLowerCase()
-  const template = group.id === 'inserts' && action.action === '.autoPaste' ? 'auto-paste template' : action.action === '.none' ? 'do nothing template' : ''
+  const template = payloadDetail(group.id, action.action)
   const words = `${name} ${scoped ? '' : `${group.label} ${group.shortLabel}`} ${template}`.toLocaleLowerCase()
   if (normalizedName === query) return 0
   if (normalizedName.startsWith(query)) return 1
@@ -3123,10 +3120,10 @@ function findSidebarDestinations(snapshot: ConfigSnapshot, query: string, action
     return rank < 0 ? [] : [{ kind: 'group' as const, groupDefinition, detail: `${count} ${count === 1 ? 'action' : 'actions'}`, rank }]
   })
   const matchingActions = actions.map((action) => ({ kind: 'action' as const, ...action }))
-  const matchingCreates = isLegacySnapshot(snapshot) ? [] : (['inserts', 'urls'] as const).flatMap((group) => {
-    const label: 'New URL' | 'New Insert' = group === 'urls' ? 'New URL' : 'New Insert'
+  const matchingCreates = isLegacySnapshot(snapshot) ? [] : groups.flatMap(({ id: group, shortLabel, label: plural }) => {
+    const label = `New ${shortLabel}`
     const detail = 'Create action' as const
-    const keywords = group === 'urls' ? 'create url urls' : 'create insert inserts'
+    const keywords = `create ${shortLabel} ${plural}`.toLowerCase()
     const rank = sidebarDestinationRank(label, keywords, normalized)
     return rank < 0 ? [] : [{ kind: 'create' as const, group, label, detail, rank }]
   })
@@ -3240,7 +3237,16 @@ function PinnedActionList({ pins, snapshot, screen, selectedName, matchingDestin
     {available.map((pin) => {
       const searchIndex = matchingDestinations.findIndex((destination) => destination.kind === 'action' && destination.group === pin.group && destination.name === pin.name)
       const isCurrent = screen === pin.group && selectedName === pin.name
-      return <button type="button" key={`${pin.group}:${pin.name}`} data-sidebar-destination="action" data-action-group={pin.group} data-action-name={pin.name} data-search-match={searchIndex >= 0 ? 'true' : undefined} className={isCurrent ? 'nav-item pinned-nav-item is-active' : 'nav-item pinned-nav-item'} aria-current={isCurrent ? 'page' : undefined} onKeyDown={(event) => { if ((event.key === 'Delete' || event.key === 'Backspace') && (pin.group === 'inserts' || pin.group === 'urls')) { event.preventDefault(); onRequestDelete(pin.group, pin.name) } }} onClick={() => onSelect(pin.group, pin.name)}>{pin.action.icon || pin.groupDefinition.icon}<span className="pinned-nav-copy"><strong>{pin.name}</strong><small>{pin.groupDefinition.shortLabel}{pin.group === 'inserts' && pin.action.action === '.autoPaste' ? ' · Auto-paste' : pin.action.action === '.none' ? ' · Do nothing' : ''}</small></span></button>
+      const detail = payloadDetail(pin.group, pin.action.action, 'pin')
+      return <button type="button" key={`${pin.group}:${pin.name}`} data-sidebar-destination="action" data-action-group={pin.group} data-action-name={pin.name} data-search-match={searchIndex >= 0 ? 'true' : undefined} className={isCurrent ? 'nav-item pinned-nav-item is-active' : 'nav-item pinned-nav-item'} aria-current={isCurrent ? 'page' : undefined} onKeyDown={(event) => {
+        if (event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault()
+          onRequestDelete(pin.group, pin.name)
+        }
+      }} onClick={() => onSelect(pin.group, pin.name)}>
+        {pin.action.icon || pin.groupDefinition.icon}
+        <span className="pinned-nav-copy"><strong>{pin.name}</strong><small>{[pin.groupDefinition.shortLabel, detail].filter(Boolean).join(' · ')}</small></span>
+      </button>
     })}
   </>
 }
@@ -3266,7 +3272,8 @@ function SidebarSearchDestinations({ query, destinations, pins, screen, selected
         ? screen === destination.groupDefinition.id
         : destination.kind === 'action' && screen === destination.group && selectedName === destination.name
       const label = destination.kind === 'group' ? destination.groupDefinition.label : destination.kind === 'action' ? destination.name : destination.label
-      const detail = destination.kind === 'group' ? '' : destination.kind === 'create' ? destination.detail : destination.groupDefinition.shortLabel
+      const detail = destination.kind === 'group' ? '' : destination.kind === 'create' ? destination.detail
+        : [destination.groupDefinition.shortLabel, payloadDetail(destination.group, destination.action.action)].filter(Boolean).join(' · ')
       const icon = destination.kind === 'group'
         ? destination.groupDefinition.icon
         : destination.kind === 'create'
@@ -3274,8 +3281,8 @@ function SidebarSearchDestinations({ query, destinations, pins, screen, selected
           : destination.action.icon || destination.groupDefinition.icon
       const actionGroup = destination.kind === 'group' ? destination.groupDefinition.id : destination.kind === 'action' ? destination.group : destination.kind === 'create' ? destination.group : undefined
       const key = destination.kind === 'group' ? `group:${destination.groupDefinition.id}` : destination.kind === 'action' ? `action:${destination.group}:${destination.name}` : `create:${destination.group}`
-      return <button id={`global-action-search-results-${index}`} type="button" role="option" aria-selected="false" aria-current={isCurrent ? 'page' : undefined} data-sidebar-destination={destination.kind} data-action-group={actionGroup} data-action-name={destination.kind === 'action' ? destination.name : undefined} data-search-match="true" className={`nav-item sidebar-search-result${isCurrent ? ' is-active' : ''}`} key={key} onKeyDown={(event) => { if ((event.key === 'Delete' || event.key === 'Backspace') && destination.kind === 'action' && (destination.group === 'inserts' || destination.group === 'urls')) { event.preventDefault(); onRequestDelete(destination.group, destination.name) } }} onClick={() => onSelect(destination)}>
-        {icon}<span className="sidebar-search-result-copy"><strong>{label}</strong>{detail && <small>{destination.kind === 'action' && destination.group === 'inserts' && destination.action.action === '.autoPaste' ? `${detail} · Auto-paste template` : destination.kind === 'action' && destination.action.action === '.none' ? `${detail} · Do nothing template` : detail}</small>}</span>
+      return <button id={`global-action-search-results-${index}`} type="button" role="option" aria-selected="false" aria-current={isCurrent ? 'page' : undefined} data-sidebar-destination={destination.kind} data-action-group={actionGroup} data-action-name={destination.kind === 'action' ? destination.name : undefined} data-search-match="true" className={`nav-item sidebar-search-result${isCurrent ? ' is-active' : ''}`} key={key} onKeyDown={(event) => { if ((event.key === 'Delete' || event.key === 'Backspace') && destination.kind === 'action') { event.preventDefault(); onRequestDelete(destination.group, destination.name) } }} onClick={() => onSelect(destination)}>
+        {icon}<span className="sidebar-search-result-copy"><strong>{label}</strong>{detail && <small>{detail}</small>}</span>
         {destination.kind === 'group' && <span className="nav-count">{destination.detail.split(' ')[0]}</span>}
       </button>
     })}
@@ -3315,8 +3322,7 @@ function ActionList({ group, snapshot, selectedName, query, matchedNames, active
   const conflictingAction = filtering && names.length === 0
     ? getAllActionNames(snapshot).find((item) => item.name === query.trim())
     : undefined
-  const supportsLifecycle = group.id === 'inserts' || group.id === 'urls'
-  const actionNoun = group.id === 'urls' ? 'URL' : 'Insert'
+  const actionNoun = group.shortLabel
   const onNavigationKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape' && filtering) {
       event.preventDefault()
@@ -3328,7 +3334,7 @@ function ActionList({ group, snapshot, selectedName, query, matchedNames, active
       if (!option || !event.currentTarget.contains(option)) return
       event.preventDefault()
       const name = option.dataset.actionName
-      if (name && supportsLifecycle) onRequestDelete(name)
+      if (name && !readOnly) onRequestDelete(name)
       return
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
@@ -3355,10 +3361,11 @@ function ActionList({ group, snapshot, selectedName, query, matchedNames, active
       <button type="button" data-action-list-destination="true" className="context-back-button" aria-keyshortcuts="0" onClick={onBack}><ArrowLeftIcon aria-hidden="true" /> All sections</button>
       <div className="action-list-heading"><div><h1>{group.label}</h1></div><span className="section-count" aria-label={filtering ? `${names.length} of ${Object.keys(actions).length} actions match` : undefined}>{filtering ? `${names.length}/${Object.keys(actions).length}` : Object.keys(actions).length}</span></div>
       <p className="list-description">{group.description}</p>
-      {filtering ? <div className="action-list-search-divider" aria-hidden="true" /> : supportsLifecycle && <div className="action-list-tools"><div className="list-action-buttons"><button type="button" data-action-list-destination="true" className="primary-button compact" onClick={onCreate} disabled={readOnly}><PlusIcon aria-hidden="true" /> New {actionNoun}</button></div></div>}
-      {supportsLifecycle && (createOpen || duplicateOpen) && <div className="create-panel">
+      {filtering ? <div className="action-list-search-divider" aria-hidden="true" /> : <div className="action-list-tools"><div className="list-action-buttons"><button type="button" data-action-list-destination="true" className="primary-button compact" onClick={onCreate} disabled={readOnly}><PlusIcon aria-hidden="true" /> New {actionNoun}</button></div></div>}
+      {(createOpen || duplicateOpen) && <div className="create-panel">
         <strong className="create-panel-title">{duplicateOpen ? `Duplicate ${actionNoun}` : `New ${actionNoun}`}</strong>
-        <label>Name<input autoFocus value={createName} onChange={(event) => setCreateName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onSubmitCreate() } }} placeholder={group.id === 'urls' ? 'e.g. searchDocs' : 'e.g. meetingNotes'} disabled={readOnly} /></label>
+        <label>Name<input autoFocus aria-describedby={group.id === 'shortcuts' ? 'shortcut-name-hint' : undefined} value={createName} onChange={(event) => setCreateName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onSubmitCreate() } }} placeholder={payloadFields[group.id].exampleName} disabled={readOnly} /></label>
+        {group.id === 'shortcuts' && <small id="shortcut-name-hint" className="shortcut-name-hint">Use the exact name of an existing macOS Shortcut.{duplicateOpen && ' This copies the configuration only.'}</small>}
         <div className="panel-actions"><button type="button" className="quiet-button" onClick={onCancelCreate}>Cancel</button><button type="button" className="primary-button compact" onClick={onSubmitCreate} disabled={readOnly || lifecycleStatus === 'saving'}>{lifecycleStatus === 'saving' ? 'Creating…' : duplicateOpen ? 'Duplicate' : `Create ${actionNoun}`}</button></div>
         {lifecycleError && <div className="panel-error" role="alert"><ExclamationTriangleIcon aria-hidden="true" />{lifecycleError}</div>}
       </div>}
@@ -3389,17 +3396,17 @@ function ActionList({ group, snapshot, selectedName, query, matchedNames, active
             </button>
           )
         })}
-        {names.length === 0 && <div className="list-empty"><MagnifyingGlassIcon aria-hidden="true" /><span>{filtering ? `No ${group.label} match “${query.trim()}”` : `No ${group.label} yet`}</span>{conflictingAction && <span>That name is already used in {groupById.get(conflictingAction.group)?.label}.</span>}{supportsLifecycle && !filtering && <button type="button" className="text-button" onClick={onCreate} disabled={readOnly}>Create one</button>}{supportsLifecycle && filtering && !conflictingAction && !createOpen && !duplicateOpen && <button type="button" data-action-list-destination="true" className="text-button create-from-search" onClick={onCreateFromSearch} disabled={readOnly}>Create {actionNoun} “{query.trim()}”</button>}</div>}
+        {names.length === 0 && <div className="list-empty"><MagnifyingGlassIcon aria-hidden="true" /><span>{filtering ? `No ${group.label} match “${query.trim()}”` : `No ${group.label} yet`}</span>{conflictingAction && <span>That name is already used in {groupById.get(conflictingAction.group)?.label}.</span>}{!filtering && <button type="button" className="text-button" onClick={onCreate} disabled={readOnly}>Create one</button>}{filtering && !conflictingAction && !createOpen && !duplicateOpen && <button type="button" data-action-list-destination="true" className="text-button create-from-search" onClick={onCreateFromSearch} disabled={readOnly}>Create {actionNoun} “{query.trim()}”</button>}</div>}
       </div>
     </nav>
   )
 }
 
 interface ActionEditorProps {
-  groupId: EditableActionGroup
+  groupId: ActionGroup
   snapshot: ConfigSnapshot
   selectedName: string
-  action: EditableActionConfig
+  action: ActionConfig
   drafts: Record<string, DraftEntry>
   valueFor: (path: string[]) => FieldValue
   setDraftValue: (path: string[], value: FieldValue) => void
@@ -3428,15 +3435,30 @@ interface ActionEditorProps {
 
 function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFor, setDraftValue, commitField, revertField, retryField, resyncField, renameValue, setRenameValue, onRename, onDuplicate, onDelete, pinned, onTogglePin, onBack, lifecycleError, lifecycleStatus, editingBlocked = false, recoveredPayload, onRetainPayload, onClearRetainedPayload, folderPickerPreview, chooseDirectory, checkRegex }: ActionEditorProps) {
   const isUrl = groupId === 'urls'
-  const actionDescription = groupById.get(groupId)?.description ?? ''
+  const isInsert = groupId === 'inserts'
+  const isCode = groupId === 'scriptsShell' || groupId === 'scriptsAS'
+  const isScript = isCode || groupId === 'shortcuts'
+  const group = groupById.get(groupId)!
+  const field = payloadFields[groupId]
+  const [renaming, setRenaming] = useState(false)
+  const actionDescription = groupId === 'shortcuts'
+    ? renaming ? 'Changing the name targets a different macOS Shortcut.' : 'The action name must match the name in Shortcuts exactly.'
+    : group.description
   const actionPath = (field: string) => [groupId, selectedName, field]
   const payloadPath = actionPath('action')
   const payloadEntry = drafts[pathKey(payloadPath)]
   const storedPayload = displayValue(valueFor(payloadPath))
   // Dirty drafts are already in the textarea's presentation form. Saving and
   // error states hold canonical text, as does the configuration snapshot.
-  const payload = isUrl || payloadEntry?.status === 'dirty' ? storedPayload : presentMacrowhisperInsertPayload(storedPayload)
-  const payloadMode = isUrl ? storedPayload === '.none' ? 'none' : 'url' : storedPayload === '.autoPaste' ? 'autoPaste' : storedPayload === '.none' ? 'none' : 'text'
+  const payload = isInsert && payloadEntry?.status !== 'dirty' ? presentMacrowhisperInsertPayload(storedPayload) : storedPayload
+  const serializePayload = (value: string) => isInsert ? serializeMacrowhisperInsertPayload(value) : value
+  // Keep the editor mounted while typing a value that starts with a sentinel.
+  const payloadMode = payloadEntry?.status === 'dirty' && !payloadEntry.reviewed
+    ? field.mode
+    : payloadModeFor(groupId, storedPayload)
+  const editingPayload = payloadMode === field.mode
+  const conditionsActive = editingPayload || payloadMode === 'run'
+  const visiblePayload = isUrl ? visibleUrlPayload(payload) : payload
   const source = sourceForAction({ ...action, action: storedPayload }, snapshot, groupId)
   const savedNextAction = typeof action.nextAction === 'string' ? action.nextAction.trim() : ''
   const savedNextActionUnavailable = Boolean(savedNextAction && !findAction(snapshot, savedNextAction))
@@ -3448,7 +3470,6 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
   const [pendingOverrides, setPendingOverrides] = useState<string[]>([])
   const [pendingConditions, setPendingConditions] = useState<string[]>([])
   const [sessionConditionOrder, setSessionConditionOrder] = useState<string[]>([])
-  const [renaming, setRenaming] = useState(false)
   const composingRef = useRef(false)
   const deferredBlurRef = useRef(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -3462,6 +3483,9 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
   const occurrences = useMemo(() => placeholderOccurrences(payload, isUrl), [isUrl, payload])
   const activeOccurrence = selectedPlaceholderIndex === null ? null : occurrences[selectedPlaceholderIndex] ?? null
   const urlPayloadError = isUrl ? urlPayloadLineBreakError(payload) : ''
+  const guidanceId = isUrl ? 'url-payload-guidance' : 'payload-guidance'
+  const payloadDescription = [guidanceId, (urlPayloadError || payloadEntry?.error) && fieldErrorId(payloadPath)].filter(Boolean).join(' ')
+  const payloadState = <FieldState entry={payloadEntry} onRevert={() => revertField(payloadPath)} onRetry={() => retryField(payloadPath)} onResync={() => resyncField(payloadPath)} errorId={fieldErrorId(payloadPath)} showError={!isUrl || !editingPayload} />
 
   const rememberSelection = () => {
     const element = textareaRef.current
@@ -3627,14 +3651,7 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
     if (composingRef.current) { deferredBlurRef.current = true; return }
     setPlaceholderOpen(false)
     const entry = drafts[pathKey(payloadPath)]
-    if (entry?.status === 'dirty') void commitField(payloadPath, serializeMacrowhisperInsertPayload(displayValue(entry.value)))
-  }
-
-  const onUrlPayloadBlur = (event: FocusEvent<HTMLDivElement>) => {
-    const nextTarget = event.relatedTarget as Node | null
-    if (nextTarget && boundaryRef.current?.contains(nextTarget)) return
-    const entry = drafts[pathKey(payloadPath)]
-    if (entry?.status === 'dirty' && !urlPayloadLineBreakError(displayValue(entry.value))) void commitField(payloadPath, entry.value)
+    if (entry?.status === 'dirty' && !urlPayloadError) void commitField(payloadPath, serializePayload(displayValue(entry.value)))
   }
 
   const changeUrlPayload = (nextVisible: string, selectionStart: number, selectionEnd: number) => {
@@ -3683,32 +3700,20 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
     if (placeholderOpen) boundaryRef.current?.querySelector<HTMLElement>('[role="menu"]')?.focus({ preventScroll: true })
   }, [placeholderOpen])
 
-  const setActionChoice = async (next: 'autoPaste' | 'none' | 'text' | 'url') => {
+  const setActionChoice = async (next: string) => {
     if (next === payloadMode) return
-    if (isUrl) {
-      if (next === 'none') {
-        if (payload.length > 0) onRetainPayload(payload)
-        await commitField(payloadPath, '.none')
-        return
-      }
-      const restored = recoveredPayload ?? ''
-      const saved = await commitField(payloadPath, restored)
+    if (next === field.mode) {
+      const saved = await commitField(payloadPath, serializePayload(recoveredPayload ?? ''))
       if (saved && recoveredPayload !== undefined) onClearRetainedPayload()
       return
     }
-    if (payloadMode === 'text' && next !== 'text' && payload.length > 0) onRetainPayload(payload)
-    if (next === 'autoPaste') await commitField(payloadPath, '.autoPaste')
-    else if (next === 'none') await commitField(payloadPath, '.none')
-    else {
-      const restored = recoveredPayload ?? ''
-      const saved = await commitField(payloadPath, serializeMacrowhisperInsertPayload(restored))
-      if (saved && recoveredPayload !== undefined) onClearRetainedPayload()
-    }
+    if (editingPayload && payload.length > 0) onRetainPayload(payload)
+    await commitField(payloadPath, `.${next}`)
   }
 
   useEffect(() => {
-    if ((isUrl ? payloadMode === 'url' : payloadMode === 'text') && recoveredPayload !== undefined) onClearRetainedPayload()
-  }, [isUrl, payloadMode, recoveredPayload, onClearRetainedPayload])
+    if (editingPayload && recoveredPayload !== undefined && (!payloadEntry || payloadEntry.status === 'saved')) onClearRetainedPayload()
+  }, [editingPayload, recoveredPayload, payloadEntry, onClearRetainedPayload])
 
   const cancelRename = () => {
     setRenameValue(selectedName)
@@ -3729,7 +3734,7 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
   }
 
   const actionMeta = actionFieldLabels
-  const actionOverrideFields = [...(isUrl ? urlOverrideFields : overrideFields)]
+  const actionOverrideFields = overridesByGroup[groupId]
     .filter((field) => field in actionMeta)
     .sort((left, right) => actionMeta[left].label.localeCompare(actionMeta[right].label))
   const conditionFields = conditionFieldsByGroup[groupId]
@@ -3741,19 +3746,18 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
       ? 'Needs review'
       : `${Object.keys(conditionValues).length} condition${Object.keys(conditionValues).length === 1 ? '' : 's'}`
     : 'No conditions'
-  const overrideCount = actionOverrideFields.filter((field) => valueFor(actionPath(field)) !== null && valueFor(actionPath(field)) !== undefined).length
   const configuredOverrides = actionOverrideFields.filter((field) => valueFor(actionPath(field)) !== null && valueFor(actionPath(field)) !== undefined)
+  const overrideCount = configuredOverrides.length
   const visibleOverrides = actionOverrideFields.filter((field) => configuredOverrides.includes(field) || pendingOverrides.includes(field))
-  const templateOwnedOverrides = new Set(isUrl
-    ? payloadMode === 'none' ? ['simEsc', 'restoreClipboard'] : []
-    : payloadMode === 'text' ? [] : ['simEsc', 'restoreClipboard'])
-  const noPayloadOverrides = new Set(payloadMode === 'none'
-    ? (isUrl ? ['restoreClipboardDelay', 'openWith', 'openBackground'] : ['simKeypress', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'restoreClipboardDelay', 'clipboardAttachmentsPaste', 'clipboardAttachmentsPasteDelay'])
-    : [])
+  const templateOwnedOverrides = new Set(conditionsActive ? [] : ['simEsc', 'restoreClipboard'])
+  const inactiveFields = isInsert
+    ? ['simKeypress', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'clipboardAttachmentsPaste', 'clipboardAttachmentsPasteDelay']
+    : isUrl ? ['openWith', 'openBackground'] : ['scriptAsync', 'scriptWaitTimeout']
+  const noPayloadOverrides = new Set(payloadMode === 'none' ? ['restoreClipboardDelay', ...inactiveFields] : [])
   const availableOverrides = actionOverrideFields.filter((field) => !visibleOverrides.includes(field) && !templateOwnedOverrides.has(field) && !noPayloadOverrides.has(field))
   const sortedConditionFields = [...conditionFields].sort((left, right) => conditionLabel(left).localeCompare(conditionLabel(right)))
   const conditionTargetIsConfigured = (field: string) => {
-    if (field === 'action') return isUrl ? payloadMode === 'url' : payloadMode === 'text'
+    if (field === 'action') return conditionsActive
     const value = valueFor(actionPath(field))
     return value !== null && value !== undefined
   }
@@ -3762,7 +3766,7 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
     ...configuredConditions.filter((field) => !sessionConditionOrder.includes(field)),
     ...sessionConditionOrder.filter((field) => configuredConditions.includes(field) || pendingConditions.includes(field)),
   ]
-  const eligibleConditionFields = (isUrl ? payloadMode === 'url' : payloadMode === 'text')
+  const eligibleConditionFields = conditionsActive
     ? sortedConditionFields.filter((field) => conditionTargetIsConfigured(field))
     : []
   const availableConditions = eligibleConditionFields.filter((field) => !visibleConditions.includes(field))
@@ -3790,15 +3794,26 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
   const triggerSummary = triggerParts.length === 0
     ? 'none; available as a fallback or chain step'
     : `${joinSummaryParts(triggerParts)}${triggerParts.length > 1 ? ` (${effectiveTriggerLogic === 'and' ? 'all types must match' : 'any type can match'})` : ''}`
-  const payloadSummary = payloadMode === 'autoPaste' ? 'built-in Auto-paste' : payloadMode === 'none' ? 'none' : isUrl ? storedPayload === '' ? 'No URL entered' : 'URL' : 'custom text'
-  const urlSettingsSummary = overrideCount === 0 ? 'No settings added' : `${overrideCount} setting${overrideCount === 1 ? '' : 's'} added`
-  const insertionSummary = isUrl
-    ? payloadMode === 'none' ? 'Inactive while Do nothing' : urlSettingsSummary
-    : payloadMode === 'text'
-      ? (overrideCount === 0 ? 'Defaults' : `${overrideCount} override${overrideCount === 1 ? '' : 's'}`)
-      : 'built-in behavior'
+  const payloadSummary = payloadMode === 'autoPaste' ? 'built-in Auto-paste'
+    : payloadMode === 'none' ? 'none'
+    : payloadMode === 'run' ? 'Without input'
+    : storedPayload.trim() ? field.summary : field.emptySummary
+  const runsAsync = valueFor(actionPath('scriptAsync')) ?? effectiveDefault(snapshot, 'scriptAsync')
+  const timeout = Number(valueFor(actionPath('scriptWaitTimeout')) ?? effectiveDefault(snapshot, 'scriptWaitTimeout'))
+  const executionSummary = (conditionValues.scriptAsync && conditionTargetIsConfigured('scriptAsync'))
+    || (!runsAsync && conditionValues.scriptWaitTimeout && conditionTargetIsConfigured('scriptWaitTimeout'))
+    ? 'Conditional wait settings'
+    : runsAsync ? 'Runs asynchronously' : Number.isFinite(timeout) ? `Waits up to ${Math.max(0.1, timeout)} s` : 'Check wait timeout'
+  const settingsCountSummary = overrideCount === 0 ? 'No settings added' : `${overrideCount} setting${overrideCount === 1 ? '' : 's'} added`
+  const settingsSummary = (() => {
+    if (isScript && payloadMode !== 'none' && storedPayload.trim()) return executionSummary
+    if (isUrl && payloadMode === 'none') return 'Inactive while Do nothing'
+    if (!isInsert) return settingsCountSummary
+    if (!editingPayload) return 'built-in behavior'
+    return overrideCount === 0 ? 'Defaults' : `${overrideCount} override${overrideCount === 1 ? '' : 's'}`
+  })()
   const conditionEntries = Object.entries(conditionValues)
-  const conditionsSummary = (isUrl ? payloadMode === 'url' : payloadMode === 'text')
+  const conditionsSummary = conditionsActive
     ? conditionHasIssue
       ? 'need review'
       : conditionEntries.length === 1
@@ -3871,28 +3886,29 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
   const effectiveBehaviorFacts = [
     { label: 'Triggers', value: triggerSummary },
     { label: 'Payload', value: payloadSummary },
-    { label: 'Action settings', value: insertionSummary },
+    { label: 'Action settings', value: settingsSummary },
     { label: 'Conditions', value: conditionsSummary },
     { label: 'Chain', value: chainEffectiveSummary },
   ]
-  const actionSettingsDisclosureMeta = isUrl
+  const actionSettingsDisclosureMeta = !isInsert
     ? payloadMode === 'none'
       ? `Do nothing${overrideCount > 0 ? ` · ${overrideCount} stored setting${overrideCount === 1 ? '' : 's'}` : ''}`
-      : urlSettingsSummary
+      : settingsCountSummary
     : payloadMode === 'text'
       ? (overrideCount === 0 ? 'Uses Defaults' : `${overrideCount} override${overrideCount === 1 ? '' : 's'}`)
       : `Built-in active${overrideCount > 0 ? ` · ${overrideCount} stored override${overrideCount === 1 ? '' : 's'}` : ''}`
-  const conditionDisclosureMeta = (isUrl ? payloadMode === 'url' : payloadMode === 'text')
+  const conditionDisclosureMeta = conditionsActive
     ? conditionSummary
-    : `Do nothing${conditionRaw ? ' · Conditions retained' : ''}`
-  const overrideNoun = isUrl ? 'setting' : 'override'
-  const addOverrideControl = availableOverrides.length > 0 ? <label className="add-setting-control insertion-add-control"><span className="sr-only">Add {isUrl ? 'URL ' : ''}{overrideNoun}</span><PlusIcon aria-hidden="true" /><select aria-label={`Add ${isUrl ? 'URL ' : ''}${overrideNoun}`} value="" onChange={(event) => { const field = event.target.value; if (field) setPendingOverrides((current) => [...current, field]) }}><option value="">Add {overrideNoun}…</option>{availableOverrides.map((field) => <option key={field} value={field}>{actionMeta[field].label}</option>)}</select></label> : null
+    : `${payloadMode === 'autoPaste' ? 'Auto-paste' : 'Do nothing'}${conditionRaw ? ' · Conditions retained' : ''}`
+  const overrideNoun = isInsert ? 'override' : 'setting'
+  const addSettingLabel = isInsert ? 'Add override' : `Add ${group.shortLabel} setting`
+  const addOverrideControl = availableOverrides.length > 0 ? <label className="add-setting-control insertion-add-control"><span className="sr-only">{addSettingLabel}</span><PlusIcon aria-hidden="true" /><select aria-label={addSettingLabel} value="" onChange={(event) => { const field = event.target.value; if (field) setPendingOverrides((current) => [...current, field]) }}><option value="">Add {overrideNoun}…</option>{availableOverrides.map((field) => <option key={field} value={field}>{actionMeta[field].label}</option>)}</select></label> : null
   const addConditionControl = availableConditions.length > 0 ? <label className="add-setting-control insertion-add-control condition-add-control"><span className="sr-only">Add condition</span><PlusIcon aria-hidden="true" /><select aria-label="Add condition" value="" onChange={(event) => { const field = event.target.value; if (field) { setPendingConditions((current) => [...current, field]); setSessionConditionOrder((current) => [...current, field]) } }}><option value="">Add condition…</option>{availableConditions.map((field) => <option key={field} value={field}>{conditionLabel(field)}</option>)}</select></label> : null
 
   return (
     <section className="insert-editor">
       <div className="editor-scroll">
-        <button type="button" className="back-button mobile-action-back" onClick={onBack}><ArrowLeftIcon aria-hidden="true" />{isUrl ? ' URLs' : ' Inserts'}</button>
+        <button type="button" className="back-button mobile-action-back" onClick={onBack}><ArrowLeftIcon aria-hidden="true" />{group.label}</button>
 
         <section className="action-overview-card" aria-labelledby={`${groupId}-editor-title`}>
           <div className="action-overview-heading">
@@ -3922,66 +3938,95 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
 
         {source === 'invalid' && <div className="field-alert" role="alert"><ExclamationTriangleIcon aria-hidden="true" /><div><strong>This action has invalid configuration.</strong><span>Fix the highlighted fields before saving another change. Existing text is preserved so you can repair it deliberately.</span></div></div>}
 
-        {isUrl ? <section className="editor-section payload-section insert-card">
-          <div className="insert-card-heading"><div><h2>Payload</h2><p id="url-payload-guidance">Placeholder values are URL-encoded by default.</p></div></div>
-          <div className="payload-mode-row">
-            <div><label htmlFor="url-payload-mode">What should this URL action do?</label></div>
-            <select id="url-payload-mode" aria-label="URL payload mode" value={payloadMode} onChange={(event) => void setActionChoice(event.target.value as 'url' | 'none')}>
-              <option value="url">Open a URL</option>
-              <option value="none">Do nothing</option>
-            </select>
-          </div>
-          {payloadMode === 'url' ? <div className="payload-boundary url-payload-boundary" ref={boundaryRef} onBlur={onUrlPayloadBlur}>
-            <div className="payload-toolbar"><span>URL</span><div className="payload-toolbar-actions"><a className="syntax-guide-link" href="https://github.com/ognistik/macrowhisper/blob/main/docs/placeholders-and-context.md" target="_blank" rel="noreferrer">Placeholder syntax <OpenInNewWindowIcon aria-hidden="true" /></a><div className="placeholder-menu"><button type="button" className="toolbar-button" aria-haspopup="menu" aria-expanded={placeholderOpen} aria-controls="url-placeholder-menu" onMouseDown={(event) => event.preventDefault()} onClick={() => { rememberSelection(); setPlaceholderOpen((open) => !open) }}><PlusIcon aria-hidden="true" /> Insert placeholder <ChevronDownIcon aria-hidden="true" /></button>{placeholderOpen && <div id="url-placeholder-menu"><PlaceholderMenu onInsert={insertExpression} onKeyDown={onPlaceholderKey} /></div>}</div></div></div>
-            <textarea ref={textareaRef} className="url-template-input" value={visibleUrlPayload(payload)} aria-label="URL to open" aria-describedby={`url-payload-guidance${urlPayloadError || payloadEntry?.error ? ` ${fieldErrorId(payloadPath)}` : ''}`} aria-invalid={Boolean(urlPayloadError || payloadEntry?.error)} rows={Math.max(8, visibleUrlPayload(payload).split('\n').length)} onChange={(event) => changeUrlPayload(event.target.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)} onKeyDown={(event) => { if (event.key === 'Enter' && !isInsideUrlRegexReplacement(payload, event.currentTarget.selectionStart)) event.preventDefault() }} onSelect={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onKeyUp={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onFocus={(event) => { selectionRef.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd } }} onPaste={(event) => { const text = event.clipboardData.getData('text/plain'); if (text !== '') { event.preventDefault(); insertUrlClipboardText(text, event.currentTarget.selectionStart, event.currentTarget.selectionEnd) } }} placeholder="https://example.com/?q={{swResult}}" />
-            {(urlPayloadError || payloadEntry?.error) && <div id={fieldErrorId(payloadPath)} className="field-error url-payload-error" role="alert">{urlPayloadError || payloadEntry?.error}</div>}
-            <PlaceholderReview occurrences={occurrences} open={openDisclosure === 'placeholders'} selectedIndex={selectedPlaceholderIndex} onToggle={(open) => setDisclosureOpen('placeholders', open)} onSelect={selectPlaceholder} surfaceName="the URL template" />
-            {openDisclosure === 'placeholders' && activeOccurrence && (inspectedPlaceholder
-              ? <PlaceholderInspector placeholder={inspectedPlaceholder} onChange={updatePlaceholder} isUrl checkRegex={checkRegex} />
-              : <RawPlaceholderInspector occurrence={activeOccurrence} surfaceName="the URL template" />)}
-            <div className="payload-footer"><span>{payload.length} characters</span><FieldState entry={payloadEntry} onRevert={() => revertField(payloadPath)} onRetry={() => retryField(payloadPath)} onResync={() => resyncField(payloadPath)} errorId={fieldErrorId(payloadPath)} showError={false} /></div>
-          </div> : <div className="payload-template-summary"><div><strong>Do nothing</strong><span>The payload and its conditions are inactive. Triggers, delays, chaining, and recording-folder handling can still apply.</span></div></div>}
-        </section> : <section className="editor-section payload-section insert-card">
+        <section className="editor-section payload-section insert-card">
           <div className="insert-card-heading">
-            <div><h2>Payload</h2><p>Choose a built-in mode or write Custom text. Placeholder helpers only appear for Custom text.</p></div>
+            <div><h2>Payload</h2><p id={guidanceId}>{field.guidance}</p></div>
           </div>
           <div className="payload-mode-row">
-            <div><label htmlFor="payload-mode">What should this Insert do?</label></div>
-            <select id="payload-mode" aria-label="Payload mode" value={payloadMode} onChange={(event) => void setActionChoice(event.target.value as 'autoPaste' | 'none' | 'text')}>
-              <option value="autoPaste">Auto-paste dictation</option>
+            <div><label htmlFor="payload-mode">{isInsert ? 'What should this Insert do?' : `What should this ${group.shortLabel} action do?`}</label></div>
+            <select id="payload-mode" aria-label={isInsert ? 'Payload mode' : `${group.shortLabel} payload mode`} value={payloadMode} onChange={(event) => void setActionChoice(event.target.value)}>
+              {isInsert && <option value="autoPaste">Auto-paste dictation</option>}
+              {!isInsert && <option value={field.mode}>{field.choice}</option>}
+              {groupId === 'shortcuts' && <option value="run">Run without input</option>}
               <option value="none">Do nothing</option>
-              <option value="text">Insert custom text</option>
+              {isInsert && <option value={field.mode}>{field.choice}</option>}
             </select>
           </div>
-          {payloadMode === 'text' ? <div className="payload-boundary" ref={boundaryRef} onBlur={onPayloadBlur}>
+          {editingPayload ? <div className={isUrl ? 'payload-boundary url-payload-boundary' : 'payload-boundary'} ref={boundaryRef} onBlur={onPayloadBlur}>
             <div className="payload-toolbar">
-              <span>Custom text</span>
+              <span>{field.label}</span>
               <div className="payload-toolbar-actions">
-                <a className="syntax-guide-link" href="https://github.com/ognistik/macrowhisper/blob/main/docs/placeholders-and-context.md" target="_blank" rel="noreferrer">Syntax guide <OpenInNewWindowIcon aria-hidden="true" /></a>
-                <div className="placeholder-menu"><button type="button" className="toolbar-button" aria-haspopup="menu" aria-expanded={placeholderOpen} aria-controls="insert-placeholder-menu" onMouseDown={(event) => event.preventDefault()} onClick={() => { rememberSelection(); setPlaceholderOpen((open) => !open) }}><PlusIcon aria-hidden="true" /> Insert placeholder <ChevronDownIcon aria-hidden="true" /></button>{placeholderOpen && <PlaceholderMenu onInsert={insertExpression} onKeyDown={onPlaceholderKey} />}</div>
+                <a className="syntax-guide-link" href="https://github.com/ognistik/macrowhisper/blob/main/docs/placeholders-and-context.md" target="_blank" rel="noreferrer">{isInsert ? 'Syntax guide' : 'Placeholder syntax'} <OpenInNewWindowIcon aria-hidden="true" /></a>
+                <div className="placeholder-menu">
+                  <button type="button" className="toolbar-button" aria-haspopup="menu" aria-expanded={placeholderOpen} aria-controls="insert-placeholder-menu" onMouseDown={(event) => event.preventDefault()} onClick={() => { rememberSelection(); setPlaceholderOpen((open) => !open) }}><PlusIcon aria-hidden="true" /> Insert placeholder <ChevronDownIcon aria-hidden="true" /></button>
+                  {placeholderOpen && <PlaceholderMenu onInsert={insertExpression} onKeyDown={onPlaceholderKey} />}
+                </div>
               </div>
             </div>
-            <textarea ref={textareaRef} value={payload} aria-label="Insert payload" aria-describedby={payloadEntry?.error ? fieldErrorId(payloadPath) : undefined} rows={8} onChange={(event) => { setDraftValue(payloadPath, event.target.value); setSelectedPlaceholderIndex(null); setInspectedPlaceholder(null) }} onSelect={rememberSelection} onKeyUp={rememberSelection} onFocus={rememberSelection} onCompositionStart={() => { composingRef.current = true }} onCompositionEnd={(event) => {
-          composingRef.current = false
-          if (deferredBlurRef.current) {
-            deferredBlurRef.current = false
-            void commitField(payloadPath, serializeMacrowhisperInsertPayload(event.currentTarget.value))
-          }
-        }} placeholder="Type the text to insert…" />
-            <PlaceholderReview occurrences={occurrences} open={openDisclosure === 'placeholders'} selectedIndex={selectedPlaceholderIndex} onToggle={(open) => setDisclosureOpen('placeholders', open)} onSelect={selectPlaceholder} />
+            <textarea
+              ref={textareaRef}
+              className={isUrl ? 'url-template-input' : isCode ? 'script-source' : undefined}
+              spellCheck={isCode ? false : undefined}
+              autoCapitalize={isCode ? 'off' : undefined}
+              autoCorrect={isCode ? 'off' : undefined}
+              value={visiblePayload}
+              aria-label={field.accessibleLabel}
+              aria-describedby={payloadDescription}
+              aria-invalid={Boolean(urlPayloadError || payloadEntry?.error)}
+              rows={isUrl ? Math.max(8, visiblePayload.split('\n').length) : 8}
+              onChange={(event) => {
+                if (isUrl) return changeUrlPayload(event.target.value, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+                setDraftValue(payloadPath, event.target.value)
+                setSelectedPlaceholderIndex(null)
+                setInspectedPlaceholder(null)
+              }}
+              onKeyDown={isUrl ? (event) => {
+                if (event.key === 'Enter' && !isInsideUrlRegexReplacement(payload, event.currentTarget.selectionStart)) event.preventDefault()
+              } : undefined}
+              onPaste={isUrl ? (event) => {
+                const text = event.clipboardData.getData('text/plain')
+                if (text !== '') {
+                  event.preventDefault()
+                  insertUrlClipboardText(text, event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+                }
+              } : undefined}
+              onSelect={rememberSelection}
+              onKeyUp={rememberSelection}
+              onFocus={rememberSelection}
+              onCompositionStart={() => { composingRef.current = true }}
+              onCompositionEnd={(event) => {
+                composingRef.current = false
+                if (deferredBlurRef.current) {
+                  deferredBlurRef.current = false
+                  void commitField(payloadPath, serializePayload(isUrl ? payload : event.currentTarget.value))
+                }
+              }}
+              placeholder={field.placeholder}
+            />
+            {isUrl && (urlPayloadError || payloadEntry?.error) && <div id={fieldErrorId(payloadPath)} className="field-error url-payload-error" role="alert">{urlPayloadError || payloadEntry?.error}</div>}
+            <PlaceholderReview occurrences={occurrences} open={openDisclosure === 'placeholders'} selectedIndex={selectedPlaceholderIndex} onToggle={(open) => setDisclosureOpen('placeholders', open)} onSelect={selectPlaceholder} surfaceName={field.surface} />
             {openDisclosure === 'placeholders' && activeOccurrence && (inspectedPlaceholder
-              ? <PlaceholderInspector placeholder={inspectedPlaceholder} onChange={updatePlaceholder} checkRegex={checkRegex} />
-              : <RawPlaceholderInspector occurrence={activeOccurrence} />)}
-            <div className="payload-footer"><span>{payload.length} characters</span><FieldState entry={payloadEntry} onRevert={() => revertField(payloadPath)} onRetry={() => retryField(payloadPath)} onResync={() => resyncField(payloadPath)} errorId={fieldErrorId(payloadPath)} /></div>
-          </div> : <div className="payload-template-summary"><div><strong>{payloadMode === 'autoPaste' ? 'Auto-paste dictation' : 'Do nothing'}</strong><span>{payloadMode === 'autoPaste' ? 'Macrowhisper uses its built-in paste flow and adapts to whether a text field is focused.' : 'This Insert performs no payload operation. Its triggers and chain settings can still apply.'}</span></div></div>}
-        </section>}
+              ? <PlaceholderInspector placeholder={inspectedPlaceholder} onChange={updatePlaceholder} groupId={groupId} checkRegex={checkRegex} />
+              : <RawPlaceholderInspector occurrence={activeOccurrence} surfaceName={field.surface} />)}
+            <div className="payload-footer"><span>{payload.length} characters</span>{payloadState}</div>
+          </div> : <div className="payload-template-summary">
+            {payloadMode === 'run'
+              ? <div><strong>Run without input</strong><span>Macrowhisper starts the Shortcut without sending text. Conditions and execution settings still apply.</span></div>
+              : payloadMode === 'autoPaste'
+                ? <div><strong>Auto-paste dictation</strong><span>Macrowhisper uses its built-in paste flow and adapts to whether a text field is focused.</span></div>
+                : <div><strong>Do nothing</strong><span>{isInsert ? 'This Insert performs no payload operation. Its triggers and chain settings can still apply.' : 'The payload and its conditions are inactive. Triggers, delays, chaining, and recording-folder handling can still apply.'}</span></div>}
+            {payloadState}
+          </div>}
+        </section>
 
-        <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Action settings" subtitle={isUrl ? 'Add opening choices or override Defaults for this action.' : 'Shared settings use Defaults unless changed here.'} meta={actionSettingsDisclosureMeta} open={openDisclosure === 'insertion'} onToggle={(open) => setDisclosureOpen('insertion', open)} variant="defaults">
-          {visibleOverrides.length === 0 && <div className="section-empty insertion-empty-state"><div className="insertion-empty-copy"><strong>{isUrl ? 'No settings added' : 'Using Defaults'}</strong></div>{addOverrideControl}</div>}
+        <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Action settings" subtitle={isScript ? 'Choose whether to wait for output or override Defaults for this action.' : isUrl ? 'Add opening choices or override Defaults for this action.' : 'Shared settings use Defaults unless changed here.'} meta={actionSettingsDisclosureMeta} open={openDisclosure === 'insertion'} onToggle={(open) => setDisclosureOpen('insertion', open)} variant="defaults">
+          {visibleOverrides.length === 0 && <div className="section-empty insertion-empty-state"><div className="insertion-empty-copy"><strong>{isInsert ? 'Using Defaults' : 'No settings added'}</strong></div>{addOverrideControl}</div>}
           <div className="configured-list override-configured-list">{visibleOverrides.map((field) => {
             const configured = configuredOverrides.includes(field)
             const disabled = templateOwnedOverrides.has(field) || noPayloadOverrides.has(field)
-            const fieldNote = templateOwnedOverrides.has(field)
+            const fieldNote = isScript && disabled
+              ? 'Do nothing keeps this setting inactive. Its value is retained.'
+              : templateOwnedOverrides.has(field)
               ? `${isUrl ? 'Do nothing controls this setting: Off.' : payloadMode === 'autoPaste' ? 'Template-controlled: Off outside text fields; uses Defaults inside text fields.' : 'Template-controlled: Off.'} Stored override is retained for ${isUrl ? 'a URL template' : 'Custom text'}.`
               : noPayloadOverrides.has(field)
                 ? isUrl && (field === 'openWith' || field === 'openBackground')
@@ -4005,9 +4050,11 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
         </Disclosure></div>
 
         <div className="editor-section insert-disclosure-section settings-section"><Disclosure title="Conditions" subtitle="Choose when the payload or a setting applies inside or outside text fields." meta={conditionDisclosureMeta} open={openDisclosure === 'conditions'} onToggle={(open) => setDisclosureOpen('conditions', open)} variant="defaults">
-          {(isUrl ? payloadMode !== 'url' : payloadMode !== 'text') ? <div className="condition-template-state">
+          {!conditionsActive ? <div className="condition-template-state">
             <strong>Managed by {payloadMode === 'autoPaste' ? 'Auto-paste dictation' : 'Do nothing'}</strong>
-            <span>{conditionRaw
+            <span>{isScript
+              ? conditionRaw ? 'Your conditions are retained and return when you enable the payload.' : 'Enable the payload to add conditions.'
+              : conditionRaw
               ? isUrl ? 'Your conditions are retained and return when you choose Open a URL.' : 'Your Custom text conditions are retained and return when you switch modes.'
               : isUrl ? 'Switch to a URL template to add conditions.' : 'Switch to Custom text to add conditions.'}</span>
           </div> : conditionHasIssue ? <div className="condition-recovery" role="group" aria-labelledby="condition-recovery-title">
@@ -4186,7 +4233,8 @@ function PlaceholderIndexField({ placeholder, onChange }: { placeholder: Editabl
   </label>
 }
 
-function PlaceholderInspector({ placeholder, onChange, isUrl = false, checkRegex }: { placeholder: EditablePlaceholder; onChange: (placeholder: EditablePlaceholder) => void; isUrl?: boolean; checkRegex?: RegexCheck }) {
+function PlaceholderInspector({ placeholder, onChange, groupId, checkRegex }: { placeholder: EditablePlaceholder; onChange: (placeholder: EditablePlaceholder) => void; groupId: ActionGroup; checkRegex?: RegexCheck }) {
+  const isUrl = groupId === 'urls'
   const pendingSelectionRef = useRef<{ index: number; caret: number } | null>(null)
   const replacementTextareaRefs = useRef(new Map<number, HTMLTextAreaElement>())
   useLayoutEffect(() => {
@@ -4230,6 +4278,20 @@ function PlaceholderInspector({ placeholder, onChange, isUrl = false, checkRegex
           ? <div className="placeholder-fixed-source"><span>Source</span><code>{placeholder.key}</code></div>
         : <label>Source<select aria-label="Placeholder source" value={sourceValue} onChange={(event) => setSource(event.target.value)}>{placeholderGroups.map((group) => <optgroup label={group.label} key={group.label}>{group.items.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</optgroup>)}<optgroup label="Date and time">{currentDateFormat && !dateFormats.some((format) => format.value === currentDateFormat) && <option value={`date:${currentDateFormat}`}>Custom date · {currentDateFormat}</option>}{dateFormats.map((format) => <option key={format.value} value={`date:${format.value}`}>{format.label}</option>)}</optgroup></select></label>}
       <label>Transform<select aria-label="Placeholder transform" value={placeholder.transformName ?? ''} onChange={(event) => onChange({ ...placeholder, transformName: event.target.value || undefined })}><option value="">No transform</option>{!knownTransform && placeholder.transformName && <option value={placeholder.transformName}>Custom · {placeholder.transformName}</option>}{['Text case', 'Identifiers', 'Titles', 'Specialized'].map((group) => <optgroup label={group} key={group}>{placeholderTransforms.filter((item) => item.group === group).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</optgroup>)}</select></label>
+      {groupId !== 'inserts' && !isUrl && <label>Escaping
+        <select aria-label="Placeholder escaping" value={placeholder.prefixType ?? ''} onChange={(event) => {
+          const value = event.target.value
+          onChange({ ...placeholder, prefixType: value === 'raw' || value === 'json' ? value : undefined })
+        }}>
+          <option value="">Default</option>
+          <option value="json">JSON string</option>
+          <option value="raw">Raw</option>
+        </select>
+        <small>{placeholder.prefixType === 'raw'
+          ? groupId === 'shortcuts' ? 'Passes the value unchanged.' : 'Only use trusted values. Raw text can change the code that runs.'
+          : placeholder.prefixType === 'json' ? 'Escapes the value for use inside a JSON string.'
+          : groupId === 'shortcuts' ? 'Passes plain text.' : 'Escapes text for use inside double quotes.'}</small>
+      </label>}
       {indexedSource && <PlaceholderIndexField placeholder={placeholder} onChange={onChange} />}
       {customSource && placeholder.format !== undefined && <label className="placeholder-argument-field">Argument<input aria-label="Placeholder argument" value={placeholder.format} onChange={(event) => onChange({ ...placeholder, format: event.target.value || undefined })} /><small>Preserved after the custom source name.</small></label>}
     </div>
@@ -4439,7 +4501,7 @@ function TriggerTokenRows({ field, rows, onChange, onCommit, onPlacementChange, 
 }
 
 interface TriggerEditorProps {
-  action: EditableActionConfig
+  action: ActionConfig
   selectedName: string
   actionPath: (field: string) => string[]
   drafts: Record<string, DraftEntry>
@@ -4601,8 +4663,8 @@ function TriggerAddControl({ fields, onAdd, compact = false }: { fields: Trigger
   return <label className={`add-setting-control insertion-add-control trigger-add-control${compact ? ' is-compact' : ''}`}><span className="sr-only">Add trigger</span><PlusIcon aria-hidden="true" /><select aria-label="Add trigger" value="" onChange={(event) => { const field = event.target.value as TriggerField; if (field) onAdd(field) }}><option value="">Add trigger{compact ? '' : '…'}</option>{fields.map((field) => <option key={field} value={field}>{triggerLabels[field].label}</option>)}</select></label>
 }
 
-function SourcePill({ source, groupId = 'inserts' }: { source: 'custom' | 'inherited' | 'template' | 'invalid'; groupId?: EditableActionGroup }) {
-  const label = source === 'custom' ? (groupId === 'urls' ? 'Custom settings' : 'Custom override') : source === 'inherited' ? groupId === 'urls' ? 'No settings added' : 'Insertion settings: Defaults' : source === 'template' ? 'Built-in template' : 'Needs repair'
+function SourcePill({ source, groupId = 'inserts' }: { source: 'custom' | 'inherited' | 'template' | 'invalid'; groupId?: ActionGroup }) {
+  const label = source === 'custom' ? (groupId !== 'inserts' ? 'Custom settings' : 'Custom override') : source === 'inherited' ? groupId !== 'inserts' ? 'No settings added' : 'Insertion settings: Defaults' : source === 'template' ? 'Built-in template' : 'Needs repair'
   return <span className={`source-pill source-${source}`}>{source === 'invalid' ? <ExclamationTriangleIcon aria-hidden="true" /> : source === 'template' ? <RocketIcon aria-hidden="true" /> : source === 'inherited' ? <ResetIcon aria-hidden="true" /> : <CheckIcon aria-hidden="true" />}{label}</span>
 }
 
@@ -4642,15 +4704,6 @@ function OverrideField({ field, path, value, inheritedValue, entry, meta, pendin
 
 function Disclosure({ title, subtitle, meta, open, onToggle, children, variant = 'standard' }: { title: string; subtitle: string; meta?: ReactNode; open: boolean; onToggle: (open: boolean) => void; children: ReactNode; variant?: 'standard' | 'defaults' }) {
   return <details className={`disclosure ${variant === 'defaults' ? 'defaults-disclosure' : ''}`} open={open} onToggle={(event) => onToggle((event.currentTarget as HTMLDetailsElement).open)}><summary><span className="disclosure-heading"><strong>{title}</strong>{subtitle && <small>{subtitle}</small>}</span><span className="disclosure-summary-meta">{meta}</span><ChevronDownIcon aria-hidden="true" /></summary><div className="disclosure-body">{children}</div></details>
-}
-
-function UnsupportedActionGroup({ group, selectedName, snapshot, fixtureBacked, pinned, onTogglePin }: { group: GroupDefinition; selectedName: string; snapshot: ConfigSnapshot; fixtureBacked: boolean; pinned: boolean; onTogglePin: () => void }) {
-  const count = Object.keys(snapshot[group.id]).length
-  const selectedAction = selectedName ? snapshot[group.id][selectedName] : undefined
-  const groupName = group.label === 'URLs' ? 'URL' : group.label
-  const noun = `${groupName} ${count === 1 ? 'action' : 'actions'}`
-  const title = selectedAction ? actionDisplayName(selectedName, selectedAction) : group.label
-  return <div className="screen-content unsupported-screen"><div className="screen-intro"><div><h1 id={`${group.id}-editor-title`} tabIndex={-1}>{title}</h1><p className="screen-description">{selectedAction ? `${group.shortLabel} action · ${group.description}` : group.description}</p></div><div className="unsupported-screen-actions"><span className="coming-badge">{fixtureBacked ? 'Fixture scope' : 'Read-only for now'}</span>{selectedAction && <ActionOverflowMenu actionName={selectedName} pinned={pinned} onTogglePin={onTogglePin} />}</div></div><div className="unsupported-panel"><div className="unsupported-mark">{group.icon}</div><h2>{group.label} editing is next</h2><p>{fixtureBacked ? `The fixture includes ${count} ${noun} so cross-action links and names can be reviewed from Defaults, Insert, and URL controls.` : `This connected snapshot includes ${count} ${noun}. Cross-action links and names can be reviewed from Defaults, Insert, and URL controls while type-specific editing is prepared.`} Type-specific editors will reuse this transaction boundary.</p><div className="unsupported-grid"><div><strong>Selected action</strong><span>{selectedAction ? selectedName : 'Choose an action from the navigation rail.'}</span></div><div><strong>Preserved semantics</strong><span>{fixtureBacked ? 'Unsupported fields remain in the fixture payload and are not rewritten.' : 'Unsupported fields remain in the server snapshot and are not rewritten.'}</span></div></div></div></div>
 }
 
 function useModalBehavior(dialogRef: React.RefObject<HTMLElement | null>, initialRef: React.RefObject<HTMLElement | null>, onClose: () => void) {
@@ -4695,7 +4748,7 @@ function FolderChooserPreviewDialog({ label, onClose }: { label: string; onClose
   return <div className="modal-backdrop" role="presentation"><dialog open ref={dialogRef} className="modal small-modal" aria-modal="true" aria-labelledby="folder-preview-title" aria-describedby="folder-preview-description"><div className="modal-icon neutral"><FolderIcon /></div><h2 id="folder-preview-title">Folder picker preview</h2><p id="folder-preview-description">This Vite preview cannot open the native macOS picker or return a usable path for the {label}. Type or paste the path for now. The connected editor uses this control through the daemon's native folder bridge.</p><div className="modal-actions"><button ref={closeRef} type="button" className="primary-button" onClick={onClose}>Continue typing</button></div></dialog></div>
 }
 
-function DeleteDialog({ actionNoun = 'Insert', name, storedName, fixtureBacked, references, onClose, onDelete, busy }: { actionNoun?: 'Insert' | 'URL'; name: string; storedName?: string; fixtureBacked: boolean; references: string[]; onClose: () => void; onDelete: () => void; busy: boolean }) {
+function DeleteDialog({ actionNoun, name, storedName, fixtureBacked, references, onClose, onDelete, busy }: { actionNoun: string; name: string; storedName?: string; fixtureBacked: boolean; references: string[]; onClose: () => void; onDelete: () => void; busy: boolean }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   useModalBehavior(dialogRef, cancelRef, onClose)
