@@ -1864,8 +1864,8 @@ func printHelp() {
       --reset-config                Persist default config path without starting daemon
                                     (if daemon is running, switches to it immediately)
       --get-config                  Show the currently saved config path
-      --update-config               Migrate older configurations and add missing
-                                    clipboard marker and attachment paste settings
+      --update-config               Migrate configurations, sort settings and add
+                                    missing clipboard fields
       --validate-config             Validate config and print detailed path-based issues
       --reveal-config               Open the configuration file in Finder
                                     (creates default config if none exists)
@@ -2061,7 +2061,7 @@ globalConfigManager = configManager
 var config = configManager.config
 globalState.setNotificationsDisabledSynchronously(config.defaults.muteNotifications)
 
-// Automatic updates include missing clipboard settings in current files.
+// Automatic updates sort current settings and add missing clipboard fields.
 let shouldAutoUpdateConfig = configManager.config.defaults.autoUpdateConfig
 if shouldAutoUpdateConfig {
     switch configManager.migrateConfigurationIfNeeded() {

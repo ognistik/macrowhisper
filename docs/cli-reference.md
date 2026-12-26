@@ -74,7 +74,7 @@ Useful notes:
   opens it in Finder
 - `--validate-config` checks both JSON validity and config rules; an explicit
   `--config` path is validated for that command without being saved
-- `--update-config` migrates older versions and adds missing clipboard marker and attachment paste fields. Only a version upgrade creates a backup
+- `--update-config` migrates older versions, adds missing clipboard settings, and sorts settings alphabetically inside `defaults` and each action. Only a version upgrade creates a backup
 
 ### Local configuration editor
 

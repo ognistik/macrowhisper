@@ -1520,13 +1520,19 @@ private struct AnyCodingKey: CodingKey {
     }
 } 
 
-// Locate object members without reserializing the user's configuration.
-// The caller can retain all existing bytes, including key order and whitespace.
-private struct ClipboardSettingsJSONEditor {
+// Keep each setting's original JSON spelling, including number precision,
+// escape sequences and explicit nulls, when moving it into alphabetical order.
+private struct ConfigurationSettingsJSONEditor {
+    private struct Field {
+        let key: String
+        let source: Range<Int>
+        let colon: Range<Int>
+    }
+
     private struct Value {
         let members: [String: Value]?
         let insertion: Int
-        let firstKey: Int?
+        var fields: [Field] = []
     }
 
     private enum ParseError: Error { case invalidJSON }
@@ -1570,34 +1576,38 @@ private struct ClipboardSettingsJSONEditor {
             position += 1
             skipWhitespace()
             var members: [String: Value] = [:]
-            var firstKey: Int?
+            var fields: [Field] = []
             var insertion = position
             if position < bytes.count, bytes[position] == 125 {
                 position += 1
-                return Value(members: members, insertion: insertion, firstKey: nil)
+                return Value(members: members, insertion: insertion)
             }
             while true {
                 skipWhitespace()
-                if firstKey == nil { firstKey = position }
+                let keyStart = position
                 let key = try readString()
+                let keyEnd = position
                 guard members[key] == nil else { throw ParseError.invalidJSON }
                 skipWhitespace()
                 guard position < bytes.count, bytes[position] == 58 else { throw ParseError.invalidJSON }
                 position += 1
+                skipWhitespace()
+                let colon = keyEnd..<position
                 members[key] = try readValue(depth: depth + 1)
+                fields.append(Field(key: key, source: keyStart..<position, colon: colon))
                 insertion = position
                 skipWhitespace()
                 guard position < bytes.count else { throw ParseError.invalidJSON }
                 if bytes[position] == 125 {
                     position += 1
-                    return Value(members: members, insertion: insertion, firstKey: firstKey)
+                    return Value(members: members, insertion: insertion, fields: fields)
                 }
                 guard bytes[position] == 44 else { throw ParseError.invalidJSON }
                 position += 1
                 skipWhitespace()
                 if position < bytes.count, bytes[position] == 125 {
                     position += 1
-                    return Value(members: members, insertion: insertion, firstKey: firstKey)
+                    return Value(members: members, insertion: insertion, fields: fields)
                 }
             }
         }
@@ -1606,7 +1616,7 @@ private struct ClipboardSettingsJSONEditor {
             skipWhitespace()
             if position < bytes.count, bytes[position] == 93 {
                 position += 1
-                return Value(members: nil, insertion: position, firstKey: nil)
+                return Value(members: nil, insertion: position)
             }
             while true {
                 _ = try readValue(depth: depth + 1)
@@ -1614,14 +1624,14 @@ private struct ClipboardSettingsJSONEditor {
                 guard position < bytes.count else { throw ParseError.invalidJSON }
                 if bytes[position] == 93 {
                     position += 1
-                    return Value(members: nil, insertion: position, firstKey: nil)
+                    return Value(members: nil, insertion: position)
                 }
                 guard bytes[position] == 44 else { throw ParseError.invalidJSON }
                 position += 1
                 skipWhitespace()
                 if position < bytes.count, bytes[position] == 93 {
                     position += 1
-                    return Value(members: nil, insertion: position, firstKey: nil)
+                    return Value(members: nil, insertion: position)
                 }
             }
         }
@@ -1633,10 +1643,10 @@ private struct ClipboardSettingsJSONEditor {
             }
             guard position > start else { throw ParseError.invalidJSON }
         }
-        return Value(members: nil, insertion: position, firstKey: nil)
+        return Value(members: nil, insertion: position)
     }
 
-    mutating func addingFields() throws -> Data? {
+    mutating func updatedData() throws -> Data? {
         // Foundation validates scalar syntax and UTF-8 before we inspect ranges.
         guard (try JSONSerialization.jsonObject(with: Data(bytes))) is [String: Any] else {
             throw ParseError.invalidJSON
@@ -1645,54 +1655,73 @@ private struct ClipboardSettingsJSONEditor {
         skipWhitespace()
         guard position == bytes.count, let rootMembers = root.members else { throw ParseError.invalidJSON }
 
-        var edits: [(Int, [UInt8])] = []
-        func addMissing(to object: Value, fields: [(String, String)]) {
+        var edits: [(Range<Int>, [UInt8])] = []
+        func update(_ object: Value, defaults: [(String, String)]) {
             guard let members = object.members else { return }
-            let missing = fields.filter { members[$0.0] == nil }
-            guard !missing.isEmpty else { return }
-
-            var separator = " "
-            if let firstKey = object.firstKey {
-                var lineStart = firstKey
-                while lineStart > 0 && bytes[lineStart - 1] != 10 && bytes[lineStart - 1] != 13 {
-                    lineStart -= 1
-                }
-                if lineStart > 0 && bytes[lineStart..<firstKey].allSatisfy({ $0 == 32 || $0 == 9 }) {
-                    separator = "\n" + String(decoding: bytes[lineStart..<firstKey], as: UTF8.self)
-                    if lineStart >= 2 && bytes[lineStart - 2] == 13 && bytes[lineStart - 1] == 10 {
-                        separator = "\r" + separator
-                    }
-                }
+            let existing = object.fields
+            let missing = defaults.filter { members[$0.0] == nil }
+            if missing.isEmpty && !zip(existing, existing.dropFirst()).contains(where: { $0.key > $1.key }) {
+                return
             }
-            let fields = missing.map { "\"\($0.0)\": \($0.1)" }.joined(separator: "," + separator)
-            let prefix = members.isEmpty ? "" : "," + separator
-            edits.append((object.insertion, Array((prefix + fields).utf8)))
+
+            let start = existing.first?.source.lowerBound ?? object.insertion
+            let colon = existing.first.map { Array(bytes[$0.colon]) } ?? Array(": ".utf8)
+            // Reuse the file's own delimiters, including tabs, CRLF and compact JSON.
+            // A single member has no preceding comma, so infer its indentation.
+            var separator = Array(",".utf8)
+            if existing.count > 1 {
+                separator = Array(bytes[existing[0].source.upperBound..<existing[1].source.lowerBound])
+            } else {
+                var opening = start
+                while opening > 0 && [9, 10, 13, 32].contains(bytes[opening - 1]) { opening -= 1 }
+                separator += bytes[opening..<start]
+            }
+
+            var values = existing.map { (key: $0.key, source: bytes[$0.source]) }
+            for (key, value) in missing {
+                let field = Array("\"\(key)\"".utf8) + colon + Array(value.utf8)
+                values.append((key, field[...]))
+            }
+            var replacement: [UInt8] = []
+            for (index, field) in values.sorted(by: { $0.key < $1.key }).enumerated() {
+                if index > 0 && index < existing.count {
+                    replacement += bytes[existing[index - 1].source.upperBound..<existing[index].source.lowerBound]
+                } else if index > 0 {
+                    replacement += separator
+                }
+                replacement += field.source
+            }
+            edits.append((start..<object.insertion, replacement))
         }
 
         let markers = ["clipboardAttachmentMarkers", "clipboardContextMarkers"]
         let pasteDefaults = [("clipboardAttachmentsPaste", "false"), ("clipboardAttachmentsPasteDelay", "0.3")]
         if let defaults = rootMembers["defaults"] {
-            addMissing(to: defaults, fields: markers.map { ($0, "false") } + pasteDefaults)
+            update(defaults, defaults: markers.map { ($0, "false") } + pasteDefaults)
         }
         for section in ["inserts", "urls", "shortcuts", "scriptsShell", "scriptsAS"] {
             if let actions = rootMembers[section]?.members {
                 let fields = (markers + (section == "inserts" ? pasteDefaults.map { $0.0 } : [])).map { ($0, "null") }
-                for action in actions.values { addMissing(to: action, fields: fields) }
+                for action in actions.values { update(action, defaults: fields) }
             }
         }
         guard !edits.isEmpty else { return nil }
-        var result = bytes
-        for (offset, insertion) in edits.sorted(by: { $0.0 > $1.0 }) {
-            result.insert(contentsOf: insertion, at: offset)
+        var result = Data()
+        var cursor = 0
+        for (range, replacement) in edits.sorted(by: { $0.0.lowerBound < $1.0.lowerBound }) {
+            result.append(contentsOf: bytes[cursor..<range.lowerBound])
+            result.append(contentsOf: replacement)
+            cursor = range.upperBound
         }
-        return Data(result)
+        result.append(contentsOf: bytes[cursor...])
+        return result
     }
 }
 
 extension AppConfiguration {
-    /// Adds missing clipboard settings while preserving existing values and JSON formatting.
-    static func addingMissingClipboardSettings(to data: Data) throws -> Data? {
-        var editor = ClipboardSettingsJSONEditor(data: data)
-        return try editor.addingFields()
+    /// Sorts settings in defaults and each action, filling in missing clipboard fields.
+    static func updatingSettings(in data: Data) throws -> Data? {
+        var editor = ConfigurationSettingsJSONEditor(data: data)
+        return try editor.updatedData()
     }
 }

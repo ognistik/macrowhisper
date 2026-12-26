@@ -132,8 +132,8 @@ macrowhisper --reset-config
 ```
 
 After editing, validate the file. `--update-config` migrates older files through
-each configuration version and adds missing clipboard marker and attachment paste fields. Only a
-version upgrade creates a backup.
+each configuration version, adds missing clipboard settings, and sorts settings
+alphabetically within `defaults` and each action. Only a version upgrade creates a backup.
 
 ```bash
 macrowhisper --validate-config

@@ -2831,7 +2831,7 @@ class ConfigurationManager {
     
     // MARK: - Configuration Migration
     /// Migrates an older on-disk configuration through the versioned pipeline.
-    /// Current files only need a write if clipboard marker or attachment paste fields are missing.
+    /// Current files are written only when settings are unsorted or clipboard fields are missing.
     func migrateConfigurationIfNeeded() -> ConfigurationMigrationResult {
         logInfo("Checking whether configuration migration is needed...")
 
@@ -2867,7 +2867,7 @@ class ConfigurationManager {
         at requestedPath: String
     ) throws -> WrittenConfiguration? {
         if state.isEditorWritable, let data = state.data {
-            guard let updated = try AppConfiguration.addingMissingClipboardSettings(to: data) else {
+            guard let updated = try AppConfiguration.updatingSettings(in: data) else {
                 return nil
             }
             return try installConfigurationDataLocked(

@@ -29,19 +29,19 @@ private let validConfigurationJSON = """
 {
   "configVersion": 3,
   "defaults": {
-    "watch": "/tmp/macrowhisper-transaction-watch",
     "activeAction": "autoPaste",
+    "clipboardAttachmentMarkers": false,
     "clipboardAttachmentsPaste": false,
     "clipboardAttachmentsPasteDelay": 0.3,
-    "clipboardAttachmentMarkers": false,
-    "clipboardContextMarkers": false
+    "clipboardContextMarkers": false,
+    "watch": "/tmp/macrowhisper-transaction-watch"
   },
   "inserts": {
     "autoPaste": {
       "action": "Value 1.23456",
+      "clipboardAttachmentMarkers": null,
       "clipboardAttachmentsPaste": null,
       "clipboardAttachmentsPasteDelay": null,
-      "clipboardAttachmentMarkers": null,
       "clipboardContextMarkers": null,
       "triggerLogic": "or"
     }
@@ -118,6 +118,33 @@ private func runConfigurationTransactionRegressionTests() throws {
         "current configuration creates no rolling backup"
     )
 
+    // A current file with all the settings may still have the previous updater's
+    // appended clipboard fields. Sort the existing bytes without re-encoding values.
+    let appendedPath = root.appendingPathComponent("appended.json")
+    let appended = #"""
+    {"configVersion":3,"defaults":{
+      "watch" : "/tmp/macrowhisper-transaction-watch",
+      "clipboardAttachmentMarkers":false,
+      "clipboardContextMarkers":null,
+      "clipboardAttachmentsPaste":true,
+      "clipboardAttachmentsPasteDelay":0.3000
+    },"inserts":{"test":{"action":"Hello","simEsc":true,"clipboardContextMarkers":null,"clipboardAttachmentsPaste":false,"clipboardAttachmentsPasteDelay":0,"clipboardAttachmentMarkers":true}}}
+    """#
+    let sorted = #"""
+    {"configVersion":3,"defaults":{
+      "clipboardAttachmentMarkers":false,
+      "clipboardAttachmentsPaste":true,
+      "clipboardAttachmentsPasteDelay":0.3000,
+      "clipboardContextMarkers":null,
+      "watch" : "/tmp/macrowhisper-transaction-watch"
+    },"inserts":{"test":{"action":"Hello","clipboardAttachmentMarkers":true,"clipboardAttachmentsPaste":false,"clipboardAttachmentsPasteDelay":0,"clipboardContextMarkers":null,"simEsc":true}}}
+    """#
+    try write(appended, to: appendedPath)
+    let appendedManager = ConfigurationManager(configPath: appendedPath.path)
+    assertEqual(appendedManager.migrateConfigurationIfNeeded(), .migrated, "previously appended settings move into order")
+    assertEqual(try Data(contentsOf: appendedPath), Data(sorted.utf8), "sorting retains formatting and exact values")
+    assertEqual(appendedManager.migrateConfigurationIfNeeded(), .alreadyCurrent, "sorted update is idempotent")
+
     let sparsePath = root.appendingPathComponent("sparse.json")
     let sparse = """
     {"configVersion":3,"defaults":{"autoUpdateConfig":false,"clipboardAttachmentMarkers":true},
@@ -129,6 +156,11 @@ private func runConfigurationTransactionRegressionTests() throws {
     assertEqual(try Data(contentsOf: sparsePath), Data(sparse.utf8), "manual switch skips marker update")
     assertEqual(sparseManager.migrateConfigurationIfNeeded(), .migrated, "explicit update adds marker fields")
     let updatedData = try Data(contentsOf: sparsePath)
+    let expectedSparse = """
+    {"configVersion":3,"defaults":{"autoUpdateConfig":false,"clipboardAttachmentMarkers":true,"clipboardAttachmentsPaste":false,"clipboardAttachmentsPasteDelay":0.3,"clipboardContextMarkers":false},
+     "inserts":{"example":{"action":"Keep 1.23456","clipboardAttachmentMarkers":null,"clipboardAttachmentsPaste":null,"clipboardAttachmentsPasteDelay":null,"clipboardContextMarkers":null}}}
+    """
+    assertEqual(updatedData, Data(expectedSparse.utf8), "missing settings are added alphabetically in compact objects")
     let updatedRoot = try JSONSerialization.jsonObject(with: updatedData) as! [String: Any]
     let updatedDefaults = updatedRoot["defaults"] as! [String: Any]
     let updatedInsert = (updatedRoot["inserts"] as! [String: [String: Any]])["example"]!

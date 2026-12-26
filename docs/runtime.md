@@ -129,6 +129,6 @@ folder reappears. It does not create the folder. Changes to the config file
 are watched and valid updates reload while the daemon runs; invalid JSON or
 validation applies the default configuration in memory until the file is fixed.
 On startup, `defaults.autoUpdateConfig` controls whether an older
-`configVersion` is migrated automatically. When enabled, missing clipboard marker and attachment paste fields are also added to current configurations without a backup.
+`configVersion` is migrated automatically. When enabled, current-version updates sort settings alphabetically inside `defaults` and each action and add missing clipboard fields without a backup.
 
 ---
