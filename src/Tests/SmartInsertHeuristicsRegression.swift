@@ -9,6 +9,31 @@ private func assertEqual<T: Equatable>(_ actual: T, _ expected: T, _ label: Stri
 }
 
 private func runSmartInsertHeuristicsRegressionTests() {
+    let decoratedPromptCases: [(String, String, Int, Bool, String)] = [
+        ("    ~  ", "\u{0000}\u{0000}\u{0000} ✔ ", 0, true, "reported prompt with repeated NULs"),
+        ("\u{E001} ~ \u{E002} ", "\u{0000}\u{0000}", 0, true, "generic private use glyphs"),
+        ("  \u{F0001} \u{E003} ", "\u{0000}\u{0000}next", 0, true, "supplementary private use glyph"),
+        ("   echo ", "\u{0000}\u{0000}", 0, false, "typed command"),
+        ("   ordinary prose ", "\u{0000}\u{0000}", 0, false, "prose"),
+        (" > ~ ✔ ", "\u{0000}\u{0000}", 0, false, "symbols without private use glyphs"),
+        (" \u{E001} ~ ", "\u{0000}\u{0000}", 0, false, "only one private use glyph"),
+        (" \u{E001} \u{E002} ", "\u{0000}\u{0000}", 1, false, "selected text"),
+        (" \u{E001} \u{E002}", "\u{0000}\u{0000}", 0, false, "no padding after final glyph"),
+        (" \u{E001} \u{E002}\n", "\u{0000}\u{0000}", 0, false, "newline is not horizontal padding"),
+        (" \u{E001} \u{E002} ", "\u{0000}", 0, false, "one NUL"),
+        (" \u{E001} \u{E002} ", "x\u{0000}\u{0000}", 0, false, "NULs do not lead right text"),
+        (" \u{E001} \u{E002} ", "", 0, false, "no right text")
+    ]
+    for (left, right, selectionLength, expected, label) in decoratedPromptCases {
+        assertEqual(
+            SmartInsertHeuristics.isDecoratedPrompt(
+                leftLinePrefix: left, rightText: right, selectionLength: selectionLength
+            ),
+            expected,
+            "decorated prompt: \(label)"
+        )
+    }
+
     let placeholder = "Type a message"
     for suffix in ["", "\n", "\r", "\r\n", "\u{2028}", "\u{2029}", "\u{200B}", "\u{2060}", "\u{FEFF}"] {
         let value = placeholder + suffix

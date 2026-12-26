@@ -95,6 +95,31 @@ enum SmartInsertHeuristics {
     private static let recoverableStaticTextDeltaThreshold = 48
     private static let terminalSentencePunctuation = ".!?"
 
+    /// Some terminals expose decorative font glyphs on the left and empty
+    /// screen cells as NULs on the right. Neither signal alone indicates a prompt.
+    static func isDecoratedPrompt(
+        leftLinePrefix: String,
+        rightText: String,
+        selectionLength: Int
+    ) -> Bool {
+        guard selectionLength == 0, rightText.utf8.starts(with: [0, 0]),
+              let last = leftLinePrefix.unicodeScalars.last,
+              CharacterSet.whitespaces.contains(last) else { return false }
+
+        var glyphCount = 0
+        for scalar in leftLinePrefix.unicodeScalars.reversed() {
+            if CharacterSet.whitespaces.contains(scalar) { continue }
+            if scalar.properties.generalCategory == .privateUse {
+                glyphCount += 1
+            } else if glyphCount == 0 || scalar != "~" {
+                // Allow the shell's home-directory abbreviation inside the prompt.
+                // Any command or prose after the decoration keeps normal casing.
+                return false
+            }
+        }
+        return glyphCount >= 2
+    }
+
     /// Some accessibility providers expose a placeholder as the field value,
     /// occasionally followed by a text-layout sentinel. Only trust the field's
     /// own placeholder and a collapsed caret at the end of that value.

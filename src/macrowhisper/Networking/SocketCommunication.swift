@@ -1630,7 +1630,10 @@ class SocketCommunication {
             logDebug("[SmartInsert] Normalized ambiguous browser newline boundary to line-start context after geometry resolution")
         }
 
-        if smartCasingEnabled {
+        if smartCasingEnabled && context.isDecoratedPrompt {
+            logDebug("[SmartInsert] Treating decorated prompt as a sentence start for casing")
+            resolved = uppercasingFirstLetter(in: resolved)
+        } else if smartCasingEnabled {
             resolved = applySmartCasing(
                 to: resolved,
                 leftCharacter: context.leftCharacter,

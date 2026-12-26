@@ -17,6 +17,7 @@
 * `--service-status` now shows the CLI and running daemon versions, the service executable path, and when to restart to refresh the service copy.
 
 ### Fixed
+* Smart casing now capitalizes dictation at empty graphical shell prompts when Accessibility reports decorative font symbols followed by blank terminal cells. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
 * Smart casing now treats an empty `❯` prompt as the start of a sentence and still recognizes text you’ve already typed after the prompt. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
 * Smart casing, spacing, and punctuation now treat a field as empty when its Accessibility value matches its placeholder and the cursor is at the end. This can prevent an unwanted lowercase letter or leading space in web apps. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
 
