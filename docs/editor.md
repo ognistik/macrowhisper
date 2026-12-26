@@ -19,6 +19,14 @@ The connected, writable slice covers Defaults, Inserts, and URLs:
 | URLs | Create, duplicate, rename, edit, and delete URL actions. Edit the URL, opening choices, configured overrides, conditions, triggers, and chain links. Conditions label the URL-content target **Payload**, as they do for Inserts. A real line feed is allowed inside the replacement portion of a complete supported placeholder; line breaks elsewhere remain visible for repair and block saving rather than being silently removed. |
 | Shortcuts, Shell, AppleScript | Names and counts come from the authenticated live snapshot, but the type-specific panels remain read-only until their editor slices are implemented. In the standalone Vite preview, these values are fixtures. |
 
+To paste captured files after dictation, open **Defaults → Clipboard**. Enable
+**Clipboard attachments**, then **Paste clipboard attachments** under
+**Attachment pasting**. **Attachment paste delay** sets the wait before each
+file. To enable pasting only for specific apps, leave automatic pasting off in
+Defaults and add the override under the matching Insert’s **Action settings**.
+Buffered files are included. See [automatic attachment pasting](clipboard-and-recordings.md#automatic-attachment-pasting)
+for chain behavior, Return timing, and manual recovery.
+
 The Defaults page begins with this introduction: “Set shared behavior here.
 The fallback in the header runs when no trigger matches. Actions can override
 some settings. Built-in marks Macrowhisper’s original value.” The General
@@ -610,7 +618,7 @@ path controls. The update is explicit even when `autoUpdateConfig` is `false`:
 it migrates that file once without enabling future automatic updates, refreshes
 the snapshot, and unlocks editing. The same operation is available as
 `macrowhisper --update-config`. Upgrading the configuration version creates a versioned backup. Ordinary
-editor saves and adding missing marker settings create no backup.
+editor saves and adding missing clipboard settings create no backup.
 
 A failed disk write likewise keeps the draft and reports a retryable error.
 Changing the selected configuration path with `--set-config` or

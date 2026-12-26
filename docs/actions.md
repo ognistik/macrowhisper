@@ -103,6 +103,8 @@ Extra insert-only fields:
 - `smartPunctuation`
 - `smartSpacing`
 - `simReturn`
+- `clipboardAttachmentsPaste`
+- `clipboardAttachmentsPasteDelay`
 
 | Field | Type | Typical values | Notes |
 | --- | --- | --- | --- |
@@ -112,6 +114,8 @@ Extra insert-only fields:
 | `smartPunctuation` | bool/null | `true`, `false`, `null` | Removes punctuation conflicts at insertion boundaries. |
 | `smartSpacing` | bool/null | `true`, `false`, `null` | Adjusts spacing around inserted text. |
 | `simReturn` | bool/null | `true`, `false`, `null` | Press Return after insertion, including empty or `.none` inserts. |
+| `clipboardAttachmentsPaste` | bool/null | `true`, `false`, `null` | Automatically paste attachments after this insert when it is the successful final watcher step. Requires root `clipboardAttachments`. |
+| `clipboardAttachmentsPasteDelay` | number/null | `0.3`, `null` | Nonnegative delay in seconds for automatic attachment pasting. |
 
 If Accessibility is unavailable or the insertion context is low-confidence, smart casing, smart punctuation, and smart spacing are skipped for that insertion.
 
@@ -123,9 +127,9 @@ Smart casing also recognizes some empty terminal prompts. The line before the cu
 
 Prompt delimiters such as `❯` are skipped when looking for preceding text. A prompt with no preceding prose behaves as a line start, while text after the prompt still supplies a continuation boundary. If the focused field's accessibility value matches its own `AXPlaceholderValue` and the collapsed caret is at the end, the smart features treat the field as empty. A single trailing newline or supported invisible layout character is allowed, including a CRLF newline. Fields that do not expose matching placeholder information retain their normal context. An actual value identical to the placeholder at the same caret position is indistinguishable through these attributes.
 
-If an insert also chains with `nextAction`, any required `simReturn` happens before Macrowhisper starts the next step.
+If an insert also chains with `nextAction`, any required `simReturn` happens before Macrowhisper starts the next step. Automatic attachment pasting applies only to a successful final nonempty insert. When enabled, it happens before Return. See [attachment handoff](clipboard-and-recordings.md#attachment-handoff) for timing and interruption behavior.
 
-The first action selected for a chain controls clipboard stacking and attachment handoff for the whole chain. A later action's override takes effect when that action is invoked as the root action of a separate run.
+The first action selected for a chain controls clipboard stacking and attachment collection for the whole chain. A later action's overrides for those settings take effect when that action is invoked as the root of a separate run. The final insert uses its own automatic-paste settings, inheriting the defaults when omitted or `null`.
 
 Examples:
 

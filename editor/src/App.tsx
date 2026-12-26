@@ -100,7 +100,7 @@ const groups: GroupDefinition[] = [
 ]
 
 // Action override membership. The editor sorts configured and available fields by visible label.
-export const overrideFields = ['actionDelay', 'clipboardAttachments', 'clipboardAttachmentMarkers', 'clipboardContextMarkers', 'restoreClipboardDelay', 'icon', 'moveTo', 'simReturn', 'restoreClipboard', 'simEsc', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'clipboardStacking', 'simKeypress']
+export const overrideFields = ['actionDelay', 'clipboardAttachments', 'clipboardAttachmentsPaste', 'clipboardAttachmentsPasteDelay', 'clipboardAttachmentMarkers', 'clipboardContextMarkers', 'restoreClipboardDelay', 'icon', 'moveTo', 'simReturn', 'restoreClipboard', 'simEsc', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'clipboardStacking', 'simKeypress']
 const urlOverrideFields = ['actionDelay', 'clipboardAttachments', 'clipboardAttachmentMarkers', 'clipboardContextMarkers', 'openBackground', 'openWith', 'restoreClipboardDelay', 'icon', 'moveTo', 'restoreClipboard', 'simEsc', 'clipboardStacking']
 
 const groupById = new Map(groups.map((group) => [group.id, group]))
@@ -125,6 +125,7 @@ const booleanFields = new Set([
   'scriptAsync',
   'clipboardStacking',
   'clipboardAttachments',
+  'clipboardAttachmentsPaste',
   'clipboardAttachmentMarkers',
   'clipboardContextMarkers',
   'muteTriggers',
@@ -150,6 +151,7 @@ const booleanFieldLabels: Record<string, BooleanFieldLabels> = {
   clipboardAttachmentMarkers: { on: 'Show filenames', off: 'Hide filenames' },
   clipboardContextMarkers: { on: 'Show text references', off: 'Hide text references' },
   clipboardAttachments: { on: 'Enable attachments', off: 'Disable attachments' },
+  clipboardAttachmentsPaste: { on: 'Paste attachments', off: 'Leave for manual paste' },
   muteTriggers: { on: 'Mute trigger matching', off: 'Evaluate triggers' },
   autoUpdateConfig: { on: 'Migrate on startup', off: 'Migrate manually' },
   redactedLogs: { on: 'Redact sensitive values', off: 'Include values in logs' },
@@ -159,6 +161,7 @@ const numberUnits: Record<string, string> = {
   actionDelay: 'seconds',
   returnDelay: 'seconds',
   restoreClipboardDelay: 'seconds',
+  clipboardAttachmentsPasteDelay: 'seconds',
   scheduledActionTimeout: 'seconds',
   scriptWaitTimeout: 'seconds',
   clipboardBuffer: 'seconds',
@@ -186,7 +189,7 @@ export const defaultFieldGroups: Array<{ key: string; label: string; description
     key: 'clipboard',
     label: 'Clipboard',
     description: '',
-    fields: ['restoreClipboard', 'restoreClipboardDelay', 'clipboardStacking', 'clipboardAttachments', 'clipboardAttachmentMarkers', 'clipboardContextMarkers', 'clipboardBuffer', 'clipboardIgnore'],
+    fields: ['restoreClipboard', 'restoreClipboardDelay', 'clipboardStacking', 'clipboardAttachments', 'clipboardAttachmentsPaste', 'clipboardAttachmentsPasteDelay', 'clipboardAttachmentMarkers', 'clipboardContextMarkers', 'clipboardBuffer', 'clipboardIgnore'],
   },
   {
     key: 'recordings',
@@ -224,6 +227,7 @@ const defaultFieldLayouts: Partial<Record<string, DefaultFieldLayoutGroup[]>> = 
   clipboard: [
     { key: 'capture', label: 'Capture and filter', description: 'Control which recent clipboard changes Macrowhisper can use as context.', fields: ['clipboardBuffer', 'clipboardIgnore'] },
     { key: 'context', label: 'Clipboard context', description: 'Choose how eligible text and attachments are collected for an action chain.', fields: ['clipboardStacking', 'clipboardAttachments'] },
+    { key: 'paste', label: 'Attachment pasting', description: 'Optionally paste captured files in order after a successful final Insert, before Return. Buffered files are included.', fields: ['clipboardAttachmentsPaste', 'clipboardAttachmentsPasteDelay'] },
     { key: 'markers', label: 'Inline markers', description: 'Inline references require timed voice dictation without language model output. For better timing, turn off Silence removal in Superwhisper before recording.', fields: ['clipboardAttachmentMarkers', 'clipboardContextMarkers'] },
     { key: 'restore', label: 'After the action chain', description: 'Choose whether and when the original clipboard returns.', fields: ['restoreClipboard', 'restoreClipboardDelay'] },
   ],
@@ -259,6 +263,8 @@ const defaultFieldLabels: Record<string, { label: string; description: string }>
   clipboardAttachmentMarkers: { label: 'Clipboard attachment markers', description: 'Show filenames in voice-only dictations. Requires clipboard attachments.' },
   clipboardContextMarkers: { label: 'Clipboard context markers', description: 'Wrap {{clipboardContext}} in numbered XML, including in CLI actions. Timed voice-only dictations also get inline references.' },
   clipboardAttachments: { label: 'Clipboard attachments', description: 'Allow supported files and images during handoff.' },
+  clipboardAttachmentsPaste: { label: 'Paste clipboard attachments', description: 'Paste captured files in order after a successful final Insert, before Return. Requires clipboard attachments.' },
+  clipboardAttachmentsPasteDelay: { label: 'Attachment paste delay', description: 'Wait before the first paste and between files. The effective minimum is 0.05 seconds.' },
   clipboardBuffer: { label: 'Clipboard buffer', description: 'Seconds of clipboard history captured before dictation.' },
   clipboardIgnore: { label: 'Ignore clipboard apps', description: 'App names or bundle IDs to ignore. Separate alternatives with |; regular expressions are supported. Leave empty to capture every app.' },
   bypassModes: { label: 'Bypass modes', description: 'Superwhisper modes to leave untouched. Separate exact names with |. Leave empty to process every mode.' },
@@ -284,7 +290,9 @@ const actionFieldLabels: Record<string, { label: string; description: string }> 
   clipboardStacking: { label: 'Stack clipboard context', description: 'Override stacking for the chain rooted at this action.' },
   clipboardAttachmentMarkers: { label: 'Clipboard attachment markers', description: 'Show filenames in voice-only dictations. Requires clipboard attachments. For better timing, turn off Silence removal in Superwhisper.' },
   clipboardContextMarkers: { label: 'Clipboard context markers', description: 'Wrap {{clipboardContext}} in numbered XML, including in CLI actions. Timed voice-only dictations also get inline references. For better timing, turn off Silence removal in Superwhisper.' },
-  clipboardAttachments: { label: 'Clipboard attachments', description: 'Override attachment handoff for this chain.' },
+  clipboardAttachments: { label: 'Clipboard attachments', description: 'Override attachment capture for the chain rooted at this action.' },
+  clipboardAttachmentsPaste: { label: 'Paste clipboard attachments', description: 'Paste captured files in order when this is the successful final Insert, before Return. Requires clipboard attachments on the root action.' },
+  clipboardAttachmentsPasteDelay: { label: 'Attachment paste delay', description: 'Override the wait before the first paste and between files. The effective minimum is 0.05 seconds.' },
   scriptAsync: { label: 'Run asynchronously', description: 'Continue without waiting for this script-like action.' },
   scriptWaitTimeout: { label: 'Script wait timeout', description: 'Maximum wait when this action is synchronous.' },
   nextAction: { label: 'Next action', description: 'Continue with another action after this step.' },
@@ -754,7 +762,7 @@ function numberDefaultText(field: string): string {
 function shouldRestoreBuiltIn(field: string, value: FieldValue): boolean {
   if (field === 'clipboardIgnore' || field === 'bypassModes') return typeof value === 'string' && value !== ''
   if (field === 'history') return value !== null && value !== undefined && value !== ''
-  const fixedNumericDefaults = new Set(['actionDelay', 'returnDelay', 'restoreClipboardDelay', 'scheduledActionTimeout', 'scriptWaitTimeout', 'clipboardBuffer'])
+  const fixedNumericDefaults = new Set(['actionDelay', 'returnDelay', 'restoreClipboardDelay', 'clipboardAttachmentsPasteDelay', 'scheduledActionTimeout', 'scriptWaitTimeout', 'clipboardBuffer'])
   if (!fixedNumericDefaults.has(field)) return false
   const defaultValue = schemaDefault(field)
   if (defaultValue === null || defaultValue === undefined) return false
@@ -1922,7 +1930,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
       })
       return false
     }
-    const numericField = field === 'actionDelay' || field === 'returnDelay' || field === 'restoreClipboardDelay' || field === 'scheduledActionTimeout' || field === 'scriptWaitTimeout' || field === 'clipboardBuffer' || field === 'history'
+    const numericField = field === 'actionDelay' || field === 'returnDelay' || field === 'restoreClipboardDelay' || field === 'clipboardAttachmentsPasteDelay' || field === 'scheduledActionTimeout' || field === 'scriptWaitTimeout' || field === 'clipboardBuffer' || field === 'history'
     if (numericField) {
       if (typeof rawValue === 'string' && rawValue.trim() !== '') {
         value = Number(rawValue)
@@ -3004,7 +3012,7 @@ function DefaultField({ field, snapshot, valueFor, drafts, textHandlers, setDraf
     return <SettingRow label={meta.label} description={meta.description} state={<FieldState entry={entry} {...saveProps} />} utility={useBuiltIn} controlId={field}><div className="setting-input-stack">{field === 'watch' && (folderPickerPreview || chooseDirectory) ? <FolderPathControl label="Superwhisper folder" blurActionKey={pathKey(path)} chooseFolder={chooseDirectory ? () => chooseDirectory('watch') : undefined} onSelected={(selectedPath) => void commitField(path, selectedPath)}>{input}</FolderPathControl> : input}</div></SettingRow>
   }
 
-  if (field === 'history' || field === 'actionDelay' || field === 'returnDelay' || field === 'restoreClipboardDelay' || field === 'scheduledActionTimeout' || field === 'scriptWaitTimeout' || field === 'clipboardBuffer') {
+  if (field === 'history' || field === 'actionDelay' || field === 'returnDelay' || field === 'restoreClipboardDelay' || field === 'clipboardAttachmentsPasteDelay' || field === 'scheduledActionTimeout' || field === 'scriptWaitTimeout' || field === 'clipboardBuffer') {
     const props = textHandlers(path)
     const useBuiltIn = shouldRestoreBuiltIn(field, value) ? <button type="button" className="text-button" data-field-blur-action={pathKey(path)} onPointerDown={(event) => event.preventDefault()} onClick={() => onChoice(null)}>Use built-in</button> : null
     const helpId = `${field}-number-help`
@@ -3740,7 +3748,7 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
     ? payloadMode === 'none' ? ['simEsc', 'restoreClipboard'] : []
     : payloadMode === 'text' ? [] : ['simEsc', 'restoreClipboard'])
   const noPayloadOverrides = new Set(payloadMode === 'none'
-    ? (isUrl ? ['restoreClipboardDelay', 'openWith', 'openBackground'] : ['simKeypress', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'restoreClipboardDelay'])
+    ? (isUrl ? ['restoreClipboardDelay', 'openWith', 'openBackground'] : ['simKeypress', 'smartCasing', 'smartPunctuation', 'smartSpacing', 'restoreClipboardDelay', 'clipboardAttachmentsPaste', 'clipboardAttachmentsPasteDelay'])
     : [])
   const availableOverrides = actionOverrideFields.filter((field) => !visibleOverrides.includes(field) && !templateOwnedOverrides.has(field) && !noPayloadOverrides.has(field))
   const sortedConditionFields = [...conditionFields].sort((left, right) => conditionLabel(left).localeCompare(conditionLabel(right)))
@@ -4608,7 +4616,7 @@ function OverrideField({ field, path, value, inheritedValue, entry, meta, pendin
   const errorId = fieldErrorId(path)
   const state = <FieldState entry={entry} onRevert={onRevert} onRetry={onRetry} onResync={onResync} errorId={errorId} showError={false} />
   const inputId = path.join('-')
-  const numberField = field === 'actionDelay' || field === 'restoreClipboardDelay' || field === 'scriptWaitTimeout'
+  const numberField = field === 'actionDelay' || field === 'restoreClipboardDelay' || field === 'clipboardAttachmentsPasteDelay' || field === 'scriptWaitTimeout'
   const numberHelpId = `${inputId}-number-help`
   const [numberOpen, setNumberOpen] = useState(value !== null && value !== undefined)
   let control: ReactNode = null

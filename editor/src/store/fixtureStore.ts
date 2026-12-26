@@ -114,6 +114,8 @@ const commonActionFields: Record<string, FieldDefinition> = {
 const actionFieldsByGroup: Record<ActionGroup, Record<string, FieldDefinition>> = {
   inserts: {
     ...commonActionFields,
+    clipboardAttachmentsPaste: { kind: 'boolean', nullable: true },
+    clipboardAttachmentsPasteDelay: { kind: 'number', nullable: true, minimum: 0 },
     simKeypress: { kind: 'boolean', nullable: true },
     smartCasing: { kind: 'boolean', nullable: true },
     smartPunctuation: { kind: 'boolean', nullable: true },

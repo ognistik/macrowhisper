@@ -1048,6 +1048,58 @@ describe('configuration editor interactions', () => {
     await waitFor(() => expect(store.getSnapshot().defaults.clipboardContextMarkers).toBe(true))
   })
 
+  it('edits attachment pasting defaults and final Insert overrides independently', async () => {
+    const user = userEvent.setup()
+    const store = new FixtureStore('populated', { writeDelayMs: 0 })
+    render(<App store={store} />)
+    await user.click(screen.getByText('Clipboard', { selector: 'strong' }))
+    const paste = screen.getByRole('combobox', { name: 'Paste clipboard attachments' })
+    const delay = screen.getByRole('textbox', { name: 'Attachment paste delay' })
+    expect(paste).toHaveValue('off')
+    expect(delay).toHaveValue('0.3')
+    await user.selectOptions(paste, 'on')
+    await user.clear(delay)
+    await user.type(delay, '0.5')
+    await user.tab()
+    await waitFor(() => {
+      expect(store.getSnapshot().defaults.clipboardAttachmentsPaste).toBe(true)
+      expect(store.getSnapshot().defaults.clipboardAttachmentsPasteDelay).toBe(0.5)
+    })
+    expect(store.getSnapshot().defaults.clipboardAttachments).toBe(false)
+
+    const navigation = screen.getByRole('navigation', { name: 'Configuration sections' })
+    await user.click(within(navigation).getByRole('button', { name: /^Inserts/ }))
+    const actions = screen.getByRole('navigation', { name: 'Insert actions' })
+    await user.click(within(actions).getByRole('option', { name: /dailyNotes/ }))
+    const settings = screen.getByText('Action settings', { selector: 'strong' })
+    await user.click(settings)
+    const insertion = settings.closest('details') as HTMLDetailsElement
+    await user.selectOptions(within(insertion).getByRole('combobox', { name: 'Add override' }), 'clipboardAttachmentsPaste')
+    await user.selectOptions(within(insertion).getByRole('combobox', { name: 'Paste clipboard attachments' }), 'off')
+    await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.clipboardAttachmentsPaste).toBe(false))
+    await user.selectOptions(within(insertion).getByRole('combobox', { name: 'Add override' }), 'clipboardAttachmentsPasteDelay')
+    const mode = within(insertion).getByRole('combobox', { name: 'Attachment paste delay mode' })
+    expect(within(mode).getByRole('option', { name: '0.5 seconds (current Default)' })).toBeInTheDocument()
+    await user.selectOptions(mode, 'custom')
+    const customDelay = within(insertion).getByRole('textbox', { name: 'Attachment paste delay' })
+    await user.clear(customDelay)
+    await user.type(customDelay, '0')
+    await user.tab()
+    await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.clipboardAttachmentsPasteDelay).toBe(0))
+    await user.click(within(insertion).getByRole('button', { name: 'Remove Attachment paste delay override' }))
+    await waitFor(() => expect(store.getSnapshot().inserts.dailyNotes.clipboardAttachmentsPasteDelay).toBeNull())
+
+    await user.click(within(screen.getByRole('navigation', { name: 'Insert actions' })).getByRole('button', { name: 'All sections' }))
+    await user.click(within(screen.getByRole('navigation', { name: 'Configuration sections' })).getByRole('button', { name: /^URLs/ }))
+    const urls = screen.getByRole('navigation', { name: 'URL actions' })
+    await user.click(within(urls).getByRole('option', { name: /search/ }))
+    await user.click(screen.getByText('Action settings', { selector: 'strong' }))
+    const urlSettings = screen.getByText('Action settings', { selector: 'strong' }).closest('details') as HTMLDetailsElement
+    const available = within(urlSettings).getByRole('combobox', { name: 'Add URL setting' })
+    expect(within(available).queryByRole('option', { name: 'Paste clipboard attachments' })).not.toBeInTheDocument()
+    expect(within(available).queryByRole('option', { name: 'Attachment paste delay' })).not.toBeInTheDocument()
+  })
+
   it('switches Defaults sections with one click and lets the current section close', async () => {
     const user = userEvent.setup()
     renderWithStore()
@@ -1494,12 +1546,14 @@ describe('configuration editor interactions', () => {
     const menuLabels = within(addOverride).getAllByRole('option').slice(1).map((option) => option.textContent)
     expect(menuLabels).toEqual([
       'Action delay',
+      'Attachment paste delay',
       'Clipboard attachment markers',
       'Clipboard attachments',
       'Clipboard context markers',
       'Clipboard restore delay',
       'Icon',
       'Move recording',
+      'Paste clipboard attachments',
       'Press Return after insert',
       'Restore clipboard',
       'Simulate Escape',

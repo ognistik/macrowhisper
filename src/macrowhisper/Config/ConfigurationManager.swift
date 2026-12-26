@@ -486,7 +486,7 @@ class ConfigurationManager {
         "smartPunctuation", "smartSpacing", "actionDelay", "history",
         "simReturn", "returnDelay", "restoreClipboard", "restoreClipboardDelay",
         "scheduledActionTimeout", "scriptAsync", "scriptWaitTimeout",
-        "clipboardStacking", "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "clipboardBuffer",
+        "clipboardStacking", "clipboardAttachments", "clipboardAttachmentsPaste", "clipboardAttachmentsPasteDelay", "clipboardAttachmentMarkers", "clipboardContextMarkers", "clipboardBuffer",
         "clipboardIgnore", "bypassModes", "muteTriggers", "autoUpdateConfig",
         "redactedLogs", "nextAction", "noUpdates", "noNoti", "noEsc", "pressReturn"
     ]
@@ -495,7 +495,7 @@ class ConfigurationManager {
         "action", "icon", "moveTo", "simEsc", "simKeypress", "smartCasing",
         "smartPunctuation", "smartSpacing", "actionDelay", "simReturn",
         "restoreClipboard", "restoreClipboardDelay", "clipboardStacking",
-        "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "inputCondition", "nextAction", "triggerVoice",
+        "clipboardAttachments", "clipboardAttachmentsPaste", "clipboardAttachmentsPasteDelay", "clipboardAttachmentMarkers", "clipboardContextMarkers", "inputCondition", "nextAction", "triggerVoice",
         "triggerApps", "triggerModes", "triggerUrls", "triggerLogic", "noEsc", "pressReturn"
     ]
 
@@ -1930,7 +1930,7 @@ class ConfigurationManager {
         guard let field = path.last else { return false }
         return [
             "actionDelay", "history", "returnDelay", "restoreClipboardDelay",
-            "scheduledActionTimeout", "scriptWaitTimeout", "clipboardBuffer"
+            "scheduledActionTimeout", "scriptWaitTimeout", "clipboardBuffer", "clipboardAttachmentsPasteDelay"
         ].contains(field)
     }
 
@@ -1960,12 +1960,12 @@ class ConfigurationManager {
         let booleans: Set<String> = [
             "disableUpdateCheck", "muteNotifications", "simEsc", "simKeypress", "smartCasing",
             "smartPunctuation", "smartSpacing", "simReturn", "restoreClipboard", "scriptAsync",
-            "clipboardStacking", "clipboardAttachments", "clipboardAttachmentMarkers", "clipboardContextMarkers", "muteTriggers", "autoUpdateConfig",
+            "clipboardStacking", "clipboardAttachments", "clipboardAttachmentsPaste", "clipboardAttachmentMarkers", "clipboardContextMarkers", "muteTriggers", "autoUpdateConfig",
             "redactedLogs", "openBackground"
         ]
         let numbers: Set<String> = [
             "actionDelay", "returnDelay", "restoreClipboardDelay", "scheduledActionTimeout",
-            "scriptWaitTimeout", "clipboardBuffer"
+            "scriptWaitTimeout", "clipboardBuffer", "clipboardAttachmentsPasteDelay"
         ]
         if strings.contains(field) {
             // `action` is required and accepts no null.  Every other string in
@@ -2087,6 +2087,20 @@ class ConfigurationManager {
 
     private static func validationIssues(for config: AppConfiguration) -> [ConfigValidationIssue] {
         var issues: [ConfigValidationIssue] = []
+
+        func validateAttachmentPasteDelay(_ delay: Double?, path: String) {
+            guard let delay, delay < 0 else { return }
+            issues.append(ConfigValidationIssue(
+                path: path,
+                message: "clipboard attachment paste delay must be nonnegative",
+                kind: .semantic,
+                rawValue: String(delay)
+            ))
+        }
+        validateAttachmentPasteDelay(config.defaults.clipboardAttachmentsPasteDelay, path: "defaults.clipboardAttachmentsPasteDelay")
+        for (name, insert) in config.inserts {
+            validateAttachmentPasteDelay(insert.clipboardAttachmentsPasteDelay, path: "inserts.\(name).clipboardAttachmentsPasteDelay")
+        }
 
         if let duplicateNames = findDuplicateActionNamesAcrossTypes(in: config), !duplicateNames.isEmpty {
             for name in duplicateNames.sorted() {
@@ -2817,7 +2831,7 @@ class ConfigurationManager {
     
     // MARK: - Configuration Migration
     /// Migrates an older on-disk configuration through the versioned pipeline.
-    /// Current files only need a write if clipboard marker fields are missing.
+    /// Current files only need a write if clipboard marker or attachment paste fields are missing.
     func migrateConfigurationIfNeeded() -> ConfigurationMigrationResult {
         logInfo("Checking whether configuration migration is needed...")
 
@@ -2853,7 +2867,7 @@ class ConfigurationManager {
         at requestedPath: String
     ) throws -> WrittenConfiguration? {
         if state.isEditorWritable, let data = state.data {
-            guard let updated = try AppConfiguration.addingMissingClipboardMarkerFields(to: data) else {
+            guard let updated = try AppConfiguration.addingMissingClipboardSettings(to: data) else {
                 return nil
             }
             return try installConfigurationDataLocked(

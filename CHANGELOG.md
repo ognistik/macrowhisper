@@ -4,6 +4,7 @@
 
 ### Added
 * [`--transcribe`](docs/cli-reference.md#transcribe-audio) opens the latest available recording, a previous recording by index or folder, or an audio file in Superwhisper for fresh transcription. It works even if the original transcript failed and requires no Superwhisper CLI.
+* Optional automatic attachment pasting for a successful final watcher insert. Enable `clipboardAttachments` and `clipboardAttachmentsPaste`, and adjust `clipboardAttachmentsPasteDelay` for the receiving app. Files are pasted in order before Return. The default remains manual handoff. See [attachment handoff](docs/clipboard-and-recordings.md#attachment-handoff).
 * Voice-only dictations can now include timed filename references with `clipboardAttachmentMarkers` and references to copied text with `clipboardContextMarkers`. Both default to off. Filename references require `clipboardAttachments`. Text references require `{{clipboardContext}}` in the template. Recordings with LLM output skip both. **For more accurate marker timing, turn off Silence removal in Superwhisper.** Removing pauses can shift inline references away from the words you were saying when you copied. See [clipboard markers](docs/clipboard-and-recordings.md#clipboard-markers).
 * Added privacy-safe `[PasteDiagnostic]` logging for paste events, clipboard writes and restoration, timing, and bounded post-paste accessibility observations.
 * Added privacy-safe recording startup phase logs to help locate future daemon crashes, including native-object cleanup boundaries.
@@ -12,7 +13,7 @@
 * **Alfred tools menu:** `mw :` immediately lists all editor, service, and configuration actions without a status row; actions check state when selected and report errors directly. Open Editor and Copy Editor Link are separate actions, and editor hosting remains CLI-only to enable or disable. The existing `mw` external trigger accepts `editor-copy` to copy a fresh editor link while keeping its default behavior when no argument is supplied. Starting an already running daemon leaves it running; stopping an already stopped daemon reports that state.
 
 ### Changed
-* Automatic updates and `--update-config` add missing clipboard marker settings to existing configurations. Both default to `false` and action overrides inherit with `null`. Ordinary saves and adding marker settings no longer create backup files. Only a configuration version upgrade creates a backup.
+* Automatic updates and `--update-config` add missing clipboard marker and attachment paste settings to existing configurations. Markers and automatic pasting default to off. The paste delay defaults to 0.3 seconds. Action overrides inherit with `null`. Ordinary saves and adding these settings no longer create backup files. Only a configuration version upgrade creates a backup.
 * **Check actions using `clipboardStacking: true`.** A single copied text item now gets `<clipboard-context-1>` tags just like the first of several items, even with markers off. Remove redundant XML wrappers or adjust regex rules that expect plain text. For a plain URL, path or script argument, set both `clipboardStacking` and `clipboardContextMarkers` to `false`. Empty context stays empty.
 
 ### Improved

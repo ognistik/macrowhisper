@@ -263,7 +263,7 @@ A disk fingerprint catches ordinary external edits, including changes that
 arrive before a watcher notification. Atomic replacement is not a filesystem
 compare-and-swap against an unrelated editor. A noncooperating process can
 still write during the final read/replace window. Ordinary saves and updates to
-missing clipboard marker fields use the validated atomic writer without a
+missing clipboard marker and attachment paste fields use the validated atomic writer without a
 persistent backup. Only a format upgrade creates a versioned snapshot such as
 `.backup.pre-v3`. Saving preserves payload strings and numeric
 precision rather than applying numeric formatting expressions to JSON text.

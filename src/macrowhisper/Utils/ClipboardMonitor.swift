@@ -516,6 +516,12 @@ func writeOrderedClipboardFileList(
     _ fileURLs: [URL],
     to pasteboard: NSPasteboard? = nil
 ) -> Bool {
+    declareClipboardFileList(fileURLs, to: pasteboard).written
+}
+
+private func declareClipboardFileList(
+    _ fileURLs: [URL], to pasteboard: NSPasteboard?
+) -> (written: Bool, count: Int?) {
     ClipboardAccess.withPasteboard(pasteboard) { pasteboard in
         let validFileURLs = fileURLs.filter(\.isFileURL)
         guard validFileURLs.count == fileURLs.count,
@@ -525,7 +531,7 @@ func writeOrderedClipboardFileList(
                 format: .xml,
                 options: 0
               ) else {
-            return false
+            return (false, nil)
         }
 
         // Write one eager Finder file list. NSURL pasteboard writers can vend
@@ -533,11 +539,12 @@ func writeOrderedClipboardFileList(
         // writer remaining available and has proved unreliable for generated
         // images. macOS synthesizes the public file-URL flavors from this native
         // filename-array representation.
-        pasteboard.declareTypes([CLIPBOARD_FILENAMES_PASTEBOARD_TYPE], owner: nil)
-        return pasteboard.setData(
+        let count = pasteboard.declareTypes([CLIPBOARD_FILENAMES_PASTEBOARD_TYPE], owner: nil)
+        let success = pasteboard.setData(
             propertyListData,
             forType: CLIPBOARD_FILENAMES_PASTEBOARD_TYPE
         )
+        return (success, count)
     }
 }
 
@@ -731,7 +738,9 @@ final class ClipboardAttachmentFileStore {
             .appendingPathComponent("ClipboardAttachments", isDirectory: true)
     }
 
-    func prepare(_ payload: ClipboardPayload) -> PreparedClipboardAttachmentFileHandoff {
+    func prepare(
+        _ payload: ClipboardPayload, requireExistingFiles: Bool = false
+    ) -> PreparedClipboardAttachmentFileHandoff {
         queue.sync {
             let generationIdentifier = UUID().uuidString
             var generatedDirectory: URL?
@@ -781,7 +790,7 @@ final class ClipboardAttachmentFileStore {
             for (index, item) in payload.items.enumerated() {
                 switch item {
                 case .fileURL(let url):
-                    guard url.isFileURL else {
+                    guard url.isFileURL, !requireExistingFiles || fileManager.fileExists(atPath: url.path) else {
                         materializationFailureCount += 1
                         continue
                     }
@@ -888,90 +897,16 @@ final class ClipboardAttachmentFileStore {
 
     func commitResult(
         _ handoff: PreparedClipboardAttachmentFileHandoff,
-        to pasteboard: NSPasteboard? = nil
+        to pasteboard: NSPasteboard? = nil,
+        expectedChangeCount: Int? = nil
     ) -> ClipboardAttachmentCommitResult {
         guard !handoff.fileURLs.isEmpty else {
             discard(handoff)
             return .noWritableAttachments
         }
 
-        // `declareTypes` replaces the pasteboard before `setData` reports
-        // success. Refuse to make that destructive transition unless the
-        // currently supported clipboard state was captured stably and can be
-        // restored if the filename-array write unexpectedly fails.
-        guard let previousSnapshot = captureClipboardPasteboardSnapshot(
-            from: pasteboard,
-            source: "attachment-handoff-precommit",
-            includeAttachments: true,
-            captureOriginalSnapshot: true
-        )?.originalSnapshot,
-        previousSnapshot.isComplete else {
-            logWarning(
-                "[ClipboardMonitor] Attachment handoff commit skipped " +
-                "(reason: unstable-or-incomplete-precommit-snapshot)"
-            )
-            discard(handoff)
-            return .preservedCurrentClipboard
-        }
-
-        // Exercise the exact serialization on an isolated pasteboard before
-        // touching the user's clipboard. This catches malformed or rejected
-        // filename arrays without changing the general pasteboard.
-        let stagingWriteSucceeded = ClipboardAccess.withPasteboard(pasteboard) { _ in
-            let stagingPasteboard = NSPasteboard.withUniqueName()
-            defer { stagingPasteboard.releaseGlobally() }
-            return writeOrderedClipboardFileList(handoff.fileURLs, to: stagingPasteboard)
-        }
-        guard stagingWriteSucceeded else {
-            logWarning(
-                "[ClipboardMonitor] Attachment handoff commit skipped " +
-                "(reason: filename-array-preflight-failed)"
-            )
-            discard(handoff)
-            return .preservedCurrentClipboard
-        }
-
-        var didWrite = false
-        var didVerify = false
-        var didRecover = false
-        var committedChangeCount: Int?
-        let clipboardWasUnchanged = ClipboardAccess.withPasteboard(pasteboard) { pasteboard in
-            guard pasteboard.changeCount == previousSnapshot.changeCount else {
-                return false
-            }
-
-            didWrite = writeOrderedClipboardFileList(handoff.fileURLs, to: pasteboard)
-            if didWrite {
-                // Bind the asynchronous diagnostic to this publication. A
-                // later change is treated as an unrelated clipboard update.
-                committedChangeCount = pasteboard.changeCount
-            }
-            didVerify = didWrite && pasteboardContainsOrderedClipboardFileList(
-                handoff.fileURLs,
-                on: pasteboard
-            )
-            if !didWrite || !didVerify {
-                didRecover = writeClipboardOriginalSnapshotNatively(previousSnapshot, to: pasteboard)
-            }
-            return true
-        }
-        guard clipboardWasUnchanged else {
-            logWarning(
-                "[ClipboardMonitor] Attachment handoff commit skipped " +
-                "(reason: clipboard-changed-during-preflight)"
-            )
-            discard(handoff)
-            return .preservedCurrentClipboard
-        }
-
-        let didCommit = didWrite && didVerify
-        if !didCommit {
-            logWarning(
-                "[ClipboardMonitor] Attachment handoff commit failed " +
-                "(reason: \(didWrite ? "post-write-verification-failed" : "general-pasteboard-write-rejected"), " +
-                "recoveredPreviousClipboard: \(didRecover))"
-            )
-        }
+        let committedChangeCount = publish(handoff.fileURLs, to: pasteboard, expectedChangeCount: expectedChangeCount)
+        let didCommit = committedChangeCount != nil
         finish(handoff, didWrite: didCommit)
         if didCommit, let committedChangeCount {
             let writtenPayload = handoff.clipboardPayload
@@ -996,11 +931,93 @@ final class ClipboardAttachmentFileStore {
         return didCommit ? .committed : .preservedCurrentClipboard
     }
 
+    /// The sequence borrows the prepared generation until all pastes finish.
+    /// Native publication and verification are identical to manual handoff.
+    func publish(
+        _ fileURLs: [URL],
+        to pasteboard: NSPasteboard? = nil,
+        expectedChangeCount: Int?
+    ) -> Int? {
+        // `declareTypes` replaces the pasteboard before `setData` reports
+        // success. Refuse to make that destructive transition unless the
+        // currently supported clipboard state was captured stably and can be
+        // restored if the filename-array write unexpectedly fails.
+        guard let previousSnapshot = captureClipboardPasteboardSnapshot(
+            from: pasteboard,
+            source: "attachment-handoff-precommit",
+            includeAttachments: true,
+            captureOriginalSnapshot: true
+        )?.originalSnapshot,
+        previousSnapshot.isComplete,
+        expectedChangeCount == nil || expectedChangeCount == previousSnapshot.changeCount else {
+            logWarning(
+                "[ClipboardMonitor] Attachment handoff commit skipped " +
+                "(reason: unstable-or-incomplete-precommit-snapshot)"
+            )
+            return nil
+        }
+
+        // Exercise the exact serialization on an isolated pasteboard before
+        // touching the user's clipboard. This catches malformed or rejected
+        // filename arrays without changing the general pasteboard.
+        let stagingWriteSucceeded = ClipboardAccess.withPasteboard(pasteboard) { _ in
+            let stagingPasteboard = NSPasteboard.withUniqueName()
+            defer { stagingPasteboard.releaseGlobally() }
+            return writeOrderedClipboardFileList(fileURLs, to: stagingPasteboard)
+        }
+        guard stagingWriteSucceeded else {
+            logWarning(
+                "[ClipboardMonitor] Attachment handoff commit skipped " +
+                "(reason: filename-array-preflight-failed)"
+            )
+            return nil
+        }
+
+        var didWrite = false
+        var didVerify = false
+        var didRecover = false
+        var committedChangeCount: Int?
+        let clipboardWasUnchanged = ClipboardAccess.withPasteboard(pasteboard) { pasteboard in
+            guard pasteboard.changeCount == previousSnapshot.changeCount else {
+                return false
+            }
+
+            let publication = declareClipboardFileList(fileURLs, to: pasteboard)
+            didWrite = publication.written
+            committedChangeCount = publication.count
+            didVerify = didWrite && pasteboardContainsOrderedClipboardFileList(fileURLs, on: pasteboard)
+            // Another process does not participate in our local lock. Never
+            // adopt its change count or roll back over its newer clipboard.
+            guard committedChangeCount == pasteboard.changeCount else { return false }
+            if !didVerify {
+                didRecover = writeClipboardOriginalSnapshotNatively(previousSnapshot, to: pasteboard)
+            }
+            return true
+        }
+        guard clipboardWasUnchanged else {
+            logWarning(
+                "[ClipboardMonitor] Attachment handoff commit skipped " +
+                "(reason: clipboard-changed-during-preflight)"
+            )
+            return nil
+        }
+
+        let didCommit = didWrite && didVerify
+        if !didCommit {
+            logWarning(
+                "[ClipboardMonitor] Attachment handoff commit failed " +
+                "(reason: \(didWrite ? "post-write-verification-failed" : "general-pasteboard-write-rejected"), " +
+                "recoveredPreviousClipboard: \(didRecover))"
+            )
+        }
+        return didCommit ? committedChangeCount : nil
+    }
+
     func discard(_ handoff: PreparedClipboardAttachmentFileHandoff) {
         finish(handoff, didWrite: false)
     }
 
-    private func finish(
+    fileprivate func finish(
         _ handoff: PreparedClipboardAttachmentFileHandoff,
         didWrite: Bool
     ) {
@@ -2877,7 +2894,17 @@ class ClipboardMonitor {
         var frozenContextSnapshot: ClipboardContextSnapshot?
         var pendingFinalizationRecordingPath: String? = nil
         var pendingFinalizationDelay: TimeInterval = DEFAULT_CLIPBOARD_RESTORE_DELAY
-        let finalizationToken: String
+        var finalizationToken: String
+
+        var selectedAttachments: ClipboardPayload? {
+            guard rootClipboardAttachmentsEnabled, attachmentHandoffPolicy.isEligible,
+                  let snapshot = frozenContextSnapshot else { return nil }
+            let candidates = rootClipboardStackingEnabled
+                ? snapshot.stackedAttachmentCandidates
+                : snapshot.singleAttachmentCandidates
+            let items = candidates.flatMap(\.items)
+            return items.isEmpty ? nil : ClipboardPayload(items: items, legacyText: nil)
+        }
     }
     
     private struct ClipboardChange {
@@ -3337,6 +3364,7 @@ class ClipboardMonitor {
                     (group.pendingRestoreRecordingPath != nil || group.pendingFinalizationRecordingPath != nil)
                 group.memberRecordingPaths.insert(recordingPath)
                 if wasPendingRestoreWindow {
+                    group.finalizationToken = UUID().uuidString
                     group.pendingRestoreRecordingPath = nil
                     group.pendingFinalizationRecordingPath = nil
                     logDebug("[ClipboardMonitor] Joined pending restore execution group \(activeGroupId) for \(recordingPath); canceled prior pending restore timing")
@@ -4041,7 +4069,11 @@ class ClipboardMonitor {
     }
     
     /// Stops early monitoring for a recording session (natural cleanup)
-    func stopEarlyMonitoring(for recordingPath: String, onCompletion: (() -> Void)? = nil) {
+    func stopEarlyMonitoring(
+        for recordingPath: String,
+        attachmentPaste: AttachmentPasteRequest? = nil,
+        onCompletion: (() -> Void)? = nil
+    ) {
         sessionsQueue.async(flags: .barrier) { [weak self] in
             guard let self else { return }
             let hadTrackedState = self.earlyMonitoringSessions[recordingPath] != nil || self.recordingPathToGroupId[recordingPath] != nil
@@ -4056,7 +4088,12 @@ class ClipboardMonitor {
                 return
             }
 
-            group.memberRecordingPaths.remove(recordingPath)
+            guard group.memberRecordingPaths.remove(recordingPath) != nil else {
+                // The group may be retaining the root while a delayed sequence runs.
+                // A second stop must not schedule another clipboard finalization.
+                DispatchQueue.main.async { onCompletion?() }
+                return
+            }
             let shouldFinalize = group.memberRecordingPaths.isEmpty
             let isRootRecording = recordingPath == group.rootRecordingPath
             let shouldPreserveRootContext = isRootRecording &&
@@ -4081,26 +4118,28 @@ class ClipboardMonitor {
             }
 
             if shouldFinalize {
-                self.finalizeExecutionGroup(groupId: groupId, onCompletion: onCompletion)
+                self.finalizeExecutionGroup(groupId: groupId, attachmentPaste: attachmentPaste, onCompletion: onCompletion)
             } else {
                 DispatchQueue.main.async { onCompletion?() }
             }
         }
     }
 
-    private func finalizeExecutionGroup(groupId: String, onCompletion: (() -> Void)? = nil) {
+    private func finalizeExecutionGroup(
+        groupId: String, attachmentPaste: AttachmentPasteRequest?, onCompletion: (() -> Void)?
+    ) {
         guard let group = executionGroups[groupId] else {
             DispatchQueue.main.async { onCompletion?() }
             return
         }
 
-        let finalize = { [weak self] in
+        let finalize = { [weak self] (outcome: AttachmentPasteOutcome?) in
             guard let self else { return }
             // All operations that need both queues use global -> sessions
             // ordering. Holding the global barrier through validation, the
             // pasteboard transition, and history reset prevents a new session
             // from seeding itself with history from the group being finalized.
-            self.globalHistoryQueue.async(flags: .barrier) {
+            self.globalHistoryQueue.async(flags: .barrier) { [self] in
                 self.sessionsQueue.sync(flags: .barrier) {
                     guard let currentGroup = self.executionGroups[groupId],
                       currentGroup.finalizationToken == group.finalizationToken,
@@ -4118,21 +4157,27 @@ class ClipboardMonitor {
                     return
                 }
 
-                let policy = currentGroup.attachmentHandoffPolicy
-                let snapshot = currentGroup.frozenContextSnapshot
-                let selectedPayload: ClipboardPayload? = {
-                    guard currentGroup.rootClipboardAttachmentsEnabled,
-                          policy.isEligible,
-                          let snapshot else { return nil }
-                    let candidates = currentGroup.rootClipboardStackingEnabled
-                        ? snapshot.stackedAttachmentCandidates
-                        : snapshot.singleAttachmentCandidates
-                    guard !candidates.isEmpty else { return nil }
-                    let items = candidates.flatMap(\.items)
-                    guard !items.isEmpty else { return nil }
-                    return ClipboardPayload(items: items, legacyText: nil)
-                }()
-                let shouldRestore = currentGroup.pendingRestoreRecordingPath != nil
+                let selectedPayload: ClipboardPayload?
+                let shouldRestore: Bool
+                let expectedCount: Int?
+                switch outcome {
+                case nil:
+                    selectedPayload = currentGroup.selectedAttachments
+                    shouldRestore = currentGroup.pendingRestoreRecordingPath != nil
+                    expectedCount = nil
+                case .preserveClipboard:
+                    selectedPayload = nil
+                    shouldRestore = false
+                    expectedCount = nil
+                case .restore(let count):
+                    selectedPayload = nil
+                    shouldRestore = currentGroup.pendingRestoreRecordingPath != nil
+                    expectedCount = count
+                case .handoff(let files, let count):
+                    selectedPayload = ClipboardPayload(items: files.map(ClipboardPayloadItem.fileURL), legacyText: nil)
+                    shouldRestore = false
+                    expectedCount = count
+                }
                 let originalSnapshot = currentGroup.rootOriginalSnapshot
 
                 // Suppression and the native write happen while ownership is
@@ -4140,9 +4185,9 @@ class ClipboardMonitor {
                 // the race where delayed finalization could overwrite a newer
                 // group's clipboard.
                 if let selectedPayload {
-                    let preparedHandoff = self.attachmentFileStore.prepare(selectedPayload)
+                    let preparedHandoff = self.attachmentFileStore.prepare(selectedPayload, requireExistingFiles: outcome != nil)
                     let writtenPayload = preparedHandoff.clipboardPayload
-                    let commitResult = self.attachmentFileStore.commitResult(preparedHandoff)
+                    let commitResult = self.attachmentFileStore.commitResult(preparedHandoff, expectedChangeCount: expectedCount)
                     if commitResult == .committed {
                         self.suppressNextClipboardCapture(for: writtenPayload, duration: 1.5)
                         let omittedAttachmentCount = max(
@@ -4168,7 +4213,7 @@ class ClipboardMonitor {
                             "fingerprint: \(selectedPayload.fingerprint))"
                         )
                         if shouldRestore, commitResult == .noWritableAttachments {
-                            self.restoreCorrectClipboard(originalSnapshot)
+                            self.restoreCorrectClipboard(originalSnapshot, expectedCount: expectedCount)
                         } else if commitResult == .preservedCurrentClipboard {
                             logDebug(
                                 "[ClipboardMonitor] Original clipboard restoration skipped " +
@@ -4177,7 +4222,7 @@ class ClipboardMonitor {
                         }
                     }
                 } else if shouldRestore {
-                    self.restoreCorrectClipboard(originalSnapshot)
+                    self.restoreCorrectClipboard(originalSnapshot, expectedCount: expectedCount)
                 }
 
                 let cleanedGlobalEntries = self.globalClipboardHistory.count
@@ -4208,13 +4253,15 @@ class ClipboardMonitor {
             }
         }
 
-        if group.pendingRestoreRecordingPath != nil || group.pendingFinalizationRecordingPath != nil {
+        if let attachmentPaste, let payload = group.selectedAttachments {
+            runAttachmentPaste(attachmentPaste, group: group, payload: payload, completion: finalize)
+        } else if group.pendingRestoreRecordingPath != nil || group.pendingFinalizationRecordingPath != nil {
             let delay = group.pendingRestoreRecordingPath != nil
                 ? group.pendingRestoreDelay
                 : group.pendingFinalizationDelay
             DispatchQueue.main.asyncAfter(
                 deadline: .now() + max(0, delay),
-                execute: finalize
+                execute: { finalize(nil) }
             )
             PasteDiagnostics.recordClipboardFinalization(
                 stage: "group-finalization-scheduled",
@@ -4222,7 +4269,69 @@ class ClipboardMonitor {
                 delay: max(0, delay)
             )
         } else {
-            finalize()
+            finalize(nil)
+        }
+    }
+
+    /// No queue barrier spans a timer, image conversion, Accessibility read
+    /// or key event. Revalidate the frozen group's ownership at every write.
+    private func runAttachmentPaste(
+        _ request: AttachmentPasteRequest, group: ExecutionGroup, payload: ClipboardPayload,
+        completion: @escaping (AttachmentPasteOutcome) -> Void
+    ) {
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let prepared = attachmentFileStore.prepare(payload, requireExistingFiles: true)
+            let store = attachmentFileStore
+            logDebug("[Attachments] Preparing automatic paste (files: \(prepared.fileURLs.count), unavailable: \(prepared.materializationFailureCount))")
+            var published = false
+            func stillOwnsGroup() -> Bool {
+                guard let current = executionGroups[group.id] else { return false }
+                return current.finalizationToken == group.finalizationToken &&
+                    current.memberRecordingPaths.isEmpty &&
+                    current.attachmentHandoffPolicy.isEligible &&
+                    current.pendingFinalizationRecordingPath == group.pendingFinalizationRecordingPath
+            }
+            let sequence = AttachmentPasteSequence(
+                request: request, files: prepared.fileURLs,
+                incomplete: prepared.materializationFailureCount > 0,
+                restore: group.pendingRestoreRecordingPath != nil,
+                restoreDelay: group.pendingRestoreRecordingPath == nil
+                    ? group.pendingFinalizationDelay : group.pendingRestoreDelay,
+                ownsClipboard: { count in
+                    self.sessionsQueue.sync { stillOwnsGroup() && ClipboardAccess.changeCount == count }
+                },
+                publish: { url, expected in
+                    self.sessionsQueue.sync(flags: .barrier) {
+                        guard stillOwnsGroup(), ClipboardAccess.changeCount == expected,
+                              FileManager.default.fileExists(atPath: url.path),
+                              let count = store.publish([url], expectedChangeCount: expected) else { return nil }
+                        published = true
+                        self.suppressNextClipboardCapture(
+                            for: ClipboardPayload(items: [.fileURL(url)], legacyText: nil), duration: 1.5
+                        )
+                        return count
+                    }
+                },
+                schedule: { delay, work in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+                },
+                complete: { outcome in
+                    // Previously dispatched file URLs may still be uploading,
+                    // even when ownership was lost partway through a sequence.
+                    switch outcome {
+                    case .handoff(let files, _):
+                        published = true
+                        logDebug("[Attachments] Leaving \(files.count) files for manual paste")
+                    case .preserveClipboard:
+                        logDebug("[Attachments] Preserving current clipboard after automatic paste stopped")
+                    case .restore:
+                        logDebug("[Attachments] Automatic paste finished, checking restoration eligibility")
+                    }
+                    store.finish(prepared, didWrite: published)
+                    completion(outcome)
+                }
+            )
+            sequence.start()
         }
     }
 
@@ -5028,7 +5137,7 @@ class ClipboardMonitor {
     ///   - metaJson: The meta.json data to extract swResult from
     ///   - restoreClipboard: Whether clipboard restoration should be performed
     func executeInsertWithEnhancedClipboardSync(
-        insertAction: @escaping () -> Bool,
+        insertAction: @escaping (Bool) -> MonitoredInsertResult,
         actionDelay: TimeInterval,
         shouldEsc: Bool,
         isAutoPaste: Bool = false,
@@ -5180,7 +5289,7 @@ class ClipboardMonitor {
 
     /// Proceeds with action execution: applies actionDelay, simulates ESC, executes action, restores clipboard
     private func proceedWithActionAndDelay(
-        insertAction: @escaping () -> Bool,
+        insertAction: @escaping (Bool) -> MonitoredInsertResult,
         actionDelay: TimeInterval,
         shouldEsc: Bool,
         isAutoPaste: Bool,
@@ -5222,7 +5331,16 @@ class ClipboardMonitor {
             }
         }
         // Step 3: Execute the insert action
-        let didSucceed = insertAction()
+        let hasFinalAttachments = shouldStopMonitoringAfterAction && sessionsQueue.sync {
+            guard let id = recordingPathToGroupId[recordingPath],
+                  let group = executionGroups[id],
+                  group.memberRecordingPaths == [recordingPath] else { return false }
+            return group.selectedAttachments != nil
+        }
+        let result = insertAction(hasFinalAttachments)
+        let didSucceed = result.succeeded
+        // A failed guarded dispatch may mean another app already owns the clipboard.
+        let shouldRestoreClipboard = shouldRestoreClipboard && !(hasFinalAttachments && !didSucceed)
         self.markClipboardChainStepResult(for: recordingPath, succeeded: didSucceed)
         
         // Step 4: Mark action execution as finished (disables clipboard change logging)
@@ -5231,7 +5349,7 @@ class ClipboardMonitor {
             : CLIPBOARD_CLEANUP_GRACE
         self.finishActionExecution(
             for: recordingPath,
-            shouldCleanup: shouldTriggerCleanupAfterAction,
+            shouldCleanup: shouldTriggerCleanupAfterAction && result.attachmentPaste == nil,
             cleanupDelay: cleanupDelay
         )
         self.markGroupRestoreIntent(
@@ -5243,7 +5361,7 @@ class ClipboardMonitor {
         // Step 5: Restore clipboard only when requested; stop monitoring only at end of chain.
         let completion = onCompletion
         if shouldStopMonitoringAfterAction {
-            self.stopEarlyMonitoring(for: recordingPath) {
+            self.stopEarlyMonitoring(for: recordingPath, attachmentPaste: result.attachmentPaste) {
                 completion?(didSucceed)
             }
         } else {
@@ -5289,7 +5407,7 @@ class ClipboardMonitor {
     }
 
     /// Restores all supported representations captured at recording start.
-    private func restoreCorrectClipboard(_ snapshot: ClipboardOriginalSnapshot?) {
+    private func restoreCorrectClipboard(_ snapshot: ClipboardOriginalSnapshot?, expectedCount: Int? = nil) {
         guard let snapshot else {
             logDebug(
                 "[ClipboardMonitor] Original clipboard restoration skipped " +
@@ -5307,7 +5425,11 @@ class ClipboardMonitor {
         if let payload = payloadForSuppression(snapshot) {
             suppressNextClipboardCapture(for: payload, duration: 1.5)
         }
-        guard writeClipboardOriginalSnapshot(snapshot) else {
+        let restored = ClipboardAccess.withPasteboard { pasteboard in
+            guard expectedCount == nil || expectedCount == pasteboard.changeCount else { return false }
+            return writeClipboardOriginalSnapshot(snapshot, to: pasteboard)
+        }
+        guard restored else {
             logWarning("[ClipboardMonitor] Failed to write the supported original clipboard snapshot")
             return
         }

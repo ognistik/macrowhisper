@@ -115,7 +115,7 @@ Release and installation packaging move that same resource tree into
 
 ### 1. Main Application ([src/macrowhisper/main.swift](../../src/macrowhisper/main.swift))
 - Parses CLI commands, starts the socket server, and owns watcher lifecycle
-- Applies sequential startup migration to older config versions when `defaults.autoUpdateConfig` is enabled; current versions receive missing clipboard marker fields without a backup
+- Applies sequential startup migration to older config versions when `defaults.autoUpdateConfig` is enabled; current versions receive missing clipboard marker and attachment paste fields without a backup
 - Exposes config utilities like `--update-config`, `--validate-config`, `--set-config`, and `--reset-config`
 - Exposes `--editor` / `-e` and `--editor url` / `-eu` to obtain a fresh authenticated editor link from the running daemon, plus grouped status, enable/disable, and port controls
 - Exposes runtime/action commands like `--exec-action`, `--run-auto`, `--get-action`, `--copy-action`, `--folder-name`, `--folder-path`, and `--mute-triggers`
@@ -207,6 +207,9 @@ Release and installation packaging move that same resource tree into
 - Keeps the context payload separate from the original snapshot; successful eligible chains can hand attachments off for manual paste even when `restoreClipboard` is `false`
 - Converts final file/raw-image/mixed handoff into one eager ordered Finder filename array from which AppKit synthesizes file URLs; raw PNG is validated and raw TIFF is normalized to PNG only at successful final handoff, in a managed cache that preserves existing current-clipboard files across restart, rejects stale references, reclaims interrupted empty generations, retains unreferenced files for 24 hours, and caps generated data at 1 GiB
 - Provides CLI-safe clipboard cleanup/restoration hooks used by socket commands
+
+#### [src/macrowhisper/Utils/AttachmentPasteSequence.swift](../../src/macrowhisper/Utils/AttachmentPasteSequence.swift)
+- Schedules individual file pastes and optional Return after a successful final watcher insert. It rechecks the focused field and clipboard ownership before dispatch and hands finalization back to the monitor.
 
 ### 6. Placeholder / Context System
 

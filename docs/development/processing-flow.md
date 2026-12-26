@@ -253,7 +253,7 @@ enhancedMetaJson["frontAppBundleId"] = frontApp?.bundleIdentifier
 
 For [clipboard markers](../clipboard-and-recordings.md#clipboard-markers), the watcher uses the recording folder creation date as the audio time origin. It pairs the frozen operations with their observation times. `ClipboardMarkerPlan` converts the metadata duration from milliseconds to seconds and validates the timed segments once per chain. `ClipboardMarkerAlignment` matches words after trigger stripping and placeholder transformations, before destination escaping. The original metadata stays unchanged.
 
-Before dispatching an action, the watcher freezes the effective root `clipboardStacking` and `clipboardAttachments` values into the chain context. A nullable action value inherits the default (`clipboardAttachments` defaults to `false`), and chained steps do not replace the root setting. Attachment handoff is tracked separately from the string `clipboardContext` value; an attachments-enabled watcher execution is eligible without requiring a placeholder consumer.
+Before dispatching an action, the watcher freezes the effective root `clipboardStacking` and `clipboardAttachments` values into the chain context. A nullable action value inherits the default (`clipboardAttachments` defaults to `false`), and chained steps do not replace the root setting. Attachment handoff is tracked separately from the string `clipboardContext` value; an attachments-enabled watcher execution is eligible without requiring a placeholder consumer. The final insert's automatic-paste settings inherit the defaults independently.
 
 #### Key Variables:
 - `result` or `llmResult` - The transcribed text (llmResult takes precedence)
@@ -395,9 +395,11 @@ Clipboard restoration only occurs when **ALL** conditions are met:
 - A complete original snapshot is available, and a successful attachment handoff has not already supplied the final clipboard outcome
 
 #### Attachment Handoff:
-- Handoff is for a later manual paste, not placeholder expansion; attachment-only operations produce an empty string placeholder.
+- Handoff is separate from placeholder expansion; attachment-only operations produce an empty string placeholder.
+- A successful final nonempty watcher insert may opt into one paste per file with `clipboardAttachmentsPaste`. The delay applies before the first paste and between files. The final step controls restoration timing. Return follows the sequence for `simReturn` and actual one-shot auto-return insertion.
+- A minimum 0.05-second interval protects clipboard reads even when configured delays are zero. A detectable interruption or materialization failure stops automatic pasting and suppresses Return. Remaining available files can be left for manual paste when ownership is safe. Newer clipboard copies and other execution groups must retain ownership. Delivery to the receiving app is best effort.
 - It requires the frozen root `clipboardAttachments` value to be enabled and a watcher action path to execute; `{{clipboardContext}}` consumption is not required.
-- Finalization of a successful eligible execution group is the final clipboard outcome, even when the final step has `restoreClipboard == false`.
+- With automatic pasting disabled, finalization of a successful eligible execution group publishes the attachment list even when the final step has `restoreClipboard == false`.
 - Failed, cancelled, and structurally invalid chains never hand attachments off. Handoff/restoration occurs only at execution-group finalization, never between steps.
 - Pure CLI execution and `copyAction` do not hand attachments off. CLI original-clipboard restoration can still use the supported representations.
 - Final handoff publishes one eager ordered `NSFilenamesPboardType` Finder file list; AppKit synthesizes the public file-URL flavors without relying on lazy NSURL writers. Existing files remain URLs; retained raw PNG is validated and materialized unchanged, while TIFF-only clipboard images are transcoded to PNG for upload compatibility. All generated files are created atomically in a private Macrowhisper cache generation before the pasteboard changes.
@@ -562,7 +564,9 @@ contains the full defaults table. Important runtime settings include:
 - `simEsc: Bool` - Simulate ESC key before action execution (default: true)
 - `restoreClipboard: Bool` - Enable clipboard restoration (default: true)
 - `restoreClipboardDelay: Double` - Delay before requested clipboard restoration/finalization (default: 0.3)
-- `clipboardAttachments: Bool` - Preserve supported clipboard attachments for manual-paste handoff independently of string-placeholder use (default: false)
+- `clipboardAttachments: Bool` - Preserve supported clipboard attachments for handoff independently of string-placeholder use (default: false)
+- `clipboardAttachmentsPaste: Bool` - Automatically paste attachments after a successful final watcher insert (default: false)
+- `clipboardAttachmentsPasteDelay: Double` - Nonnegative automatic-paste delay in seconds (default: 0.3)
 - `activeAction: String?` - Currently active action name (supports all action types)
 - `moveTo: String?` - Default folder movement behavior
 - `simReturn: Bool` - Auto-press return after actions (default: false)
@@ -573,6 +577,8 @@ contains the full defaults table. Important runtime settings include:
 - `scheduledActionTimeout: Double` - Timeout for auto-return and scheduled actions (default: 5, 0 = no timeout)
 
 #### Action-Specific Settings:
+Insert actions also support `clipboardAttachmentsPaste: Bool?` and `clipboardAttachmentsPasteDelay: Double?` as overrides for automatic pasting. `nil` inherits the defaults.
+
 All action types support:
 - `actionDelay: Double?` - Action-specific delay override
 - `simEsc: Bool?` - Action-specific ESC simulation override
@@ -626,9 +632,9 @@ for each action type's tokens and fallback behavior.
 
 #### 4. Attachment Handoff:
 - **Disabled**: `clipboardAttachments: false` keeps the existing string projection unchanged.
-- **Attachment-only operation**: `{{clipboardContext}}` resolves to an empty string while the operation remains eligible for supported manual-paste handoff.
+- **Attachment-only operation**: `{{clipboardContext}}` resolves to an empty string while the operation remains eligible for supported attachment handoff.
 - **Filtering and boundaries**: `clipboardIgnore`, `--reset-clipboard`, the pre-recording buffer, internal-write suppression, overlap invalidation, and chain execution-group ownership apply to attachments exactly as they do to text.
-- **Multi-attachment interoperability**: File URLs and materialized raw images are published together as one ordered file list so first-item-only paste targets receive the complete attachment set. TIFF-only raw images are handed off as PNG files because TIFF uploads are not consistently accepted by paste targets.
+- **Manual multi-attachment interoperability**: File URLs and materialized raw images are published together as one ordered file list so first-item-only paste targets receive the complete attachment set. TIFF-only raw images are handed off as PNG files because TIFF uploads are not consistently accepted by paste targets.
 - **Generated-file lifecycle**: Macrowhisper preserves existing clipboard-owned generated images across restart and retains unreferenced generations for 24 hours. The cache has a 1 GiB ceiling; expiry and capacity cleanup run only while no execution group can still need files for restoration or handoff, revalidate clipboard ownership before deletion, and reclaim expired empty UUID debris from interrupted directory creation.
 - **Oversized image**: Per-image limit is 64 MiB and aggregate retention is 192 MiB. The item remains semantically an attachment, never falls back to incidental text, and is omitted from handoff with a privacy-safe diagnostic.
 - **Incomplete bounded original**: If an original image cannot be retained within those limits, restoration does not write a partial or incidental-text substitute; the current clipboard is left unchanged and the omission is diagnosed.

@@ -301,13 +301,14 @@ The compile inputs and runner names are:
 | `trigger-logic-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/TriggerLogicValidationRegression.swift` |
 | `placeholder-regex-pipeline` | `src/macrowhisper/Utils/ClipboardMarkerAlignment.swift` + `src/macrowhisper/Utils/ClipboardMarkerPlan.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/Placeholders.swift` + `src/Tests/PlaceholderPipelineTestStubs.swift` + `src/Tests/PlaceholderRegexPipelineRegression.swift` |
 | `app-vocabulary-extraction` | `src/macrowhisper/Utils/AppVocabulary.swift` + `src/Tests/AppVocabularyTestStubs.swift` + `src/Tests/AppVocabularyExtractionRegression.swift` |
-| `clipboard-transient-activity` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardTransientActivityRegression.swift` |
+| `clipboard-transient-activity` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/AttachmentPasteSequence.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardTransientActivityRegression.swift` |
 | `clipboard-marker-alignment` | `src/macrowhisper/Utils/ClipboardMarkerAlignment.swift` + `src/Tests/ClipboardMarkerAlignmentRegression.swift` |
-| `clipboard-attachments` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardAttachmentsRegression.swift` |
+| `attachment-paste-sequence` | `src/macrowhisper/Utils/AttachmentPasteSequence.swift` + `src/Tests/AttachmentPasteSequenceRegression.swift` |
+| `clipboard-attachments` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/AttachmentPasteSequence.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardAttachmentsRegression.swift` |
 | `main-thread-read` | `src/macrowhisper/Utils/MainThreadRead.swift` + `src/Tests/MainThreadReadRegression.swift` |
 | `runtime-diagnostics` | `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/Tests/RuntimeDiagnosticsRegression.swift` |
-| `clipboard-access-concurrency` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardAccessConcurrencyRegression.swift` |
-| `clipboard-monitor-deinit` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardMonitorDeinitRegression.swift` |
+| `clipboard-access-concurrency` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/AttachmentPasteSequence.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardAccessConcurrencyRegression.swift` |
+| `clipboard-monitor-deinit` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/AttachmentPasteSequence.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardMonitorDeinitRegression.swift` |
 | `superwhisper-folder-recovery` | `src/macrowhisper/Watcher/SuperwhisperFolderWatcher.swift` + `src/Tests/SuperwhisperFolderWatcherRecoveryRegression.swift` |
 | `update-check-result` | `src/macrowhisper/Networking/UpdateCheckResult.swift` + `src/Tests/UpdateCheckResultRegression.swift` |
 | `logger-concurrency` | `src/macrowhisper/Utils/Logger.swift` + `src/Tests/LoggerConcurrencyRegression.swift` |
@@ -360,6 +361,7 @@ swiftc -parse-as-library \
   src/macrowhisper/Utils/ClipboardAccess.swift \
   src/macrowhisper/Utils/RuntimeDiagnostics.swift \
   src/macrowhisper/Utils/ClipboardContextFormatting.swift \
+  src/macrowhisper/Utils/AttachmentPasteSequence.swift \
   src/macrowhisper/Utils/ClipboardMonitor.swift \
   src/Tests/ClipboardMonitorTestStubs.swift \
   src/Tests/ClipboardTransientActivityRegression.swift \
@@ -435,7 +437,9 @@ the selected path and is not an isolation switch.
 - `defaults.clipboardAttachments` defaults to `false`; an action-level `null` or omission inherits it, and the effective root value remains fixed for the full chain.
 - With attachments disabled, the existing string projection is unchanged. `{{clipboardContext}}` remains string-only; an attachment-only operation expands to an empty placeholder.
 - With attachments enabled, a successfully executed watcher action is eligible for native handoff even when its template does not use `{{clipboardContext}}`; the placeholder remains string-only and independent.
-- Handoff is for a later manual paste only. A successful eligible chain hands off attachments even when the final step has `restoreClipboard: false`; failed, cancelled, and structurally invalid chains do not.
+- With automatic pasting disabled, a successful eligible chain hands off attachments for manual paste even when the final step has `restoreClipboard: false`; failed, cancelled, and structurally invalid chains do not.
+- Test `clipboardAttachmentsPaste` (default `false`) and `clipboardAttachmentsPasteDelay` (default `0.3` seconds, nonnegative) as nullable insert overrides. Only a successful final nonempty watcher insert opts into automatic pasting. Check stacked and multi-file order, delay before and between pastes, time after the last file, restoration, and Return ordering for `simReturn` and one-shot auto-return.
+- Check empty and `.none` inserts, non-insert final steps, and CLI execution retain their ordinary behavior. On detectable interruption, automatic pasting stops. Check remaining files can be handed off when safe and newer copies and other execution groups are never overwritten. Receiving-app acceptance cannot be verified.
 - Verify operation grouping by `NSPasteboard.changeCount`, ordered text/file URLs/PNG/TIFF, reset and `clipboardIgnore` boundaries, the pre-recording buffer, internal-write suppression, overlap ownership, and finalization across chains.
 - Verify single-item image providers whose PNG/TIFF representation is available only at pasteboard level, including Finder Get Info icons with an ICNS-only item. Capture must retain the supported image and use the existing PNG handoff, preserve file-URL precedence, avoid duplicating multi-item operations, and apply the same image retention limits.
 - Verify that late image bytes can repair an accepted empty/missing-data observation at the same change count without refreshing its age, duplicating it, reviving reset/ignored observations, or reversing deliberate eviction. Session repair must work without the global pre-recording buffer.
@@ -495,7 +499,7 @@ catalog. These examples highlight context sources relevant to runtime work.
 - **selectedText**: Captured immediately when recording folder appears (if text is selected)
 - **clipboardContext**: Captured from clipboard monitoring session (works regardless of restoreClipboard setting)
   - **Stacking**: The root action's nullable `clipboardStacking` override falls back to `defaults.clipboardStacking` and applies to the full chain
-  - **Attachments**: The root action's nullable `clipboardAttachments` override falls back to `defaults.clipboardAttachments` (`false`) and applies to the full chain; successful watcher execution enables manual-paste handoff independently of `{{clipboardContext}}` use
+  - **Attachments**: The root action's nullable `clipboardAttachments` override falls back to `defaults.clipboardAttachments` (`false`) and applies to the full chain. Successful watcher execution enables handoff independently of `{{clipboardContext}}` use. The final insert may separately opt into automatic pasting.
   - **Filtering**: Empty and Superwhisper-result entries are removed before choosing either the single or stacked representation
   - **Single change**: Numbered XML when stacking or context markers are enabled, including CLI and LLM output, otherwise plain text
   - **Multiple changes**: Returns all changes with XML tags (`<clipboard-context-1>`, `<clipboard-context-2>`, etc.)

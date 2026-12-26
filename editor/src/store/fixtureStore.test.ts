@@ -68,6 +68,33 @@ describe('FixtureStore transactions', () => {
     expect(result.snapshot.defaults.icon).toBe('')
   })
 
+  it('validates attachment paste settings for defaults and Inserts only', async () => {
+    const store = new FixtureStore()
+    await store.mutate(store.request([
+      edit(['defaults', 'clipboardAttachmentsPaste'], true),
+      edit(['defaults', 'clipboardAttachmentsPasteDelay'], 0),
+      edit(['inserts', 'dailyNotes', 'clipboardAttachmentsPaste'], false),
+      edit(['inserts', 'dailyNotes', 'clipboardAttachmentsPasteDelay'], 0.25),
+    ]))
+    expect(store.getSnapshot().defaults.clipboardAttachmentsPaste).toBe(true)
+    expect(store.getSnapshot().defaults.clipboardAttachmentsPasteDelay).toBe(0)
+    expect(store.getSnapshot().inserts.dailyNotes.clipboardAttachmentsPaste).toBe(false)
+    expect(store.getSnapshot().inserts.dailyNotes.clipboardAttachmentsPasteDelay).toBe(0.25)
+
+    for (const path of [
+      ['defaults', 'clipboardAttachmentsPasteDelay'],
+      ['inserts', 'dailyNotes', 'clipboardAttachmentsPasteDelay'],
+    ]) {
+      await expect(store.mutate(store.request([edit(path, -0.1)])))
+        .rejects.toMatchObject({ code: 'validation', path })
+    }
+    for (const field of ['clipboardAttachmentsPaste', 'clipboardAttachmentsPasteDelay']) {
+      const path = ['urls', 'search', field]
+      await expect(store.mutate(store.request([edit(path, field.endsWith('Delay') ? 0.3 : true)])))
+        .rejects.toMatchObject({ code: 'validation', path })
+    }
+  })
+
   it('rejects malformed candidates atomically', async () => {
     const store = new FixtureStore()
     const before = store.getSnapshot()

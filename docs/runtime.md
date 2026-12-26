@@ -28,7 +28,7 @@ otherwise it waits for the next single recording arrival.
 - if the resolved insert output is empty, `.none`, or `.autoPaste`, auto-return inserts `{{swResult}}` instead
 - if the resolved candidate is non-insert or missing, Macrowhisper falls back to inserting `{{swResult}}`
 - non-insert settings are ignored in that fallback case
-- auto-return always forces one Return key simulation for that one-time run
+- auto-return requests one Return key press for that run. With automatic attachment pasting, Return follows the attachment sequence and is suppressed if the sequence is interrupted
 
 ### Timeout behavior
 
@@ -129,6 +129,6 @@ folder reappears. It does not create the folder. Changes to the config file
 are watched and valid updates reload while the daemon runs; invalid JSON or
 validation applies the default configuration in memory until the file is fixed.
 On startup, `defaults.autoUpdateConfig` controls whether an older
-`configVersion` is migrated automatically. When enabled, missing clipboard marker fields are also added to current configurations without a backup.
+`configVersion` is migrated automatically. When enabled, missing clipboard marker and attachment paste fields are also added to current configurations without a backup.
 
 ---

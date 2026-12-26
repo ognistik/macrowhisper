@@ -542,6 +542,8 @@ struct AppConfiguration: Codable {
         var scriptWaitTimeout: Double?
         var clipboardStacking: Bool
         var clipboardAttachments: Bool
+        var clipboardAttachmentsPaste: Bool
+        var clipboardAttachmentsPasteDelay: Double
         var clipboardAttachmentMarkers: Bool
         var clipboardContextMarkers: Bool
         var clipboardBuffer: Double
@@ -577,7 +579,7 @@ struct AppConfiguration: Codable {
         
         // Add these coding keys and custom encoding
         enum CodingKeys: String, CodingKey {
-            case watch, disableUpdateCheck, muteNotifications, activeAction, icon, moveTo, simEsc, simKeypress, smartCasing, smartPunctuation, smartSpacing, actionDelay, history, simReturn, returnDelay, restoreClipboard, restoreClipboardDelay, scheduledActionTimeout, scriptAsync, scriptWaitTimeout, clipboardStacking, clipboardAttachments, clipboardAttachmentMarkers, clipboardContextMarkers, clipboardBuffer, clipboardIgnore, bypassModes, muteTriggers, autoUpdateConfig, redactedLogs, nextAction
+            case watch, disableUpdateCheck, muteNotifications, activeAction, icon, moveTo, simEsc, simKeypress, smartCasing, smartPunctuation, smartSpacing, actionDelay, history, simReturn, returnDelay, restoreClipboard, restoreClipboardDelay, scheduledActionTimeout, scriptAsync, scriptWaitTimeout, clipboardStacking, clipboardAttachments, clipboardAttachmentsPaste, clipboardAttachmentsPasteDelay, clipboardAttachmentMarkers, clipboardContextMarkers, clipboardBuffer, clipboardIgnore, bypassModes, muteTriggers, autoUpdateConfig, redactedLogs, nextAction
         }
         
         // Custom encoding to preserve null values
@@ -605,6 +607,8 @@ struct AppConfiguration: Codable {
             try container.encode(scriptWaitTimeout, forKey: .scriptWaitTimeout)
             try container.encode(clipboardStacking, forKey: .clipboardStacking)
             try container.encode(clipboardAttachments, forKey: .clipboardAttachments)
+            try container.encode(clipboardAttachmentsPaste, forKey: .clipboardAttachmentsPaste)
+            try container.encode(clipboardAttachmentsPasteDelay, forKey: .clipboardAttachmentsPasteDelay)
             try container.encode(clipboardAttachmentMarkers, forKey: .clipboardAttachmentMarkers)
             try container.encode(clipboardContextMarkers, forKey: .clipboardContextMarkers)
             try container.encode(clipboardBuffer, forKey: .clipboardBuffer)
@@ -683,6 +687,8 @@ struct AppConfiguration: Codable {
             scriptWaitTimeout = try container.decodeIfPresent(Double.self, forKey: .scriptWaitTimeout)
             clipboardStacking = try container.decodeIfPresent(Bool.self, forKey: .clipboardStacking) ?? false
             clipboardAttachments = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachments) ?? false
+            clipboardAttachmentsPaste = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachmentsPaste) ?? false
+            clipboardAttachmentsPasteDelay = try container.decodeIfPresent(Double.self, forKey: .clipboardAttachmentsPasteDelay) ?? 0.3
             clipboardContextMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardContextMarkers) ?? false
             clipboardAttachmentMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachmentMarkers) ?? false
             clipboardBuffer = try container.decodeIfPresent(Double.self, forKey: .clipboardBuffer) ?? 5.0
@@ -695,7 +701,7 @@ struct AppConfiguration: Codable {
         }
         
         // Memberwise initializer (needed since we added custom init(from decoder:))
-        init(watch: String, disableUpdateCheck: Bool, muteNotifications: Bool, activeAction: String?, icon: String?, moveTo: String?, simEsc: Bool, simKeypress: Bool, smartCasing: Bool, smartPunctuation: Bool, smartSpacing: Bool, actionDelay: Double, history: Int?, simReturn: Bool, returnDelay: Double, restoreClipboard: Bool, restoreClipboardDelay: Double?, scheduledActionTimeout: Double, scriptAsync: Bool?, scriptWaitTimeout: Double?, clipboardStacking: Bool, clipboardAttachments: Bool, clipboardAttachmentMarkers: Bool = false, clipboardContextMarkers: Bool = false, clipboardBuffer: Double, clipboardIgnore: String?, bypassModes: String?, muteTriggers: Bool, autoUpdateConfig: Bool, redactedLogs: Bool, nextAction: String?) {
+        init(watch: String, disableUpdateCheck: Bool, muteNotifications: Bool, activeAction: String?, icon: String?, moveTo: String?, simEsc: Bool, simKeypress: Bool, smartCasing: Bool, smartPunctuation: Bool, smartSpacing: Bool, actionDelay: Double, history: Int?, simReturn: Bool, returnDelay: Double, restoreClipboard: Bool, restoreClipboardDelay: Double?, scheduledActionTimeout: Double, scriptAsync: Bool?, scriptWaitTimeout: Double?, clipboardStacking: Bool, clipboardAttachments: Bool, clipboardAttachmentsPaste: Bool = false, clipboardAttachmentsPasteDelay: Double = 0.3, clipboardAttachmentMarkers: Bool = false, clipboardContextMarkers: Bool = false, clipboardBuffer: Double, clipboardIgnore: String?, bypassModes: String?, muteTriggers: Bool, autoUpdateConfig: Bool, redactedLogs: Bool, nextAction: String?) {
             self.watch = watch
             self.disableUpdateCheck = disableUpdateCheck
             self.muteNotifications = muteNotifications
@@ -718,6 +724,8 @@ struct AppConfiguration: Codable {
             self.scriptWaitTimeout = scriptWaitTimeout
             self.clipboardStacking = clipboardStacking
             self.clipboardAttachments = clipboardAttachments
+            self.clipboardAttachmentsPaste = clipboardAttachmentsPaste
+            self.clipboardAttachmentsPasteDelay = clipboardAttachmentsPasteDelay
             self.clipboardAttachmentMarkers = clipboardAttachmentMarkers
             self.clipboardContextMarkers = clipboardContextMarkers
             self.clipboardBuffer = clipboardBuffer
@@ -753,6 +761,8 @@ struct AppConfiguration: Codable {
                 scriptWaitTimeout: 3,
                 clipboardStacking: false,
                 clipboardAttachments: false,
+                clipboardAttachmentsPaste: false,
+                clipboardAttachmentsPasteDelay: 0.3,
                 clipboardBuffer: 5.0,
                 clipboardIgnore: "",
                 bypassModes: "",
@@ -779,6 +789,8 @@ struct AppConfiguration: Codable {
         var restoreClipboardDelay: Double?
         var clipboardStacking: Bool?
         var clipboardAttachments: Bool?
+        var clipboardAttachmentsPaste: Bool?
+        var clipboardAttachmentsPasteDelay: Double?
         var clipboardAttachmentMarkers: Bool?
         var clipboardContextMarkers: Bool?
         var inputCondition: String?
@@ -797,7 +809,7 @@ struct AppConfiguration: Codable {
         // ---------------------------------------------
         
         enum CodingKeys: String, CodingKey {
-            case action, icon, moveTo, simEsc, simKeypress, smartCasing, smartPunctuation, smartSpacing, actionDelay, simReturn, restoreClipboard, restoreClipboardDelay, clipboardStacking, clipboardAttachments, clipboardAttachmentMarkers, clipboardContextMarkers, inputCondition, nextAction
+            case action, icon, moveTo, simEsc, simKeypress, smartCasing, smartPunctuation, smartSpacing, actionDelay, simReturn, restoreClipboard, restoreClipboardDelay, clipboardStacking, clipboardAttachments, clipboardAttachmentsPaste, clipboardAttachmentsPasteDelay, clipboardAttachmentMarkers, clipboardContextMarkers, inputCondition, nextAction
             case triggerVoice, triggerApps, triggerModes, triggerUrls, triggerLogic
         }
         
@@ -820,6 +832,8 @@ struct AppConfiguration: Codable {
             try container.encode(restoreClipboardDelay, forKey: .restoreClipboardDelay)
             try container.encode(clipboardStacking, forKey: .clipboardStacking)
             try container.encode(clipboardAttachments, forKey: .clipboardAttachments)
+            try container.encode(clipboardAttachmentsPaste, forKey: .clipboardAttachmentsPaste)
+            try container.encode(clipboardAttachmentsPasteDelay, forKey: .clipboardAttachmentsPasteDelay)
             try container.encode(clipboardAttachmentMarkers, forKey: .clipboardAttachmentMarkers)
             try container.encode(clipboardContextMarkers, forKey: .clipboardContextMarkers)
             try container.encode(inputCondition, forKey: .inputCondition)
@@ -863,6 +877,8 @@ struct AppConfiguration: Codable {
             restoreClipboardDelay = try container.decodeIfPresent(Double.self, forKey: .restoreClipboardDelay)
             clipboardStacking = try container.decodeIfPresent(Bool.self, forKey: .clipboardStacking)
             clipboardAttachments = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachments)
+            clipboardAttachmentsPaste = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachmentsPaste)
+            clipboardAttachmentsPasteDelay = try container.decodeIfPresent(Double.self, forKey: .clipboardAttachmentsPasteDelay)
             clipboardAttachmentMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardAttachmentMarkers)
             clipboardContextMarkers = try container.decodeIfPresent(Bool.self, forKey: .clipboardContextMarkers)
             inputCondition = try container.decodeIfPresent(String.self, forKey: .inputCondition)
@@ -874,7 +890,7 @@ struct AppConfiguration: Codable {
             triggerLogic = try container.decodeIfPresent(String.self, forKey: .triggerLogic) ?? "or"
         }
         // Default initializer for new inserts
-        init(action: String, icon: String? = nil, moveTo: String? = nil, simEsc: Bool? = nil, simKeypress: Bool? = nil, smartCasing: Bool? = nil, smartPunctuation: Bool? = nil, smartSpacing: Bool? = nil, actionDelay: Double? = nil, simReturn: Bool? = nil, restoreClipboard: Bool? = nil, restoreClipboardDelay: Double? = nil, clipboardStacking: Bool? = nil, clipboardAttachments: Bool? = nil, clipboardAttachmentMarkers: Bool? = nil, clipboardContextMarkers: Bool? = nil, inputCondition: String? = nil, nextAction: String? = nil, triggerVoice: String? = nil, triggerApps: String? = nil, triggerModes: String? = nil, triggerUrls: String? = nil, triggerLogic: String? = "or") {
+        init(action: String, icon: String? = nil, moveTo: String? = nil, simEsc: Bool? = nil, simKeypress: Bool? = nil, smartCasing: Bool? = nil, smartPunctuation: Bool? = nil, smartSpacing: Bool? = nil, actionDelay: Double? = nil, simReturn: Bool? = nil, restoreClipboard: Bool? = nil, restoreClipboardDelay: Double? = nil, clipboardStacking: Bool? = nil, clipboardAttachments: Bool? = nil, clipboardAttachmentsPaste: Bool? = nil, clipboardAttachmentsPasteDelay: Double? = nil, clipboardAttachmentMarkers: Bool? = nil, clipboardContextMarkers: Bool? = nil, inputCondition: String? = nil, nextAction: String? = nil, triggerVoice: String? = nil, triggerApps: String? = nil, triggerModes: String? = nil, triggerUrls: String? = nil, triggerLogic: String? = "or") {
             self.action = action
             self.icon = icon
             self.moveTo = moveTo
@@ -889,6 +905,8 @@ struct AppConfiguration: Codable {
             self.restoreClipboardDelay = restoreClipboardDelay
             self.clipboardStacking = clipboardStacking
             self.clipboardAttachments = clipboardAttachments
+            self.clipboardAttachmentsPaste = clipboardAttachmentsPaste
+            self.clipboardAttachmentsPasteDelay = clipboardAttachmentsPasteDelay
             self.clipboardAttachmentMarkers = clipboardAttachmentMarkers
             self.clipboardContextMarkers = clipboardContextMarkers
             self.inputCondition = inputCondition
@@ -1504,7 +1522,7 @@ private struct AnyCodingKey: CodingKey {
 
 // Locate object members without reserializing the user's configuration.
 // The caller can retain all existing bytes, including key order and whitespace.
-private struct ClipboardMarkerJSONEditor {
+private struct ClipboardSettingsJSONEditor {
     private struct Value {
         let members: [String: Value]?
         let insertion: Int
@@ -1628,10 +1646,10 @@ private struct ClipboardMarkerJSONEditor {
         guard position == bytes.count, let rootMembers = root.members else { throw ParseError.invalidJSON }
 
         var edits: [(Int, [UInt8])] = []
-        func addMissing(to object: Value, value: String) {
+        func addMissing(to object: Value, fields: [(String, String)]) {
             guard let members = object.members else { return }
-            let names = ["clipboardAttachmentMarkers", "clipboardContextMarkers"].filter { members[$0] == nil }
-            guard !names.isEmpty else { return }
+            let missing = fields.filter { members[$0.0] == nil }
+            guard !missing.isEmpty else { return }
 
             var separator = " "
             if let firstKey = object.firstKey {
@@ -1646,15 +1664,20 @@ private struct ClipboardMarkerJSONEditor {
                     }
                 }
             }
-            let fields = names.map { "\"\($0)\": \(value)" }.joined(separator: "," + separator)
+            let fields = missing.map { "\"\($0.0)\": \($0.1)" }.joined(separator: "," + separator)
             let prefix = members.isEmpty ? "" : "," + separator
             edits.append((object.insertion, Array((prefix + fields).utf8)))
         }
 
-        if let defaults = rootMembers["defaults"] { addMissing(to: defaults, value: "false") }
+        let markers = ["clipboardAttachmentMarkers", "clipboardContextMarkers"]
+        let pasteDefaults = [("clipboardAttachmentsPaste", "false"), ("clipboardAttachmentsPasteDelay", "0.3")]
+        if let defaults = rootMembers["defaults"] {
+            addMissing(to: defaults, fields: markers.map { ($0, "false") } + pasteDefaults)
+        }
         for section in ["inserts", "urls", "shortcuts", "scriptsShell", "scriptsAS"] {
             if let actions = rootMembers[section]?.members {
-                for action in actions.values { addMissing(to: action, value: "null") }
+                let fields = (markers + (section == "inserts" ? pasteDefaults.map { $0.0 } : [])).map { ($0, "null") }
+                for action in actions.values { addMissing(to: action, fields: fields) }
             }
         }
         guard !edits.isEmpty else { return nil }
@@ -1667,9 +1690,9 @@ private struct ClipboardMarkerJSONEditor {
 }
 
 extension AppConfiguration {
-    /// Adds missing marker settings while preserving existing values and JSON formatting.
-    static func addingMissingClipboardMarkerFields(to data: Data) throws -> Data? {
-        var editor = ClipboardMarkerJSONEditor(data: data)
+    /// Adds missing clipboard settings while preserving existing values and JSON formatting.
+    static func addingMissingClipboardSettings(to data: Data) throws -> Data? {
+        var editor = ClipboardSettingsJSONEditor(data: data)
         return try editor.addingFields()
     }
 }

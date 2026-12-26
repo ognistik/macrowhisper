@@ -225,8 +225,25 @@ export const defaultsSchema = {
       "boolean",
       "null"
     ],
-    "description": "Default native clipboard attachment handoff behavior. When enabled, supported files and raw images from the selected clipboard operation(s) are returned to the clipboard after a successful action, independently of the string-only clipboardContext placeholder. When disabled, the existing text-only behavior is unchanged. null or omitted = use built-in default (false).",
+    "description": "Default native clipboard attachment handoff behavior. When enabled, supported files and raw images from the selected clipboard operation(s) are available for manual or automatic paste after a successful action, independently of the string-only clipboardContext placeholder. When disabled, the existing text-only behavior is unchanged. null or omitted = use built-in default (false).",
     "default": false
+  },
+  "clipboardAttachmentsPaste": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Automatically paste eligible clipboard attachments when a successful watcher chain ends with a nonempty insert. Requires clipboardAttachments on the root action. null or omitted = use built-in default (false).",
+    "default": false
+  },
+  "clipboardAttachmentsPasteDelay": {
+    "type": [
+      "number",
+      "null"
+    ],
+    "description": "Seconds to wait before the first attachment paste and between subsequent attachments. The effective minimum is 0.05 seconds. null or omitted = use built-in default (0.3).",
+    "minimum": 0,
+    "default": 0.3
   },
   "clipboardAttachmentMarkers": {
     "type": [
@@ -295,7 +312,7 @@ export const defaultsSchema = {
       "boolean",
       "null"
     ],
-    "description": "Automatically migrate older versions and fill missing clipboard marker settings at startup or when switching configuration paths. When false, use --update-config. null or omitted = use built-in default (true).",
+    "description": "Automatically migrate older versions and fill missing clipboard marker and attachment paste settings at startup or when switching configuration paths. When false, use --update-config. null or omitted = use built-in default (true).",
     "default": true
   },
   "redactedLogs": {
@@ -542,6 +559,23 @@ export const insertSchema = {
       "null"
     ],
     "description": "Enable smart boundary spacing normalization for this insert. null = use global default, true/false = explicit override.",
+    "default": null
+  },
+  "clipboardAttachmentsPaste": {
+    "type": [
+      "boolean",
+      "null"
+    ],
+    "description": "Override automatic attachment pasting when this insert is the final step. null or omitted = use defaults.clipboardAttachmentsPaste. Requires clipboardAttachments and a successful chain with a nonempty insert.",
+    "default": null
+  },
+  "clipboardAttachmentsPasteDelay": {
+    "type": [
+      "number",
+      "null"
+    ],
+    "description": "Override the delay in seconds before the first attachment paste and between files when this insert is the final step. null or omitted = use defaults.clipboardAttachmentsPasteDelay.",
+    "minimum": 0,
     "default": null
   },
   "simReturn": {

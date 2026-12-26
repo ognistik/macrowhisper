@@ -31,12 +31,16 @@ private let validConfigurationJSON = """
   "defaults": {
     "watch": "/tmp/macrowhisper-transaction-watch",
     "activeAction": "autoPaste",
+    "clipboardAttachmentsPaste": false,
+    "clipboardAttachmentsPasteDelay": 0.3,
     "clipboardAttachmentMarkers": false,
     "clipboardContextMarkers": false
   },
   "inserts": {
     "autoPaste": {
       "action": "Value 1.23456",
+      "clipboardAttachmentsPaste": null,
+      "clipboardAttachmentsPasteDelay": null,
       "clipboardAttachmentMarkers": null,
       "clipboardContextMarkers": null,
       "triggerLogic": "or"
@@ -130,9 +134,13 @@ private func runConfigurationTransactionRegressionTests() throws {
     let updatedInsert = (updatedRoot["inserts"] as! [String: [String: Any]])["example"]!
     assertEqual(updatedDefaults["clipboardAttachmentMarkers"] as? Bool, true, "existing marker value preserved")
     assertEqual(updatedDefaults["clipboardContextMarkers"] as? Bool, false, "new marker default disabled")
+    assertEqual(updatedDefaults["clipboardAttachmentsPaste"] as? Bool, false, "new paste default disabled")
+    assertEqual(updatedDefaults["clipboardAttachmentsPasteDelay"] as? Double, 0.3, "new paste delay defaults to 0.3 seconds")
+    assertTrue(updatedInsert["clipboardAttachmentsPaste"] is NSNull && updatedInsert["clipboardAttachmentsPasteDelay"] is NSNull,
+               "new insert paste settings inherit defaults")
     assertTrue(updatedInsert["clipboardAttachmentMarkers"] is NSNull && updatedInsert["clipboardContextMarkers"] is NSNull,
                "missing and explicit null action overrides inherit")
-    assertEqual(updatedInsert.count, 3, "unrelated fields remain absent")
+    assertEqual(updatedInsert.count, 5, "unrelated fields remain absent")
     assertTrue(!FileManager.default.fileExists(atPath: sparsePath.path + ".backup.pre-markers"),
                "marker update creates no backup")
     assertEqual(sparseManager.migrateConfigurationIfNeeded(), .alreadyCurrent, "marker update runs once")
@@ -248,6 +256,52 @@ private func runConfigurationTransactionRegressionTests() throws {
                "editor persists marker defaults")
     assertEqual(markers.inserts["autoPaste"]?.clipboardAttachmentMarkers, false, "attachment marker override persists")
     assertEqual(markers.inserts["autoPaste"]?.clipboardContextMarkers, false, "context marker override persists")
+
+    let pasteWrite = markerManager.applyConfigurationEdits([
+        ConfigurationEdit(path: ["defaults", "clipboardAttachmentsPaste"], operation: .set, value: .boolean(true)),
+        ConfigurationEdit(path: ["defaults", "clipboardAttachmentsPasteDelay"], operation: .set, value: .number(0.6)),
+        ConfigurationEdit(path: ["inserts", "autoPaste", "clipboardAttachmentsPaste"], operation: .set, value: .boolean(false)),
+        ConfigurationEdit(path: ["inserts", "autoPaste", "clipboardAttachmentsPasteDelay"], operation: .set, value: .number(0))
+    ], expectedRevision: markerManager.configurationSnapshot().revision)
+    guard case .committed = pasteWrite else { fail("attachment paste edits commit") }
+    let pasteConfig = try readConfig(at: markerPath)
+    assertTrue(pasteConfig.defaults.clipboardAttachmentsPaste, "paste default persists")
+    assertEqual(pasteConfig.defaults.clipboardAttachmentsPasteDelay, 0.6, "paste delay default persists")
+    assertEqual(pasteConfig.inserts["autoPaste"]?.clipboardAttachmentsPaste, false, "paste override persists")
+    assertEqual(pasteConfig.inserts["autoPaste"]?.clipboardAttachmentsPasteDelay, 0, "zero paste delay persists")
+    let pasteRevision = markerManager.configurationSnapshot().revision
+    let invalidPasteDelay = markerManager.applyConfigurationEdits([
+        ConfigurationEdit(path: ["defaults", "clipboardAttachmentsPasteDelay"], operation: .set, value: .number(-0.1))
+    ], expectedRevision: pasteRevision)
+    assertEqual(rejectionCode(invalidPasteDelay), .outOfRange, "negative paste delay is rejected")
+    let invalidPasteType = markerManager.applyConfigurationEdits([
+        ConfigurationEdit(path: ["inserts", "autoPaste", "clipboardAttachmentsPaste"], operation: .set, value: .number(1))
+    ], expectedRevision: pasteRevision)
+    assertEqual(rejectionCode(invalidPasteType), .typeMismatch, "numeric paste switch is rejected")
+    let invalidDelayType = markerManager.applyConfigurationEdits([
+        ConfigurationEdit(path: ["inserts", "autoPaste", "clipboardAttachmentsPasteDelay"], operation: .set, value: .boolean(false))
+    ], expectedRevision: pasteRevision)
+    assertEqual(rejectionCode(invalidDelayType), .typeMismatch, "boolean paste delay is rejected")
+    let invalidPasteSection = markerManager.applyConfigurationEdits([
+        ConfigurationEdit(path: ["urls", "search", "clipboardAttachmentsPaste"], operation: .set, value: .boolean(true))
+    ], expectedRevision: pasteRevision)
+    assertEqual(rejectionCode(invalidPasteSection), .invalidPath, "paste overrides are insert only")
+    let inheritedPaste = markerManager.applyConfigurationEdits([
+        ConfigurationEdit(path: ["inserts", "autoPaste", "clipboardAttachmentsPaste"], operation: .set, value: .null),
+        ConfigurationEdit(path: ["inserts", "autoPaste", "clipboardAttachmentsPasteDelay"], operation: .set, value: .null)
+    ], expectedRevision: pasteRevision)
+    guard case .committed = inheritedPaste else { fail("nullable paste overrides commit") }
+    assertTrue(try readConfig(at: markerPath).inserts["autoPaste"]?.clipboardAttachmentsPaste == nil &&
+               readConfig(at: markerPath).inserts["autoPaste"]?.clipboardAttachmentsPasteDelay == nil,
+               "null paste overrides inherit")
+    let pasteNullDefaults = markerManager.applyConfigurationEdits([
+        ConfigurationEdit(path: ["defaults", "clipboardAttachmentsPaste"], operation: .set, value: .null),
+        ConfigurationEdit(path: ["defaults", "clipboardAttachmentsPasteDelay"], operation: .set, value: .null)
+    ], expectedRevision: markerManager.configurationSnapshot().revision)
+    guard case .committed = pasteNullDefaults else { fail("nullable paste defaults commit") }
+    let fallbackPaste = try readConfig(at: markerPath).defaults
+    assertTrue(!fallbackPaste.clipboardAttachmentsPaste && fallbackPaste.clipboardAttachmentsPasteDelay == 0.3,
+               "null paste defaults use built-in values")
 
     // URL templates are persisted as configured. Placeholder values are
     // escaped later by the URL execution pipeline, not by editor transactions.
