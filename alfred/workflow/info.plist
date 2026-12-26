@@ -1167,8 +1167,10 @@ The existing external trigger `mw` accepts `editor-copy` to copy a fresh editor 
 			<string>notifications</string>
 		</dict>
 	</array>
+	<key>variablesdontexport</key>
+	<array/>
 	<key>version</key>
-	<string>1.0.3</string>
+	<string>1.0.2</string>
 	<key>webaddress</key>
 	<string>https://github.com/ognistik/macrowhisper/tree/main/alfred</string>
 </dict>

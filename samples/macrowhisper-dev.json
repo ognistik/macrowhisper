@@ -1,5 +1,5 @@
 {
-  "$schema" : "file:///opt/homebrew/share/macrowhisper/macrowhisper-schema.json",
+  "$schema" : "file:///Users/ognistik/Library/Application Support/Macrowhisper/runtime/share/macrowhisper/macrowhisper-schema.json",
   "configVersion" : 3,
   "defaults" : {
     "actionDelay" : 0,
@@ -30,16 +30,18 @@
     "smartCasing" : true,
     "smartPunctuation" : true,
     "smartSpacing" : true,
-    "watch" : "~/Documents/superwhisper"
+    "watch" : "~/Documents/superwhisper",
+    "clipboardAttachmentMarkers": false,
+    "clipboardContextMarkers": false
   },
   "inserts" : {
     "autoPaste" : {
-      "action" : "{{swResult::ensureSentence||\\bi\\b||I}}{{clipboardContext||(?s)^(.*)$||\\n\\n<clipboard-context>\\n$1\\n</clipboard-context>}}",
+      "action" : "{{swResult::ensureSentence||\\bi\\b||I}}{{clipboardContext||(?s)^(.*)$||\\n\\n$1}}",
       "actionDelay" : 0,
-      "clipboardAttachments" : false,
+      "clipboardAttachments" : null,
       "clipboardStacking" : null,
       "icon" : "•",
-      "inputCondition" : "!nextAction|!actionDelay",
+      "inputCondition" : "!nextAction|!restoreClipboard",
       "moveTo" : null,
       "nextAction" : "swResult",
       "restoreClipboard" : false,
@@ -54,7 +56,9 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": true
     },
     "insertContext" : {
       "action" : "{{swResult::ensureSentence}}{{selectedText||(?s)^(.*)$||\\n\\n<selected-text>\\n$1\\n</selected-text>}}{{clipboardContext||bear://x-callback-url/open-note\\?id\\=||||(?s)^(.*)$||\\n\\n<clipboard-context>\\n$1\\n</clipboard-context>}}",
@@ -73,11 +77,13 @@
       "smartCasing" : null,
       "smartPunctuation" : null,
       "smartSpacing" : null,
-      "triggerApps" : "Alter|ChatGPT",
+      "triggerApps" : "Alter|ChatGPT|com.anthropic.claudefordesktop",
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : "chatgpt.com",
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": true,
+      "clipboardContextMarkers": true
     },
     "noPeriod" : {
       "action" : "{{swResult||(?im)[\\.\\,\\s]+no period[\\.\\,\\s]*$||}}",
@@ -100,7 +106,9 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : "==no period[.,\\s]*$=="
+      "triggerVoice" : "==no period[.,\\s]*$==",
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "pasteResult" : {
       "action" : "{{swResult::ensureSentence}}",
@@ -123,7 +131,9 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "sendIt" : {
       "action" : "{{swResult::ensureSentence}}}{{selectedText||(?s)^(.*)$||\\n\\n<selected-text>\\n$1\\n</selected-text>}}{{clipboardContext||bear://x-callback-url/open-note\\?id\\=||||(?s)^(.*)$||\\n\\n<clipboard-context>\\n$1\\n</clipboard-context>}}",
@@ -146,7 +156,9 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : "*send it"
+      "triggerVoice" : "*send it",
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": true
     },
     "terminals" : {
       "action" : "{{swResult::lowercaseFirst||`||||\\.\"||\"}}",
@@ -169,7 +181,9 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "titleCase" : {
       "action" : "{{swResult::titleCase||\\.||}}",
@@ -192,7 +206,9 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : "title|titulo|título|*title|*titulo|*título"
+      "triggerVoice" : "title|titulo|título|*title|*titulo|*título",
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     }
   },
   "scriptsAS" : {
@@ -214,7 +230,9 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "swResult" : {
       "action" : "tell application \"Keyboard Maestro Engine\"\ndo script \"SwWin\" with parameter \"{{swResult}}\"\nend tell",
@@ -234,7 +252,9 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     }
   },
   "scriptsShell" : {
@@ -259,7 +279,9 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : "Make note"
+      "triggerVoice" : "Make note",
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     }
   },
   "urls" : {
@@ -281,30 +303,12 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : "==^search film\\.?$=="
-    },
-    "Alter AI Humanizer" : {
-      "action" : "alter://action/ai-humanizer?input={{swResult||(?s)^(.*)$||<user-message>\n$1\n</user-message>}}{{selectedText||(?s)^(.*)$||\n\n<selected-text>\n$1\n</selected-text>}}{{clipboardContext||(?s)^(.*)$||\n\n<clipboard-context>\n$1\n</clipboard-context>}}",
-      "actionDelay" : null,
-      "clipboardAttachments" : null,
-      "clipboardStacking" : null,
-      "icon" : null,
-      "inputCondition" : null,
-      "moveTo" : null,
-      "nextAction" : null,
-      "openBackground" : true,
-      "openWith" : null,
-      "restoreClipboard" : null,
-      "restoreClipboardDelay" : null,
-      "simEsc" : null,
-      "triggerApps" : null,
-      "triggerLogic" : "or",
-      "triggerModes" : null,
-      "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : "==^search film\\.?$==",
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "Alter Answerer ★" : {
-      "action" : "alter://action/answerer?input={{swResult||(?s)^(.*)$||<user-message>$1</user-message>}}{{selectedText||(?s)^(.*)$||\n\n<selected-text>\n$1\n</selected-text>}}{{clipboardContext||bear://x-callback-url/open-note\\?id\\=||||(?s)^(.*)$||\n\n<clipboard-context>\n$1\n</clipboard-context>}}",
+      "action" : "alter://action/answerer?input={{swResult||(?s)^(.*)$||<user-message>$1</user-message>}}{{selectedText||(?s)^(.*)$||\\n\\n<selected-text>\\n$1\\n</selected-text>}}{{clipboardContext||bear://x-callback-url/open-note\\?id\\=||||(?s)^(.*)$||\\n\\n<clipboard-context>\\n$1\\n</clipboard-context>}}",
       "actionDelay" : null,
       "clipboardAttachments" : null,
       "clipboardStacking" : null,
@@ -321,10 +325,12 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "Alter Coder (★)" : {
-      "action" : "alter://action/coder?input={{swResult||(?s)^(.*)$||<user-message>\n$1\n</user-message>}}{{selectedText||(?s)^(.*)$||\n\n<selected-text>\n$1\n</selected-text>}}{{clipboardContext||(?s)^(.*)$||\n\n<clipboard-context>\n$1\n</clipboard-context>}}{{appContext||(?s)^(.*)$||\n\n<app-context>\n$1\n</app-context>}}",
+      "action" : "alter://action/coder?input={{swResult||(?s)^(.*)$||<user-message>\\n$1\\n</user-message>}}{{selectedText||(?s)^(.*)$||\\n\\n<selected-text>\\n$1\\n</selected-text>}}{{clipboardContext||(?s)^(.*)$||\\n\\n<clipboard-context>\\n$1\\n</clipboard-context>}}{{appContext||(?s)^(.*)$||\\n\\n<app-context>\\n$1\\n</app-context>}}",
       "actionDelay" : null,
       "clipboardAttachments" : null,
       "clipboardStacking" : null,
@@ -341,10 +347,12 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "Alter Editor (★)" : {
-      "action" : "alter://action/editor?input={{swResult||(?s)^(.*)$||<user-message>\n$1\n</user-message>}}{{selectedText||(?s)^(.*)$||\n\n<selected-text>\n$1\n</selected-text>}}{{clipboardContext||bear://x-callback-url/open-note\\?id\\=||||(?s)^(.*)$||\n\n<clipboard-context>\n$1\n</clipboard-context>}}{{appContext||(?s)^(.*)$||\n\n<app-context>\n$1\n</app-context>}}",
+      "action" : "alter://action/editor?input={{swResult||(?s)^(.*)$||<user-message>\\n$1\\n</user-message>}}{{selectedText||(?s)^(.*)$||\\n\\n<selected-text>\\n$1\\n</selected-text>}}{{clipboardContext||bear://x-callback-url/open-note\\?id\\=||||(?s)^(.*)$||\\n\\n<clipboard-context>\\n$1\\n</clipboard-context>}}{{appContext||(?s)^(.*)$||\\n\\n<app-context>\\n$1\\n</app-context>}}",
       "actionDelay" : null,
       "clipboardAttachments" : null,
       "clipboardStacking" : null,
@@ -361,10 +369,12 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "Alter Helper" : {
-      "action" : "alter://action/helper-simple?input={{swResult||(?s)^(.*)$||<user-message>\n$1\n</user-message>}}{{selectedText||(?s)^(.*)$||\n\n<selected-text>\n$1\n</selected-text>}}{{clipboardContext||bear://x-callback-url/open-note\\?id\\=||||(?s)^(.*)$||\n\n<clipboard-context>\n$1\n</clipboard-context>}}",
+      "action" : "alter://action/helper-simple?input={{swResult||(?s)^(.*)$||<user-message>\\n$1\\n</user-message>}}{{selectedText||(?s)^(.*)$||\\n\\n<selected-text>\\n$1\\n</selected-text>}}{{clipboardContext||bear://x-callback-url/open-note\\?id\\=||||(?s)^(.*)$||\\n\\n<clipboard-context>\\n$1\\n</clipboard-context>}}",
       "actionDelay" : null,
       "clipboardAttachments" : null,
       "clipboardStacking" : null,
@@ -381,10 +391,12 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "Alter Helper ★" : {
-      "action" : "alter://action/helper?input={{swResult||(?s)^(.*)$||<user-message>\n$1\n</user-message>}}{{selectedText||(?s)^(.*)$||\n\n<selected-text>\n$1\n</selected-text>}}{{clipboardContext||bear://x-callback-url/open-note\\?id\\=||||(?s)^(.*)$||\n\n<clipboard-context>\n$1\n</clipboard-context>}}",
+      "action" : "alter://action/helper?input={{swResult||(?s)^(.*)$||<user-message>\\n$1\\n</user-message>}}{{selectedText||(?s)^(.*)$||\\n\\n<selected-text>\\n$1\\n</selected-text>}}{{clipboardContext||bear://x-callback-url/open-note\\?id\\=||||(?s)^(.*)$||\\n\\n<clipboard-context>\\n$1\\n</clipboard-context>}}",
       "actionDelay" : null,
       "clipboardAttachments" : null,
       "clipboardStacking" : null,
@@ -401,10 +413,12 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "Alter Prompter MD (★)" : {
-      "action" : "alter://action/prompter-md?input={{swResult||(?s)^(.*)$||<user-message>\n$1\n</user-message>}}{{selectedText||(?s)^(.*)$||\n\n<selected-text>\n$1\n</selected-text>}}{{clipboardContext||(?s)^(.*)$||\n\n<clipboard-context>\n$1\n</clipboard-context>}}{{appContext||(?s)^(.*)$||\n\n<app-context>\n$1\n</app-context>}}",
+      "action" : "alter://action/prompter-md?input={{swResult||(?s)^(.*)$||<user-message>\\n$1\\n</user-message>}}{{selectedText||(?s)^(.*)$||\\n\\n<selected-text>\\n$1\\n</selected-text>}}{{clipboardContext||(?s)^(.*)$||\\n\\n<clipboard-context>\\n$1\\n</clipboard-context>}}{{appContext||(?s)^(.*)$||\\n\\n<app-context>\\n$1\\n</app-context>}}",
       "actionDelay" : null,
       "clipboardAttachments" : null,
       "clipboardStacking" : null,
@@ -421,10 +435,12 @@
       "triggerLogic" : "or",
       "triggerModes" : "",
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "Alter Prompter XML (★)" : {
-      "action" : "alter://action/prompter-xml?input={{swResult||(?s)^(.*)$||<user-message>\n$1\n</user-message>}}{{selectedText||(?s)^(.*)$||\n\n<selected-text>\n$1\n</selected-text>}}{{clipboardContext||(?s)^(.*)$||\n\n<clipboard-context>\n$1\n</clipboard-context>}}{{appContext||(?s)^(.*)$||\n\n<app-context>\n$1\n</app-context>}}",
+      "action" : "alter://action/prompter-xml?input={{swResult||(?s)^(.*)$||<user-message>\\n$1\\n</user-message>}}{{selectedText||(?s)^(.*)$||\\n\\n<selected-text>\\n$1\\n</selected-text>}}{{clipboardContext||(?s)^(.*)$||\\n\\n<clipboard-context>\\n$1\\n</clipboard-context>}}{{appContext||(?s)^(.*)$||\\n\\n<app-context>\\n$1\\n</app-context>}}",
       "actionDelay" : null,
       "clipboardAttachments" : null,
       "clipboardStacking" : null,
@@ -441,10 +457,12 @@
       "triggerLogic" : "or",
       "triggerModes" : "",
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "Alter Remote" : {
-      "action" : "alter://action/helper-remote?input={{swResult||(?s)^(.*)$||<user-message>\n$1\n</user-message>\n\n<note>IMPORTANT: User is communicating with you remotely and will not be able to continue this same conversation nor see your result in this interface. This is a one-shot request and you must NOT ask for feedback or additional information to the user, since he cannot answer. If he asks for an output in a way it not specified, your output text must go to a new Bear note. If something doesn't work properly, you cannot understand, or you cannot provide the output expected by user, explain that in the contents of a new Bear note.</note>}}",
+      "action" : "alter://action/helper-remote?input={{swResult||(?s)^(.*)$||<user-message>\\n$1\\n</user-message>\\n\\n<note>IMPORTANT: User is communicating with you remotely and will not be able to continue this same conversation nor see your result in this interface. This is a one-shot request and you must NOT ask for feedback or additional information to the user, since he cannot answer. If he asks for an output in a way it not specified, your output text must go to a new Bear note. If something doesn't work properly, you cannot understand, or you cannot provide the output expected by user, explain that in the contents of a new Bear note.</note>}}",
       "actionDelay" : null,
       "clipboardAttachments" : null,
       "clipboardStacking" : null,
@@ -461,13 +479,15 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "Alter Translate" : {
-      "action" : "alter://action/ask-anything?input={{selectedText||(?s)^(.*)$||Please translate into english my selected text: \n\n<selected-text>\n$1\n</selected-text>}}{{clipboardContext||(?s)^(.*)$||Please translate into english my clipboard content: \n\n<clipboard-context>\n$1\n</clipboard-context>}}",
+      "action" : "alter://action/ask-anything?input={{selectedText||(?s)^(.*)$||Please translate into english my selected text: \\n\\n<selected-text>\\n$1\\n</selected-text>}}{{clipboardContext||(?s)^(.*)$||Please translate into english my clipboard content: \\n\\n$1}}",
       "actionDelay" : null,
-      "clipboardAttachments" : null,
-      "clipboardStacking" : null,
+      "clipboardAttachments" : false,
+      "clipboardStacking" : false,
       "icon" : null,
       "inputCondition" : null,
       "moveTo" : null,
@@ -481,12 +501,14 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : null
+      "triggerVoice" : null,
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": true
     },
     "ChatGPT" : {
-      "action" : "https://chat.openai.com/?q={{swResult||(?s)^(.*)$||<user-message>\n$1\n</user-message>}}{{selectedText||(?s)^(.*)$||\n\n<selected-text>\n$1\n</selected-text>}}{{clipboardContext||(?s)^(.*)$||\n\n<clipboard-context>\n$1\n</clipboard-context>}}-arcMain",
+      "action" : "https://chat.openai.com/?q={{swResult||(?s)^(.*)$||<user-message>\\n$1\\n</user-message>}}{{selectedText||(?s)^(.*)$||\\n\\n<selected-text>\\n$1\\n</selected-text>}}{{clipboardContext||(?s)^(.*)$||\\n\\n$1}}-arcMain",
       "actionDelay" : null,
-      "clipboardAttachments" : null,
+      "clipboardAttachments" : true,
       "clipboardStacking" : null,
       "icon" : null,
       "inputCondition" : null,
@@ -501,13 +523,15 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : "ask ai"
+      "triggerVoice" : "ask ai",
+      "clipboardAttachmentMarkers": true,
+      "clipboardContextMarkers": true
     },
     "Google" : {
       "action" : "https://www.google.com/search?q={{swResult||\\.$||}}{{selectedText}}{{clipboardContext}}",
       "actionDelay" : null,
-      "clipboardAttachments" : null,
-      "clipboardStacking" : null,
+      "clipboardAttachments" : false,
+      "clipboardStacking" : false,
       "icon" : null,
       "inputCondition" : null,
       "moveTo" : null,
@@ -521,13 +545,15 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : "ask google|as google"
+      "triggerVoice" : "ask google|as google",
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "Google This" : {
       "action" : "https://www.google.com/search?q={{selectedText}}{{clipboardContext}}",
       "actionDelay" : null,
-      "clipboardAttachments" : null,
-      "clipboardStacking" : null,
+      "clipboardAttachments" : false,
+      "clipboardStacking" : false,
       "icon" : null,
       "inputCondition" : null,
       "moveTo" : null,
@@ -541,13 +567,15 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : "==^google this[[:punct:]]?$=="
+      "triggerVoice" : "==^google this[[:punct:]]?$==",
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "Letterboxd" : {
       "action" : "https://letterboxd.com/search/{{swResult||\\.||||\"||}}{{selectedText||\\.|| }}{{clipboardContext||\\.|| }}",
       "actionDelay" : null,
-      "clipboardAttachments" : null,
-      "clipboardStacking" : null,
+      "clipboardAttachments" : false,
+      "clipboardStacking" : false,
       "icon" : null,
       "inputCondition" : null,
       "moveTo" : null,
@@ -561,13 +589,15 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : "ask letterboxd|ask letterboxed|ask, letterboxed|ask. letterboxd"
+      "triggerVoice" : "ask letterboxd|ask letterboxed|ask, letterboxed|ask. letterboxd",
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "Rotten Tomatoes" : {
       "action" : "https://www.rottentomatoes.com/search?search={{swResult||\\.$||}}{{selectedText}}{{clipboardContext}}",
       "actionDelay" : null,
-      "clipboardAttachments" : null,
-      "clipboardStacking" : null,
+      "clipboardAttachments" : false,
+      "clipboardStacking" : false,
       "icon" : null,
       "inputCondition" : null,
       "moveTo" : null,
@@ -581,13 +611,15 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : "ask rotten|ask roten"
+      "triggerVoice" : "ask rotten|ask roten",
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     },
     "YouTube" : {
       "action" : "https://www.youtube.com/results?search_query={{selectedText}}{{clipboardContext}}{{swResult||\\.$||}}",
       "actionDelay" : null,
-      "clipboardAttachments" : null,
-      "clipboardStacking" : null,
+      "clipboardAttachments" : false,
+      "clipboardStacking" : false,
       "icon" : null,
       "inputCondition" : null,
       "moveTo" : null,
@@ -601,7 +633,9 @@
       "triggerLogic" : "or",
       "triggerModes" : null,
       "triggerUrls" : null,
-      "triggerVoice" : "ask youtube"
+      "triggerVoice" : "ask youtube",
+      "clipboardAttachmentMarkers": null,
+      "clipboardContextMarkers": null
     }
   }
 }
