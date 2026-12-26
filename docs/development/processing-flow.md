@@ -727,6 +727,17 @@ for each action type's tokens and fallback behavior.
   Activation and short-lived missing-focus retry state are shared by field
   detection and smart insertion. Focused elements are read live; a missing field
   keeps the existing conservative `.autoPaste` and smart-insertion fallback.
+- When a browser or Electron input lacks a usable AX value or range, smart
+  insertion tries the selection markers on the field or its enclosing web
+  area. The same fallback can fill a missing side at an apparent field edge
+  if the caret is collapsed and the known text agrees. Placeholders, corrected
+  positions and successful interior reads keep their existing context.
+  `SmartInsertTextMarkers` checks document order against the focused field,
+  reads paragraph context and tries the left or right line for an empty side.
+  It rechecks the selection and retains up to 64 characters on either side
+  within the same logical line. The 30 ms budget applies to each marker
+  attempt, with up to 25 ms per AX message. Marker fragments are never used
+  as a full-field baseline for paste diagnostics.
 - **Paste diagnostics**: `[PasteDiagnostic]` lines record key-event creation and
   flags, clipboard-write success and change count, monotonic timings, and
   clipboard restoration boundaries. When smart insertion already captured an

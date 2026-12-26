@@ -876,16 +876,52 @@ private func readInputInsertionContext(insertionText: String?, diagnostics: Past
         return nil
     }
 
+    let isBrowserApp = appVocabularyBrowserBundleIds.contains(frontApp.bundleIdentifier ?? "")
+    func markerContext(supplementing snapshot: InputInsertionContextSnapshot? = nil) -> InputInsertionContext? {
+        guard isBrowserApp || accessibilityActivationKind(for: frontApp) == .electron else { return nil }
+        let markerStart = ProcessInfo.processInfo.systemUptime
+        let markers = SmartInsertTextMarkers.read(from: element)
+        let elapsed = Int((ProcessInfo.processInfo.systemUptime - markerStart) * 1000)
+        logDebug("[SmartInsert] Text marker probe available=\(markers != nil) elapsedMs=\(elapsed)")
+        guard let markers else { return nil }
+        if let snapshot, !markers.fillsGap(in: snapshot.fullText, selection: snapshot.selectedRange) {
+            return nil
+        }
+
+        // The formatter only needs to know whether text is selected. Don't
+        // fetch the selection or pass this local range to paste diagnostics.
+        let gap = markers.hasSelection ? "\n" : ""
+        guard let recovered = deriveInputInsertionContext(
+            fullText: markers.before + gap + markers.after,
+            selectedRange: CFRange(location: markers.before.utf16.count, length: gap.utf16.count)
+        ) else { return nil }
+        logDebug("[SmartInsert] Recovered text marker context supplement=\(snapshot != nil) " +
+                 "left=\(!markers.before.isEmpty) right=\(!markers.after.isEmpty)")
+        guard let original = snapshot?.context else { return recovered }
+        let left = original.leftCharacter == nil ? recovered : original
+        let right = original.rightCharacter == nil ? recovered : original
+        return InputInsertionContext(
+            leftCharacter: left.leftCharacter,
+            leftNonWhitespaceCharacter: left.leftNonWhitespaceCharacter,
+            leftLinePrefix: left.leftLinePrefix,
+            isDecoratedPrompt: original.isDecoratedPrompt || recovered.isDecoratedPrompt,
+            rightCharacter: right.rightCharacter,
+            rightNonWhitespaceCharacter: right.rightNonWhitespaceCharacter,
+            rightMeaningfulCharacter: right.rightMeaningfulCharacter,
+            rightHasLineBreakBeforeNextNonWhitespace: right.rightHasLineBreakBeforeNextNonWhitespace,
+            browserAmbiguousNewlineBoundaryResolution: original.browserAmbiguousNewlineBoundaryResolution
+        )
+    }
+
     guard let rootSnapshot = buildInputInsertionContextSnapshot(
         for: element,
         role: role,
         frontApp: frontApp,
         depth: 0
     ) else {
-        return nil
+        return markerContext()
     }
 
-    let isBrowserApp = appVocabularyBrowserBundleIds.contains(frontApp.bundleIdentifier ?? "")
     let rootHash = CFHash(element)
     let shouldInspectDescendants = isBrowserApp && !rootSnapshot.isPlaceholderValue && shouldInspectBrowserDescendants(rootSnapshot)
 
@@ -973,6 +1009,15 @@ private func readInputInsertionContext(insertionText: String?, diagnostics: Past
         range: effectiveSnapshot.selectedRange,
         role: effectiveSnapshot.role
     )
+    // Only corroborate an apparent field edge. A deliberate caret correction,
+    // placeholder, or a descendant's local boundary takes precedence.
+    if !effectiveSnapshot.isPlaceholderValue, effectiveSnapshot.depth == 0,
+       effectiveSnapshot.selectedRange.length == 0,
+       effectiveSnapshot.selectedRange.location == rootSnapshot.selectedRange.location,
+       effectiveSnapshot.context.leftCharacter == nil || effectiveSnapshot.context.rightCharacter == nil,
+       let supplemented = markerContext(supplementing: effectiveSnapshot) {
+        return supplemented
+    }
     return effectiveSnapshot.context
 }
 

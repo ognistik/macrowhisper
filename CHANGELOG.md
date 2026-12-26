@@ -9,6 +9,7 @@
 * **Check actions using `clipboardStacking: true`.** A single copied text item now gets `<clipboard-context-1>` tags just like the first of several items, even with markers off. Remove redundant XML wrappers or adjust regex rules that expect plain text. For a plain URL, path or script argument, set both `clipboardStacking` and `clipboardContextMarkers` to `false`. Empty context stays empty.
 
 ### Improved
+* Smart insertion can recover text on either side of the cursor in browsers and Electron editors when Accessibility omits it. This can prevent an extra period or a missing space in the middle of a sentence.
 * `clipboardContextMarkers: true` now wraps a single clipboard value in numbered XML even with stacking off in CLI actions, LLM modes and recordings without word timing. Inline references still require timed voice-only dictation.
 * Clipboard markers estimate positions when several words share a zero-duration timestamp or a stretched word is followed by unusually compressed speech.
 * Clipboard markers prefer nearby sentence endings and commas. During an unusually long gap or word, they can move a little farther to a sentence ending followed by a clear pause.
