@@ -76,6 +76,7 @@ let supportedBrowserBundleIds: Set<String> = [
     "org.chromium.Chromium",
     "com.operasoftware.OperaGX",
     "org.chromium.Thorium",
+    "dk.kildahl.cra",
     "io.wavebox.wavebox"
 ]
 

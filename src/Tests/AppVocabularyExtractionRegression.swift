@@ -17,6 +17,8 @@ private func assertNotContains(_ tokens: [String], _ unexpected: String, _ label
 }
 
 private func runAppVocabularyExtractionRegressionTests() {
+    assertContains(Array(supportedBrowserBundleIds), "dk.kildahl.cra", "recognizes CRA as a browser")
+
     let dictatedTokens = extractVocabularyTokensForTesting(
         snippets: [
             (
