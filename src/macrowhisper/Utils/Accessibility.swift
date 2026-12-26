@@ -720,6 +720,7 @@ struct InputInsertionContext {
     let leftCharacter: Character?
     let leftNonWhitespaceCharacter: Character?
     let leftLinePrefix: String
+    let isDecoratedPrompt: Bool
     let rightCharacter: Character?
     let rightNonWhitespaceCharacter: Character?
     let rightMeaningfulCharacter: Character?
@@ -731,6 +732,7 @@ struct InputInsertionContext {
         leftCharacter: Character?,
         leftNonWhitespaceCharacter: Character?,
         leftLinePrefix: String,
+        isDecoratedPrompt: Bool = false,
         rightCharacter: Character?,
         rightNonWhitespaceCharacter: Character?,
         rightMeaningfulCharacter: Character?,
@@ -740,6 +742,7 @@ struct InputInsertionContext {
         self.leftCharacter = leftCharacter
         self.leftNonWhitespaceCharacter = leftNonWhitespaceCharacter
         self.leftLinePrefix = leftLinePrefix
+        self.isDecoratedPrompt = isDecoratedPrompt
         self.rightCharacter = rightCharacter
         self.rightNonWhitespaceCharacter = rightNonWhitespaceCharacter
         self.rightMeaningfulCharacter = rightMeaningfulCharacter
@@ -1201,9 +1204,15 @@ private func deriveInputInsertionContext(
 
     var rightNonWhitespaceCharacter: Character?
     var rightMeaningfulCharacter: Character?
+    var isDecoratedPrompt = false
     var rightHasLineBreakBeforeNextNonWhitespace = false
     if insertionEnd < textLength {
         let rightText = nsText.substring(with: NSRange(location: insertionEnd, length: textLength - insertionEnd))
+        isDecoratedPrompt = SmartInsertHeuristics.isDecoratedPrompt(
+            leftLinePrefix: leftLinePrefix,
+            rightText: rightText,
+            selectionLength: selectedRange.length
+        )
         rightMeaningfulCharacter = SmartInsertBoundary.effectiveRightContextCharacter(in: rightText)
 
         var cursor = insertionEnd
@@ -1227,6 +1236,7 @@ private func deriveInputInsertionContext(
         leftCharacter: leftCharacter,
         leftNonWhitespaceCharacter: leftNonWhitespaceCharacter,
         leftLinePrefix: leftLinePrefix,
+        isDecoratedPrompt: isDecoratedPrompt,
         rightCharacter: rightCharacter,
         rightNonWhitespaceCharacter: rightNonWhitespaceCharacter,
         rightMeaningfulCharacter: rightMeaningfulCharacter,

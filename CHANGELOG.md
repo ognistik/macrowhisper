@@ -30,6 +30,7 @@
 
 ### Fixed
 * Voice-only Realtime imports can run actions when Superwhisper omits the live timing marker. Macrowhisper checks local history read-only and retries delayed entries. Modes with a language model still require its output.
+* Smart casing now capitalizes dictation at empty graphical shell prompts when Accessibility reports decorative font symbols followed by blank terminal cells. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
 * Smart casing now treats an empty `❯` prompt as the start of a sentence and still recognizes text you’ve already typed after the prompt. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
 * Smart casing, spacing, and punctuation now treat a field as empty when its Accessibility value matches its placeholder and the cursor is at the end. This can prevent an unwanted lowercase letter or leading space in web apps. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
 * Macrowhisper now waits for Superwhisper 3.4.0 or later to finish voice-only Realtime dictation before running an action.
