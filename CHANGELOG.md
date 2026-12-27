@@ -2,6 +2,9 @@
 
 ## UNRELEASED
 
+---
+## [v2.4.0](https://github.com/ognistik/macrowhisper/releases/tag/v2.4.0) - 2026/12/26
+
 ### Highlights
 
 * **Edit your configuration in a browser.** Run `macrowhisper -e` to edit Defaults and all five action types, with validation and Undo/Redo.
@@ -11,8 +14,8 @@
 
 ### Important when upgrading
 
-* **Run `macrowhisper --restart-service` after updating.** macOS may ask you to grant Accessibility access once more. The [background service](https://github.com/ognistik/macrowhisper/blob/v2.4.0/docs/cli-reference.md#service-commands) now runs from a stable path under `~/Library/Application Support/Macrowhisper/runtime/bin/` so future Homebrew upgrades are less likely to require reauthorization.
-* **Check actions that use `clipboardStacking: true`.** Even one copied text item now comes wrapped in `<clipboard-context-1>` tags, including when markers are off. Remove duplicate wrappers and check regex rules that expect plain text. To keep a URL, path or script argument plain, set both `clipboardStacking` and `clipboardContextMarkers` to `false`. Empty context stays empty.
+* **Run `macrowhisper --restart-service` after updating.** macOS may ask you to grant Accessibility access once more. Changes have been made so that permissions are preserved across updates from now on.  The [background service](https://github.com/ognistik/macrowhisper/blob/v2.4.0/docs/cli-reference.md#service-commands) now runs from a stable path under `~/Library/Application Support/Macrowhisper/runtime/bin/` so future Homebrew upgrades are less likely to require reauthorization.
+* **Check actions that use `clipboardStacking: true`.** Even one copied text item now comes wrapped in `<clipboard-context-1>` tags, including when markers are off. Remove duplicate wrappers and check regex rules that expect plain text. To keep a URL, path or script argument plain, set both `clipboardStacking` and `clipboardContextMarkers` to `false`, this restores previous behavior. Empty context stays empty.
 
 ### Local configuration editor
 
