@@ -82,9 +82,123 @@ private struct InjectedWriteFailure: Error, LocalizedError {
     var errorDescription: String? { "injected temporary write failure" }
 }
 
+private func testMigrationBackupSafety(in root: URL) throws {
+    let files = FileManager.default
+    let legacy = #"{"configVersion":1,"defaults":{"watch":"/tmp/test-watch","activeAction":"paste","icon":".none"},"inserts":{"paste":{"action":"first\nsecond"}}}"#
+    let original = Data(legacy.utf8)
+
+    let linkedTarget = root.appendingPathComponent("migration-target.json")
+    let linkedConfig = root.appendingPathComponent("migration-link.json")
+    try original.write(to: linkedTarget)
+    try files.createSymbolicLink(atPath: linkedConfig.path, withDestinationPath: linkedTarget.path)
+    let linkedManager = ConfigurationManager(configPath: linkedConfig.path)
+    assertEqual(linkedManager.migrateConfigurationIfNeeded(), .migrated, "migration follows a config symlink")
+    assertEqual(try files.destinationOfSymbolicLink(atPath: linkedConfig.path), linkedTarget.path, "migration retains the config symlink")
+    assertEqual(try Data(contentsOf: URL(fileURLWithPath: linkedTarget.path + ".backup.pre-v2")), original, "pre-v2 backup preserves original target bytes")
+    let intermediate = try readConfig(at: URL(fileURLWithPath: linkedTarget.path + ".backup.pre-v3"))
+    assertEqual(intermediate.configVersion, 2, "intermediate snapshot has version 2")
+    assertEqual(intermediate.defaults.icon, "", "intermediate snapshot applies v2 sentinel normalization")
+    assertEqual(intermediate.inserts["paste"]?.action, "first\nsecond", "intermediate snapshot preserves raw v2 newlines")
+    assertTrue(!files.fileExists(atPath: linkedConfig.path + ".backup.pre-v2"), "backups are beside the resolved target")
+    let migratedBytes = try Data(contentsOf: linkedTarget)
+    assertEqual(linkedManager.migrateConfigurationIfNeeded(), .alreadyCurrent, "repeat migration is a no-op")
+    assertEqual(try Data(contentsOf: linkedTarget), migratedBytes, "repeat migration does not rewrite the configuration")
+
+    let v2Path = root.appendingPathComponent("backup-v2.json")
+    let v2Data = Data(#"{"configVersion":2,"defaults":{"watch":"/tmp/test-watch","activeAction":"paste"},"inserts":{"paste":{"action":"hello"}}}"#.utf8)
+    try v2Data.write(to: v2Path)
+    let v2Manager = ConfigurationManager(configPath: v2Path.path)
+    assertEqual(v2Manager.migrateConfigurationIfNeeded(), .migrated, "v2 migration succeeds")
+    assertEqual(try Data(contentsOf: URL(fileURLWithPath: v2Path.path + ".backup.pre-v3")), v2Data, "v2 migration backs up the original bytes")
+    assertTrue(!files.fileExists(atPath: v2Path.path + ".backup.pre-v2"), "v2 migration creates no pre-v2 backup")
+
+    let retryPath = root.appendingPathComponent("backup-retry.json")
+    try original.write(to: retryPath)
+    let existingBackup = URL(fileURLWithPath: retryPath.path + ".backup.pre-v2")
+    try original.write(to: existingBackup)
+    let retryManager = ConfigurationManager(configPath: retryPath.path)
+    assertEqual(retryManager.migrateConfigurationIfNeeded(), .migrated, "matching immutable backup can be reused")
+    assertEqual(try Data(contentsOf: existingBackup), original, "matching backup remains intact")
+
+    for kind in ["different", "symlink", "dangling", "directory"] {
+        let path = root.appendingPathComponent("blocked-\(kind).json")
+        let backup = path.path + ".backup.pre-v2"
+        let sentinel = root.appendingPathComponent("sentinel-\(kind)")
+        let sentinelData = Data("keep existing backup target".utf8)
+        try original.write(to: path)
+        switch kind {
+        case "different":
+            try sentinelData.write(to: URL(fileURLWithPath: backup))
+        case "symlink":
+            try sentinelData.write(to: sentinel)
+            try files.createSymbolicLink(atPath: backup, withDestinationPath: sentinel.path)
+        case "dangling":
+            try files.createSymbolicLink(atPath: backup, withDestinationPath: sentinel.path)
+        default:
+            try files.createDirectory(atPath: backup, withIntermediateDirectories: false)
+        }
+        let blocked = ConfigurationManager(configPath: path.path)
+        assertEqual(blocked.migrateConfigurationIfNeeded(), .failed, "\(kind) backup target prevents migration")
+        assertEqual(try Data(contentsOf: path), original, "\(kind) backup target leaves the source intact")
+        if kind == "different" {
+            assertEqual(try Data(contentsOf: URL(fileURLWithPath: backup)), sentinelData, "existing backup is never overwritten")
+        } else if kind == "symlink" || kind == "dangling" {
+            assertEqual(try files.destinationOfSymbolicLink(atPath: backup), sentinel.path, "\(kind) backup link is retained")
+            if kind == "symlink" {
+                assertEqual(try Data(contentsOf: sentinel), sentinelData, "backup link destination is untouched")
+            } else {
+                assertTrue(!files.fileExists(atPath: sentinel.path), "dangling backup destination remains absent")
+            }
+        }
+    }
+
+#if CONFIGURATION_TRANSACTION_TESTING
+    let racingPath = root.appendingPathComponent("migration-race.json")
+    let external = Data("external update".utf8)
+    try original.write(to: racingPath)
+    let racingManager = ConfigurationManager(configPath: racingPath.path)
+    ConfigurationManager.migrationAfterBackupHook = {
+        try? external.write(to: racingPath, options: .atomic)
+    }
+    let racingResult = racingManager.migrateConfigurationIfNeeded()
+    ConfigurationManager.migrationAfterBackupHook = nil
+    assertEqual(racingResult, .failed, "external changes after backup reject migration")
+    assertEqual(try Data(contentsOf: racingPath), external, "external changes survive migration")
+
+    let changedBackupPath = root.appendingPathComponent("backup-race.json")
+    try original.write(to: changedBackupPath)
+    let changedBackupManager = ConfigurationManager(configPath: changedBackupPath.path)
+    ConfigurationManager.migrationAfterBackupHook = {
+        try? external.write(to: URL(fileURLWithPath: changedBackupPath.path + ".backup.pre-v3"), options: .atomic)
+    }
+    let changedBackupResult = changedBackupManager.migrateConfigurationIfNeeded()
+    ConfigurationManager.migrationAfterBackupHook = nil
+    assertEqual(changedBackupResult, .failed, "changed backup rejects migration")
+    assertEqual(try Data(contentsOf: changedBackupPath), original, "changed backup leaves the source intact")
+
+    let retargetA = root.appendingPathComponent("migration-retarget-a.json")
+    let retargetB = root.appendingPathComponent("migration-retarget-b.json")
+    let retargetLink = root.appendingPathComponent("migration-retarget-link.json")
+    try original.write(to: retargetA)
+    try original.write(to: retargetB)
+    try files.createSymbolicLink(atPath: retargetLink.path, withDestinationPath: retargetA.path)
+    let retargetManager = ConfigurationManager(configPath: retargetLink.path)
+    ConfigurationManager.migrationAfterBackupHook = {
+        try? files.removeItem(at: retargetLink)
+        try? files.createSymbolicLink(atPath: retargetLink.path, withDestinationPath: retargetB.path)
+    }
+    let retargetResult = retargetManager.migrateConfigurationIfNeeded()
+    ConfigurationManager.migrationAfterBackupHook = nil
+    assertEqual(retargetResult, .failed, "symlink retarget after backup rejects migration")
+    assertEqual(try Data(contentsOf: retargetA), original, "previous symlink target remains unchanged")
+    assertEqual(try Data(contentsOf: retargetB), original, "new symlink target remains unchanged")
+#endif
+}
+
 private func runConfigurationTransactionRegressionTests() throws {
     let root = try makeTemporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
+    try testMigrationBackupSafety(in: root)
 
     let path = root.appendingPathComponent("config.json")
     try write(validConfigurationJSON, to: path)
@@ -709,11 +823,16 @@ private func runConfigurationTransactionRegressionTests() throws {
     }
     assertTrue(!FileManager.default.fileExists(atPath: legacyPath.path + ".macrowhisper-backup"), "rejected legacy writes create no rolling backup")
     assertEqual(legacyManager.migrateConfigurationIfNeeded(), .migrated, "explicit update command migrates legacy configuration")
-    assertTrue(FileManager.default.fileExists(atPath: legacyPath.path + ".backup.pre-v3"), "legacy migration keeps a pre-migration backup")
+    assertTrue(FileManager.default.fileExists(atPath: legacyPath.path + ".backup.pre-v2"), "legacy migration keeps a pre-v2 backup")
     assertEqual(
-        try Data(contentsOf: URL(fileURLWithPath: legacyPath.path + ".backup.pre-v3")),
+        try Data(contentsOf: URL(fileURLWithPath: legacyPath.path + ".backup.pre-v2")),
         legacyBytesBeforeMigration,
         "migration backup preserves the original legacy bytes"
+    )
+    assertEqual(
+        try readConfig(at: URL(fileURLWithPath: legacyPath.path + ".backup.pre-v3")).configVersion,
+        2,
+        "pre-v3 backup captures the intermediate v2 configuration"
     )
     assertTrue(!FileManager.default.fileExists(atPath: legacyPath.path + ".macrowhisper-backup"), "migration does not create a rolling edit backup")
     assertEqual(try readConfig(at: legacyPath).configVersion, AppConfiguration.currentConfigVersion, "legacy migration writes current version")
@@ -745,7 +864,10 @@ private func runConfigurationTransactionRegressionTests() throws {
     let v1Migrated = try readConfig(at: v1Path)
     assertEqual(v1Migrated.configVersion, 3, "v1 migration lands on v3")
     assertEqual(v1Migrated.inserts["autoPaste"]?.action, "v1\\nnext", "v1 migration writes canonical Insert syntax")
-    assertTrue(FileManager.default.fileExists(atPath: v1Path.path + ".backup.pre-v3"), "v1 migration keeps its versioned backup")
+    assertTrue(FileManager.default.fileExists(atPath: v1Path.path + ".backup.pre-v2"), "v1 migration keeps its original backup")
+    let v1Intermediate = try readConfig(at: URL(fileURLWithPath: v1Path.path + ".backup.pre-v3"))
+    assertEqual(v1Intermediate.configVersion, 2, "v1 migration preserves the intermediate v2 version")
+    assertEqual(v1Intermediate.inserts["autoPaste"]?.action, "v1\\nnext", "v2 snapshot retains the pre-v3 action")
     assertTrue(!FileManager.default.fileExists(atPath: v1Path.path + ".macrowhisper-backup"), "v1 migration creates no rolling backup")
 
     let v2Path = root.appendingPathComponent("legacy-v2-escapes.json")
@@ -830,10 +952,14 @@ private func runConfigurationTransactionRegressionTests() throws {
     assertEqual(v3RawManager.config.urls["canonicalSpelling"]?.action, v3CanonicalURL, "current v3 URL token remains canonical")
     assertEqual(try Data(contentsOf: v3RawPath), v3OriginalBytes, "current v3 load does not rewrite the file")
     try v3RawManager.mutateConfiguration { candidate in
-        candidate.inserts["autoPaste"]?.action = "before\nafter"
+        candidate.defaults.muteNotifications = true
+    }
+    assertEqual(try readConfig(at: v3RawPath).inserts["autoPaste"]?.action, "before\nafter", "settings-only save preserves untouched Insert text")
+    try v3RawManager.mutateConfiguration { candidate in
+        candidate.inserts["autoPaste"]?.action = "changed before\nafter"
     }
     let v3RawMigrated = try readConfig(at: v3RawPath)
-    assertEqual(v3RawMigrated.inserts["autoPaste"]?.action, "before\\nafter", "v3 writes canonical syntax for raw control newlines")
+    assertEqual(v3RawMigrated.inserts["autoPaste"]?.action, "changed before\\nafter", "v3 writes canonical syntax for edited raw control newlines")
     assertEqual(v3RawMigrated.urls["olderSpelling"]?.action, v3OlderURL, "unrelated v3 write leaves older URL spelling alone")
     assertEqual(
         canonicalizePlaceholderReplacementNewlines("{{bad-key||x||y\n}}", legacy: false),
@@ -908,7 +1034,7 @@ private func runConfigurationTransactionRegressionTests() throws {
     )
     assertEqual(decodeMacrowhisperNewlineEscapes(canonicalCRLFReplacement), urlCRLFReplacement, "v3 decoder restores the original replacement control bytes")
     let v3RawBytes = String(decoding: try Data(contentsOf: v3RawPath), as: UTF8.self)
-    assertTrue(v3RawBytes.contains(#""action" : "before\\nafter""#) || v3RawBytes.contains(#""action": "before\\nafter""#), "v3 JSON writes a double escaped newline token")
+    assertTrue(v3RawBytes.contains(#""action" : "changed before\\nafter""#) || v3RawBytes.contains(#""action": "changed before\\nafter""#), "v3 JSON writes a double escaped newline token")
 
     let activeSwitchPath = root.appendingPathComponent("active-before-switch.json")
     let legacySwitchPath = root.appendingPathComponent("legacy-switch-target.json")

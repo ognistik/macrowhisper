@@ -816,9 +816,8 @@ struct AppConfiguration: Codable {
         // Custom encoding to preserve null values and ensure trigger fields are always present
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
-            // Keep direct JSONEncoder callers on the same canonical wire
-            // representation as ConfigurationManager persistence.
-            try container.encode(canonicalizeMacrowhisperInsertAction(action), forKey: .action)
+            // Only the persistence layer knows whether this payload was edited.
+            try container.encode(action, forKey: .action)
             try container.encode(icon, forKey: .icon)
             try container.encode(moveTo, forKey: .moveTo)
             try container.encode(simEsc, forKey: .simEsc)

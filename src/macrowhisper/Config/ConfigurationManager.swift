@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 enum ConfigValidationIssueKind: String, Codable {
     case semantic
@@ -36,6 +37,7 @@ class ConfigurationManager {
     static var transactionBeforeTemporaryWriteHook: ((String, Data) throws -> Void)?
     static var transactionBeforeReplaceHook: (() -> Void)?
     static var transactionAfterReplaceHook: ((String) -> Void)?
+    static var migrationAfterBackupHook: (() -> Void)?
 #endif
 
     private var _config: AppConfiguration
@@ -93,7 +95,6 @@ class ConfigurationManager {
         let isMissing: Bool
         let isLegacy: Bool
         let isFuture: Bool
-        var needsVersionUpgrade = false
 
         var isRuntimeUsable: Bool {
             config != nil && syntaxIsValid && semanticIssues.isEmpty && !isFuture
@@ -551,10 +552,15 @@ class ConfigurationManager {
         let resolvedPath: String
     }
 
+    private struct MigrationBackup {
+        let targetVersion: Int
+        let data: Data
+    }
+
     /// Only a change to the configuration format warrants a persistent backup.
     private enum ConfigurationBackupPolicy {
         case none
-        case preMigration(targetVersion: Int)
+        case preMigration([MigrationBackup])
     }
 
     /// Reads and classifies a configuration without resetting, backing up, or
@@ -718,8 +724,7 @@ class ConfigurationManager {
             unknownPaths: unknownPaths,
             isMissing: false,
             isLegacy: isLegacy,
-            isFuture: isFuture,
-            needsVersionUpgrade: (rawVersion ?? 1) < AppConfiguration.currentConfigVersion
+            isFuture: isFuture
         )
     }
 
@@ -1407,18 +1412,17 @@ class ConfigurationManager {
             configuration.schema = schemaReference
         }
 
-        // v3 writes raw control newlines in action replacements using the
-        // same backslash+n token as Inserts. Static URL and script text is
-        // deliberately outside this normalization.
-        for name in configuration.inserts.keys {
-            guard var insert = configuration.inserts[name] else { continue }
-            insert.action = canonicalizeMacrowhisperInsertAction(insert.action)
-            configuration.inserts[name] = insert
-        }
         // Canonicalize only payloads changed in this transaction. A write to
         // Defaults or another action must not silently rewrite existing v3
-        // URL or script text.
+        // Insert, URL, or script text. Migration has already normalized its
+        // own legacy payloads.
         if requestedPath == configPath {
+            for name in configuration.inserts.keys {
+                guard var insert = configuration.inserts[name],
+                      insert.action != _config.inserts[name]?.action else { continue }
+                insert.action = canonicalizeMacrowhisperInsertAction(insert.action)
+                configuration.inserts[name] = insert
+            }
             _ = Self.canonicalizeNonInsertReplacements(&configuration, legacy: false, changedFrom: _config)
         }
 
@@ -1451,6 +1455,76 @@ class ConfigurationManager {
         return try installConfigurationDataLocked(
             data, to: requestedPath, expectedFingerprint: expectedFingerprint, backupPolicy: backupPolicy
         )
+    }
+
+    /// Inspect an existing backup without following links or opening a FIFO
+    /// that could block the transaction. Confirm the path still identifies
+    /// the same regular file after reading it.
+    private static func migrationBackupMatches(at path: String, data: Data) -> Bool {
+        let descriptor = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return false }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var opened = stat()
+        guard fstat(descriptor, &opened) == 0,
+              (opened.st_mode & S_IFMT) == S_IFREG,
+              opened.st_size == off_t(data.count),
+              let contents = try? handle.readToEnd(),
+              contents == data else { return false }
+        var current = stat()
+        return lstat(path, &current) == 0 &&
+            (current.st_mode & S_IFMT) == S_IFREG &&
+            current.st_dev == opened.st_dev && current.st_ino == opened.st_ino
+    }
+
+    /// Publish each snapshot without replacing an existing path. A private
+    /// temporary file and an exclusive rename prevent partial backups
+    /// from appearing at the versioned name.
+    private func createImmutableMigrationBackup(at path: String, data: Data) throws {
+        func failure(_ detail: String) -> ConfigurationTransactionError {
+            ConfigurationTransactionError(
+                code: .persistenceFailed,
+                message: "Failed to preserve pre-migration backup: \(detail)"
+            )
+        }
+
+        var existing = stat()
+        if lstat(path, &existing) == 0 {
+            guard Self.migrationBackupMatches(at: path, data: data) else {
+                throw failure("existing backup is not a matching regular file")
+            }
+            return
+        }
+        guard errno == ENOENT else { throw failure("cannot inspect backup path") }
+
+        var template = Array((path + ".tmp.XXXXXX").utf8CString)
+        let descriptor = mkstemp(&template)
+        guard descriptor >= 0 else { throw failure("cannot create temporary backup") }
+        let temporaryPath = String(cString: template)
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var temporaryExists = true
+        defer {
+            try? handle.close()
+            if temporaryExists { unlink(temporaryPath) }
+        }
+        do {
+            try handle.write(contentsOf: data)
+            try handle.synchronize()
+        } catch {
+            throw failure(error.localizedDescription)
+        }
+        guard Self.migrationBackupMatches(at: temporaryPath, data: data) else {
+            throw failure("temporary backup failed verification")
+        }
+        if Darwin.renamex_np(temporaryPath, path, UInt32(RENAME_EXCL)) != 0 {
+            // Another writer may have published the same immutable snapshot.
+            guard Self.migrationBackupMatches(at: path, data: data) else {
+                throw failure("cannot publish backup without replacing an existing path")
+            }
+        } else {
+            temporaryExists = false
+        }
+        logInfo("Preserved pre-migration backup at: \(path)")
     }
 
     // Marker updates use the original JSON object to preserve explicit nulls,
@@ -1571,19 +1645,23 @@ class ConfigurationManager {
             case .none:
                 break
 
-            case .preMigration(let targetVersion):
-                // A version migration owns one immutable pre-migration
-                // snapshot. Future target versions naturally get their own
-                // snapshot without rotating this one at every startup.
-                let backupPath = replacementTargetPath + ".backup.pre-v\(targetVersion)"
-                if !fileManager.fileExists(atPath: backupPath) {
-                    do {
-                        try fileManager.copyItem(atPath: replacementTargetPath, toPath: backupPath)
-                        logInfo("Created pre-migration backup at: \(backupPath)")
-                    } catch {
+            case .preMigration(let backups):
+                for backup in backups {
+                    let backupPath = replacementTargetPath + ".backup.pre-v\(backup.targetVersion)"
+                    try createImmutableMigrationBackup(at: backupPath, data: backup.data)
+                }
+#if CONFIGURATION_TRANSACTION_TESTING
+                Self.migrationAfterBackupHook?()
+#endif
+                // A backup can be replaced by another process while the
+                // transaction is prepared. Never install the migration
+                // unless every versioned snapshot is still intact.
+                for backup in backups {
+                    let backupPath = replacementTargetPath + ".backup.pre-v\(backup.targetVersion)"
+                    guard Self.migrationBackupMatches(at: backupPath, data: backup.data) else {
                         throw ConfigurationTransactionError(
                             code: .persistenceFailed,
-                            message: "Failed to create pre-migration backup: \(error.localizedDescription)"
+                            message: "Pre-migration backup changed before replacement"
                         )
                     }
                 }
@@ -2087,6 +2165,17 @@ class ConfigurationManager {
 
     private static func validationIssues(for config: AppConfiguration) -> [ConfigValidationIssue] {
         var issues: [ConfigValidationIssue] = []
+
+        if let version = config.configVersion, version < 1 || version > AppConfiguration.currentConfigVersion {
+            issues.append(ConfigValidationIssue(
+                path: "configVersion",
+                message: version < 1
+                    ? "configuration version must be at least 1"
+                    : "configuration version is newer than the supported version",
+                kind: .semantic,
+                rawValue: String(version)
+            ))
+        }
 
         func validateAttachmentPasteDelay(_ delay: Double?, path: String) {
             guard let delay, delay < 0 else { return }
@@ -2875,11 +2964,28 @@ class ConfigurationManager {
                 backupPolicy: .none
             )
         }
-        guard state.isLegacy, let source = state.config else {
+        guard state.isLegacy, let originalData = state.data,
+              let source = try? JSONDecoder().decode(AppConfiguration.self, from: originalData) else {
             throw ConfigurationTransactionError(
                 code: .invalidDiskState,
                 message: "Configuration does not require migration"
             )
+        }
+
+        // DiskState.config is normalized for runtime use. Build the migration
+        // from the original bytes so each backup represents the proper schema
+        // boundary, including the intermediate v2 state for a v1 upgrade.
+        var backups: [MigrationBackup] = []
+        let originalVersion = source.configVersion ?? 1
+        if originalVersion < 2 {
+            backups.append(MigrationBackup(targetVersion: 2, data: originalData))
+            var version2 = source
+            _ = Self.applyV2Normalization(&version2)
+            _ = Self.normalizeEscInputConditionTokens(&version2)
+            version2.configVersion = 2
+            backups.append(MigrationBackup(targetVersion: 3, data: try Self.encodeVersion2Snapshot(version2)))
+        } else if originalVersion < 3 {
+            backups.append(MigrationBackup(targetVersion: 3, data: originalData))
         }
 
         let migrated = migrateConfigurationToCurrentVersionValue(source)
@@ -2888,9 +2994,15 @@ class ConfigurationManager {
             migrated,
             to: requestedPath,
             expectedFingerprint: state.fingerprint,
-            backupPolicy: state.needsVersionUpgrade
-                ? .preMigration(targetVersion: AppConfiguration.currentConfigVersion) : .none
+            backupPolicy: backups.isEmpty ? .none : .preMigration(backups)
         )
+    }
+
+    /// Encode the intermediate v2 state before v3 payload conversion.
+    private static func encodeVersion2Snapshot(_ config: AppConfiguration) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(config)
     }
 
     private func migrateConfigurationToCurrentVersion(_ config: inout AppConfiguration) -> Bool {
@@ -2938,6 +3050,8 @@ class ConfigurationManager {
     }
 
     private static func normalizeConfigurationForRuntime(_ config: inout AppConfiguration) {
+        // An explicit invalid version must remain visible to validation.
+        guard (config.configVersion ?? 1) >= 1 else { return }
         _ = normalizeEscInputConditionTokens(&config)
         var version = config.configVersion ?? 1
         if version < 2 {

@@ -273,6 +273,7 @@ The compile inputs and runner names are:
 | `defaults-watch` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/Tests/DefaultsWatchRegression.swift` |
 | `config-watcher-lifecycle` | `src/macrowhisper/Watcher/ConfigChangeWatcher.swift` + `src/Tests/ConfigChangeWatcherLifecycleRegression.swift` |
 | `configuration-transactions` | Add `-D CONFIGURATION_TRANSACTION_TESTING`; compile `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationTransactionTestStubs.swift` + `src/Tests/ConfigurationTransactionRegression.swift` |
+| `configuration-v3-migration` | Add `-D CONFIGURATION_TRANSACTION_TESTING`; compile `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationTransactionTestStubs.swift` + `src/Tests/ConfigurationV3MigrationRegression.swift` |
 | `editor-server` | Add `-D CONFIGURATION_TRANSACTION_TESTING`; compile `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationTransactionTestStubs.swift` + `src/macrowhisper/Networking/EditorServer.swift` + `src/Tests/EditorServerRegression.swift` |
 | `unix-socket-connection-probe` | `src/macrowhisper/Networking/UnixSocketConnectionProbe.swift` + `src/Tests/UnixSocketConnectionProbeRegression.swift` |
 | `userdefaults-editor-pins` | `src/macrowhisper/Utils/UserDefaultsManager.swift` + `src/Tests/UserDefaultsEditorPinsRegression.swift`; also covers editor-port preference and quick-command parsing |
@@ -298,7 +299,8 @@ The compile inputs and runner names are:
 | `trigger-url-matching` | `src/macrowhisper/Utils/TriggerEvaluator.swift` + `src/Tests/TriggerEvaluatorUrlMatchingTestStubs.swift` + `src/Tests/TriggerUrlMatchingRegression.swift` |
 | `trigger-voice-suffix` | `src/macrowhisper/Utils/TriggerEvaluator.swift` + `src/Tests/TriggerEvaluatorUrlMatchingTestStubs.swift` + `src/Tests/TriggerVoiceSuffixRegression.swift` |
 | `trigger-logic-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/TriggerLogicValidationRegression.swift` |
-| `placeholder-regex-pipeline` | `src/macrowhisper/Utils/ClipboardMarkerAlignment.swift` + `src/macrowhisper/Utils/ClipboardMarkerPlan.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/Placeholders.swift` + `src/Tests/PlaceholderPipelineTestStubs.swift` + `src/Tests/PlaceholderRegexPipelineRegression.swift` |
+| `placeholder-regex-pipeline` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Utils/ShellUtils.swift` + `src/macrowhisper/Utils/ClipboardMarkerAlignment.swift` + `src/macrowhisper/Utils/ClipboardMarkerPlan.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/Placeholders.swift` + `src/Tests/PlaceholderPipelineTestStubs.swift` + `src/Tests/PlaceholderRegexPipelineRegression.swift` |
+| `placeholder-migration-compatibility` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Utils/ShellUtils.swift` + `src/macrowhisper/Utils/ClipboardMarkerAlignment.swift` + `src/macrowhisper/Utils/ClipboardMarkerPlan.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/Placeholders.swift` + `src/Tests/PlaceholderPipelineTestStubs.swift` + `src/Tests/PlaceholderMigrationCompatibilityRegression.swift` |
 | `app-vocabulary-extraction` | `src/macrowhisper/Utils/AppVocabulary.swift` + `src/Tests/AppVocabularyTestStubs.swift` + `src/Tests/AppVocabularyExtractionRegression.swift` |
 | `clipboard-transient-activity` | `src/macrowhisper/Utils/ClipboardAccess.swift` + `src/macrowhisper/Utils/RuntimeDiagnostics.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/AttachmentPasteSequence.swift` + `src/macrowhisper/Utils/ClipboardMonitor.swift` + `src/Tests/ClipboardMonitorTestStubs.swift` + `src/Tests/ClipboardTransientActivityRegression.swift` |
 | `clipboard-marker-alignment` | `src/macrowhisper/Utils/ClipboardMarkerAlignment.swift` + `src/Tests/ClipboardMarkerAlignmentRegression.swift` |
@@ -311,6 +313,11 @@ The compile inputs and runner names are:
 | `superwhisper-folder-recovery` | `src/macrowhisper/Watcher/SuperwhisperFolderWatcher.swift` + `src/Tests/SuperwhisperFolderWatcherRecoveryRegression.swift` |
 | `update-check-result` | `src/macrowhisper/Networking/UpdateCheckResult.swift` + `src/Tests/UpdateCheckResultRegression.swift` |
 | `logger-concurrency` | `src/macrowhisper/Utils/Logger.swift` + `src/Tests/LoggerConcurrencyRegression.swift` |
+
+The `placeholder-migration-compatibility` runner compares all five action types
+against captured pre-v3 output. Both placeholder runners compile the production
+newline decoder and escape functions. The `configuration-transactions` runner
+also checks upgrades and backup behavior against temporary configuration files.
 
 The `logger-concurrency` runner writes to temporary directories from concurrent
 threads, logger instances, and child processes. It checks record integrity and

@@ -96,8 +96,12 @@ Before drafting, the only allowed Macrowhisper working-tree changes are the
 prepared `CHANGELOG.md`, `versions.json`, `scripts/install.sh`,
 `scripts/release.sh`, and `src/macrowhisper/main.swift`. The script and installer
 changes must be the reviewed release-tooling changes for that release; do not
-use this allowlist to hide unrelated edits. Do not push the prepared metadata to
-`main` before the release exists.
+use this allowlist to hide unrelated edits. Keep the installer and formula on the published version and checksum until
+the draft creates the new archive. The new installer expects the nested editor
+layout, so use an isolated fixture archive when testing it before drafting.
+Keep the combined changes local until publication. Pushing the new
+`versions.json` or Alfred workflow version to `main` early can notify users
+before the matching release exists.
 
 Build, sign, notarize, package, and create the GitHub draft:
 
@@ -148,10 +152,11 @@ Homebrew-style prefix (including a resolved Homebrew symlink).
 
 ### Homebrew formula expectations
 
-The formula lives in the separate `homebrew-formulae` repository. This release
-workflow may update that checked-out formula during draft preparation, but this
-task does not edit or publish it. For an archive with the layout above, the
-formula's `def install` must install the nested paths explicitly:
+The formula lives in the separate `homebrew-formulae` repository. Check that
+its local `main` matches the published formula before applying the layout
+migration. Drafting changes its download metadata locally. Publishing commits
+and pushes the formula after the matching GitHub archive is available.
+The formula's `def install` must install the nested paths explicitly:
 
 ```ruby
 def install
