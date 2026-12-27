@@ -74,7 +74,7 @@ Useful notes:
   opens it in Finder
 - `--validate-config` checks both JSON validity and config rules; an explicit
   `--config` path is validated for that command without being saved
-- `--update-config` migrates older versions, adds missing clipboard settings, and sorts settings alphabetically inside `defaults` and each action. Only a version upgrade creates a backup
+- `--update-config` migrates older versions one at a time, adds missing clipboard settings, and sorts settings alphabetically inside `defaults` and each action. Each version upgrade keeps an immutable backup for that target version. Routine updates create no backup. See [configuration upgrades](configuration.md#versioning-notes).
 
 ### Local configuration editor
 
@@ -127,8 +127,8 @@ Use one editor opening command per invocation. `--editor` may be combined with
 `--verbose`; `--editor url` rejects extra arguments to keep its output
 URL-only.
 
-When enabled, the daemon binds the editor to `127.0.0.1`. It tries port `49172`
-and uses an OS-selected available loopback port when that port is occupied. The
+When enabled, the daemon binds the editor to `127.0.0.1`. It tries the saved
+preferred port, or `49172` by default, and uses an OS-selected available loopback port when that port is occupied. The
 URL always contains the actual port. The CLI obtains a short-lived, single-use
 bootstrap token through the same-user Unix socket. The browser exchanges the
 token from the URL fragment for a bearer session and removes the fragment from
@@ -181,15 +181,24 @@ macrowhisper --service-status
 `--install-service` copies the signed executable to
 `~/Library/Application Support/Macrowhisper/runtime/bin/macrowhisper`, copies
 the schema and editor assets to `runtime/share/macrowhisper/`, and updates the
-launchd plist. `--start-service` refreshes the service copy and bootstraps
-the job; the top-level command also stops a manually running daemon first.
+launchd plist. `--start-service` refreshes the service files and starts the job
+if needed. An unchanged running service stays running. If the files changed, it
+restarts the managed service. If no service is running, the command stops a
+reachable foreground daemon before starting the job.
 `--stop-service` stops both the launchd job and any daemon reachable through the
 local socket. `--restart-service` stops, waits briefly, and starts again using
 the refreshed copy. `--uninstall-service` stops the job and removes the plist
 and managed runtime directory. The original installation, config, and logs remain.
 
-The foreground command still runs the executable you invoke. The background
-copy has a stable path across upgrades. macOS may require Accessibility access
+`--service-status` reports the CLI version, the running service version when
+available, and the configured service executable path. It also indicates when
+the managed files need refreshing with `--restart-service`.
+
+The foreground command still runs the executable you invoke. Installing or
+starting the managed service requires the project’s signed executable. A
+SwiftPM build or a differently signed binary cannot install the service copy.
+The background copy has a stable path across upgrades. After upgrading, run
+`--restart-service` to refresh it. macOS may require Accessibility access
 for that path when migrating an existing service. See
 [service troubleshooting](troubleshooting.md#service-status-and-lifecycle).
 
@@ -349,7 +358,7 @@ including any pending one-time action. The new session captures its own
 context. To run an action using an existing transcript, use `--run-auto` with
 an optional `--meta` instead.
 
-### `--meta`: use a different `meta.json`
+### Meta: use a different `meta.json`
 
 By default, action commands use the latest valid, eligible Superwhisper result.
 Recordings whose metadata `kind`, after trimming surrounding whitespace,

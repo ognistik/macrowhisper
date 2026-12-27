@@ -62,8 +62,13 @@ checks Superwhisper’s local history for a matching dictation in its own record
 `fromFile`. A confirmed import can proceed with its nonempty `result`. A
 language model still requires `llmResult` even when the audio came from a file.
 
-The history check is read-only and optional. The watcher retries over about 12 seconds if
-the database or matching entry is unavailable, then continues watching the
+The fallback check reads `~/Library/Application Support/superwhisper/database/superwhisper.sqlite`
+without modifying it. It applies only when the live timing marker is missing
+and the recording is in Superwhisper’s own configured recordings folder. A
+custom watch folder elsewhere, a missing or locked database, an unexpected
+schema, or an ambiguous match cannot confirm an import. Macrowhisper then
+continues waiting for the usual metadata. The watcher retries unavailable or
+missing history entries over about 12 seconds, then continues watching the
 metadata. A later metadata change can trigger a new check. Implicit CLI
 lookups check once per candidate and skip unconfirmed results that still
 lack the marker. See [import troubleshooting](troubleshooting.md#imported-audio-doesnt-run-an-action).

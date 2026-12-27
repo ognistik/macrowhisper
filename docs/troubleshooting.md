@@ -113,9 +113,11 @@ new recording. A handoff can succeed even if transcription later fails.
 
 For voice-only Realtime imports, look for `[ImportLookup]`. A missing history
 entry can be normal during live dictation. A persistent database error may
-indicate a missing file, a lock or a schema change. Macrowhisper keeps the
-usual final metadata requirement if it cannot confirm an import. You can
-retry with Realtime disabled. If the mode uses a language model, check that
+indicate a missing file, a lock or a schema change. The read-only check also
+requires the recording to be in Superwhisper’s own configured recordings
+folder. A separate custom watch folder cannot be confirmed by its folder name
+alone. Macrowhisper keeps the usual final metadata requirement if it cannot
+confirm an import. You can retry with Realtime disabled. If the mode uses a language model, check that
 Superwhisper produced `llmResult` before troubleshooting import detection.
 
 ### Double paste
@@ -161,7 +163,7 @@ These diagnostics are written to the main log without requiring `--verbose`.
 
 ### Clipboard markers appear too early or too late
 
-Turn off **Silence removal** in Superwhisper and try a new voice-only dictation. Copy an item during a pause between sentences. Removing pauses before transcription can put word timestamps and clipboard events on different timelines, even if the saved audio still includes the pauses.
+Turn off **Silence removal** in Superwhisper’s Advanced settings and try a new voice-only dictation. Copy an item during a pause between sentences. Experimental marker placement uses word timestamps, which can shift away from clipboard events when pauses are removed before transcription, even if the saved audio still includes the pauses.
 
 [Marker placement](clipboard-and-recordings.md#clipboard-markers) is approximate. If the timing still looks off, check the word timestamps in the recording’s `meta.json` and whether the app you copied from took time to update the clipboard.
 
@@ -297,11 +299,13 @@ state and `--version-clear` removes it.
 
 ### Service status and lifecycle
 
-`--service-status` reports the launchd plist, running state, resolved binary,
-and saved config path. `--status` checks the daemon socket and returns a
+`--service-status` reports the launchd plist, running state, CLI and running
+service versions, service executable path, and saved config path. It indicates
+when the managed files need refreshing. `--status` checks the daemon socket and returns a
 not-running response when no daemon is available. `--start-service` refreshes
-the managed runtime copy and plist and stops an existing manual daemon before
-bootstrapping launchd. `--uninstall-service` stops the launchd job and removes
+the managed runtime copy and plist. An unchanged running service stays running.
+When starting the job, the command stops a reachable foreground daemon first.
+`--uninstall-service` stops the launchd job and removes
 the plist and managed runtime directory. The original installation, config,
 and logs remain.
 

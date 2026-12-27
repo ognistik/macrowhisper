@@ -27,6 +27,13 @@ Defaults and add the override under the matching Insert’s **Action settings**.
 Buffered files are included. See [automatic attachment pasting](clipboard-and-recordings.md#automatic-attachment-pasting)
 for chain behavior, Return timing, and manual recovery.
 
+Under **Defaults → Clipboard → Inline markers**, the experimental references
+use timed voice dictation. Turn off **Silence removal** in Superwhisper’s
+Advanced settings before recording to reduce timing misalignment. Every action
+type can override these settings under **Action settings**. The root action’s
+values apply to its entire chain. See [clipboard markers](clipboard-and-recordings.md#clipboard-markers)
+for the requirements and numbered XML behavior.
+
 The Defaults page begins with this introduction: “Set shared behavior here.
 The fallback in the header runs when no trigger matches. Actions can override
 some settings. Built-in marks Macrowhisper’s original value.” The General
@@ -669,8 +676,9 @@ status changes to **Update required**, and a persistent explanation offers
 path controls. The update is explicit even when `autoUpdateConfig` is `false`:
 it migrates that file once without enabling future automatic updates, refreshes
 the snapshot, and unlocks editing. The same operation is available as
-`macrowhisper --update-config`. Upgrading the configuration version creates a versioned backup. Ordinary
-editor saves and updates to current-version settings create no backup.
+`macrowhisper --update-config`. Older files upgrade one version at a time,
+with immutable backups for each target version. Ordinary editor saves and
+updates to current-version settings create no backup. See [configuration upgrades](configuration.md#versioning-notes).
 
 A failed disk write likewise keeps the draft and reports a retryable error.
 Changing the selected configuration path with `--set-config` or

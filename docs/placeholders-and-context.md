@@ -71,7 +71,7 @@ Supported formats:
 - `{{json:xml:tagName}}`
 - `{{raw:xml:tagName}}`
 
-XML values support the same transform and regex suffixes as other placeholders:
+XML values support the same transform and regex suffixes as other placeholders. Macrowhisper applies them to the extracted tag content before escaping the result:
 
 - `{{xml:tagName::trim}}`
 - `{{xml:tagName::uppercase||\s+|| }}`

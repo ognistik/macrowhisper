@@ -1094,11 +1094,11 @@ if args.contains("--update-config") {
         print("Your existing settings have been preserved")
         print("Updated: \(configPath)")
     case .alreadyCurrent:
-        print("Configuration is already at the current version")
+        print("Configuration is already up to date")
         print("Unchanged: \(configPath)")
     case .failed:
         print("❌ Failed to update configuration file")
-        print("Please check that the file is valid JSON and try again")
+        print("Check the logs for configuration, backup, or file-access errors before trying again")
         exit(1)
     }
     exit(0)
@@ -1875,7 +1875,7 @@ func printHelp() {
 
     SERVICE MANAGEMENT (allows users to run in bg - work without running instance):
       --install-service             Install a signed service copy in Application Support
-      --start-service               Start the service (installs if needed, stops existing daemon)
+      --start-service               Start or refresh the service (keeps an unchanged service running)
       --stop-service                Stop the service and any running daemon instances
       --restart-service             Refresh the service copy and restart after upgrades
       --uninstall-service           Stop and remove the service and its managed copy

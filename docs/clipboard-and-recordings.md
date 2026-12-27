@@ -43,6 +43,7 @@ How they work together:
 - an action-level `clipboardStacking` value overrides the default for the full chain; `null` or omission inherits the default
 - `clipboardAttachments = false` preserves the existing string-only `{{clipboardContext}}` projection
 - `clipboardAttachments = true` enables supported attachment handoff for the full root action chain; `null` or omission inherits the default
+- `clipboardAttachmentMarkers` and `clipboardContextMarkers` inherit their defaults when omitted or `null`. Any action type can override them for the full chain.
 - `clipboardAttachmentsPaste = true` opts the final watcher insert into automatic pasting; it defaults to `false` and can be overridden on an insert
 - `clipboardAttachmentsPasteDelay` controls the automatic-paste timing in seconds; it defaults to `0.3` and must be nonnegative
 - `restoreClipboard = true` permits original-clipboard restoration at finalization; ordinary action chains restore on their final step even when no ESC is simulated, while auto-return uses the effective ESC path
@@ -58,13 +59,13 @@ For CLI execution (`--exec-action` and `--run-auto`):
 
 #### Clipboard markers
 
-> **For best results, turn off Silence removal in Superwhisper before recording.** Macrowhisper measures copy times from the start of the recording. If Superwhisper removes pauses before transcription, word timestamps can drift away from those copy times. The difference can change within a single dictation, so a fixed offset cannot reliably correct it.
+> **Inline marker placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording.** Macrowhisper measures copy times from the start of the recording. If Superwhisper removes pauses before transcription, word timestamps can drift away from those copy times. The difference can change within a single dictation, so a fixed offset cannot reliably correct it.
 >
 > This only affects inline placement. You can leave silence removal on if you just need attachment handoff or numbered XML in `{{clipboardContext}}`.
 
 During a voice-only dictation, copy a file or a piece of text as you mention it. Macrowhisper uses the observed copy time and Superwhisper's timed words to place a reference in `{{swResult}}` or `{{result}}`. Both marker options default to `false`. Set them in `defaults` or override them on the root action. An omitted or `null` override inherits the default.
 
-In the configuration editor, open **Defaults → Clipboard → Inline markers**. For an individual Insert or URL, open **Action settings** and add a marker override.
+In the configuration editor, open **Defaults → Clipboard → Inline markers**. For an Insert, URL, Shortcut, Shell, or AppleScript action, open **Action settings** and add a marker override. The action selected at the start of a chain controls both markers for the entire chain.
 
 This insert action collects multiple copies and adds a blank line before the context only when text is available.
 

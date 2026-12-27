@@ -68,7 +68,7 @@ macrowhisper --service-status
 
 `--reveal-config` creates the file when it does not exist and opens it in Finder. The default path is `~/.config/macrowhisper/macrowhisper.json`. A generated configuration creates an `autoPaste` insert and uses it as `defaults.activeAction`, so you can dictate into a normal text field immediately after granting Accessibility permission and starting the service.
 
-The background service runs a copy of the executable in `~/Library/Application Support/Macrowhisper/runtime/bin/`. If macOS asks for Accessibility access, authorize that copy. After upgrading an existing installation, run `macrowhisper --restart-service` to refresh the service copy. macOS may ask you to authorize the new path once.
+The background service runs a copy of the executable in `~/Library/Application Support/Macrowhisper/runtime/bin/`. Installing or starting the managed service requires the project’s signed executable. If macOS asks for Accessibility access, authorize the service copy. After upgrading an existing installation, run `macrowhisper --restart-service` to refresh it. macOS may ask you to authorize the new path once.
 
 The generated `defaults.watch` value follows Superwhisper's configured folder when it can read that setting. A fresh installation normally uses `~/superwhisper`; existing `~/Documents/superwhisper` and custom locations are supported. The value is the Superwhisper folder containing `recordings`, rather than the `recordings` directory itself.
 
@@ -131,7 +131,8 @@ macrowhisper --reset-config
 
 After editing, validate the file. `--update-config` migrates older files through
 each configuration version, adds missing clipboard settings, and sorts settings
-alphabetically within `defaults` and each action. Only a version upgrade creates a backup.
+alphabetically within `defaults` and each action. Each version upgrade keeps
+an immutable backup; ordinary saves and current-version updates create none.
 
 ```bash
 macrowhisper --validate-config
@@ -179,8 +180,10 @@ The first applicable level wins. Trigger matches are ranked by voice, Superwhisp
 
 ## Essential commands
 
-Configuration and service commands do not require a running daemon. The editor
-commands below are the exception: they contact the already-running daemon.
+Configuration and service commands do not require a running daemon. Opening
+the editor with `--editor` or `--editor url` requires one. Editor status,
+enable, disable, and port preferences can also be managed while the daemon is
+stopped.
 
 ```bash
 macrowhisper --help
@@ -221,7 +224,7 @@ macrowhisper --mute-triggers 10m     # mute triggers temporarily
 
 `--exec-action`, `--run-auto`, and `--copy-action` use the latest valid result by default. Use `--meta` to target a recording folder, folder path, or compatible JSON file; the [CLI reference](docs/cli-reference.md) covers those forms and the full command set.
 
-For a fresh transcription, use [`--transcribe`](docs/cli-reference.md#transcribe-audio) alone, with a recording index or folder, or with an audio path such as `~/Desktop/interview.mp3`. It opens the audio in Superwhisper directly. The Superwhisper CLI is optional.
+With the service running, use [`--transcribe`](docs/cli-reference.md#transcribe-audio) alone, with a recording index or folder, or with an audio path such as `~/Desktop/interview.mp3`. It opens the audio directly in Superwhisper without requiring its CLI.
 
 The local configuration editor connects to the running daemon through a fresh
 same-user authenticated link. Defaults and all five action types are editable.

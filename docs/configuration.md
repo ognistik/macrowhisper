@@ -172,13 +172,14 @@ If you prefer editing everything by hand:
 
 If you want to go back to a built-in root default later, set that defaults value to null (or remove it). Macrowhisper resolves the value in memory. Automatic updates fill in the clipboard marker and attachment paste fields when missing.
 
-Versioning notes:
+### Versioning notes
 
 - `configVersion: 3` is the current format
 - if `configVersion` is missing, Macrowhisper treats it as version 1 behavior
-- with `autoUpdateConfig: true`, startup and configuration path switches migrate older files and add missing `clipboardAttachmentMarkers`, `clipboardContextMarkers`, and `clipboardAttachmentsPaste` settings (off by default), plus `clipboardAttachmentsPasteDelay` (0.3 seconds). Action overrides get `null`. Only inserts receive the two paste overrides. Existing values, including explicit `null`, stay intact. Settings inside `defaults` and each action are sorted alphabetically, including clipboard fields added by earlier versions. Current-version updates preserve section order and the order of named actions. Complete, sorted files stay byte-for-byte unchanged
-- each migration target creates one immutable `<filename>.backup.pre-vN` copy before replacing the older file; ordinary saves and updates to current-version files create no backups
-- with `autoUpdateConfig: false`, an older file continues to run through the compatibility layer but stays unchanged on disk; the web editor is read-only until you choose its **Update to version 3** action or run `macrowhisper --update-config`
+- with `autoUpdateConfig: true`, startup and configuration path switches migrate older files one version at a time and add missing `clipboardAttachmentMarkers`, `clipboardContextMarkers`, and `clipboardAttachmentsPaste` settings (off by default), plus `clipboardAttachmentsPasteDelay` (0.3 seconds). Action overrides get `null`. Only inserts receive the two paste overrides. Existing values, including explicit `null`, stay intact. Settings inside `defaults` and each action are sorted alphabetically, including clipboard fields added by earlier versions. Current-version updates preserve section order and the order of named actions. Complete, sorted files stay byte-for-byte unchanged
+- a version 1 file upgrades through version 2 to version 3. `<filename>.backup.pre-v2` holds the original version 1 file, and `<filename>.backup.pre-v3` holds the version 2 intermediate. A version 2 file only needs the pre-v3 backup. Each backup is immutable. An existing backup is reused only if its contents match the expected snapshot. If it differs, the upgrade stops and leaves the original configuration unchanged. Ordinary saves and updates to current-version settings create no backup
+- with `autoUpdateConfig: false`, an older file continues to run through the compatibility layer but stays unchanged on disk. The web editor and configuration-changing CLI commands require an update first. Choose the editor’s **Update to version 3** action or run `macrowhisper --update-config`
+- migration leaves invalid files, unsupported future versions, and unknown fields unchanged rather than discarding settings
 - when notifications are enabled, a genuinely new background-service process reminds you about an older manually managed configuration; live reloads, config-path changes, watcher resets, editor commands, and ordinary action commands do not show that reminder
 - legacy files may use `noUpdates`, `noNoti`, `noEsc`, and `pressReturn`; Macrowhisper reads these aliases and maps them to the current setting names
 - version 2 introduced explicit empty values: use `""` for an explicit empty `icon` or `moveTo` value because `.none` is reserved for action templates
