@@ -258,8 +258,16 @@ to an isolated editor server with a temporary configuration. The checks
 compared saved source on disk and after a browser reload, including real line
 breaks and literal backslashes. They did not execute the actions.
 
-This pass did not complete a Safari, VoiceOver, or 200% browser-zoom audit.
-Those remain required before the connected editor is release-ready.
+The 2.4.0 candidate was also checked against an isolated editor server using
+the signed build’s frontend assets and temporary JSON files. Chrome at 1280
+CSS pixels and WebKit at 990 and 390 CSS pixels covered keyboard Undo/Redo,
+multiline Shell edits, restoring links after rename and deletion, second-tab
+changes, and reload. At 200% browser zoom in Chromium, the 1440-pixel
+viewport became 720 CSS pixels. Defaults and Shell fit without horizontal
+page scrolling, and a saved Defaults edit could be undone with the keyboard.
+
+These checks did not exercise Safari itself, VoiceOver, or the signed daemon’s
+CLI-to-browser handoff. See the [remaining release checks](releasing.md#editor-release-verification).
 
 Passing fixture tests does not establish browser authentication, disk
 persistence, or watcher integration. Those require the connected editor and an
