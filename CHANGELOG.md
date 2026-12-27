@@ -3,6 +3,7 @@
 ## UNRELEASED
 
 ### Added
+* The editor now supports [Undo and Redo](docs/editor.md#undo-and-redo) for up to 100 saved changes per tab. Use the toolbar arrows or press ⌘Z and ⌘⇧Z outside text fields. Undoing a rename or deletion also restores the affected action links. Reloading the tab or detecting a change made elsewhere clears the history.
 * The [configuration editor](docs/editor.md#shortcut-shell-and-applescript-payloads) now supports Shortcuts, Shell, and AppleScript actions, including multiline code, placeholder escaping, and script wait settings.
 * [`--transcribe`](docs/cli-reference.md#transcribe-audio) opens the latest available recording, a previous recording by index or folder, or an audio file in Superwhisper for fresh transcription. It works even if the original transcript failed and requires no Superwhisper CLI.
 * Optional automatic attachment pasting for a successful final watcher insert. Enable `clipboardAttachments` and `clipboardAttachmentsPaste`, and adjust `clipboardAttachmentsPasteDelay` for the receiving app. Files are pasted in order before Return. The default remains manual handoff. See [attachment handoff](docs/clipboard-and-recordings.md#attachment-handoff).
@@ -34,6 +35,8 @@
 * The Insert editor now shows ordinary custom text with real line breaks while keeping complete placeholders inline. Returns typed inside a placeholder are normalized to `\n` when the edit is saved, without rewriting text under the cursor.
 
 ### Fixed
+* A delayed background refresh can no longer replace a newer save in the editor.
+* In WebKit browsers, the action menu now stays open long enough to register clicks on Duplicate and Delete.
 * Hovering over a collapsed editor section now keeps the highlight inside its rounded corners.
 * Voice-only Realtime imports can run actions when Superwhisper omits the live timing marker. Macrowhisper checks local history read-only and retries delayed entries. Modes with a language model still require its output.
 * Smart casing now capitalizes dictation at empty graphical shell prompts when Accessibility reports decorative font symbols followed by blank terminal cells. ([#35](https://github.com/ognistik/macrowhisper/issues/35))

@@ -21,7 +21,7 @@ For release-specific behavior, consult the documentation at that release's Git t
 | Document | What you will find |
 | --- | --- |
 | [Getting started](getting-started.md) | Capabilities, installation, essential Superwhisper settings, first use, and the recording-to-action sequence. |
-| [Local configuration editor](editor.md) | Listener availability and port controls, authenticated loopback editor commands, keyboard navigation, Defaults and all five action types, save behavior, conflicts, invalid files, and resource layout. |
+| [Local configuration editor](editor.md) | Listener availability and port controls, authenticated loopback editor commands, keyboard navigation, Defaults and all five action types, save behavior, [Undo and Redo](editor.md#undo-and-redo), conflicts, invalid files, and resource layout. |
 | [CLI reference](cli-reference.md) | Commands for configuration, services, the editor subcommands, and actions; runtime behavior matrix; `--meta`; updates; full uninstall. |
 | [Configuration](configuration.md) | Top-level sections, defaults and action overrides, `null` and empty values, special action values, watch-folder recovery, and validation rules. |
 | [Actions](actions.md) | Insert, URL, Shortcut, shell, and AppleScript actions; shared and type-specific fields; `nextAction` chains; script output and wait behavior. |

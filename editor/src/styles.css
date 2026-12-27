@@ -224,16 +224,23 @@ code, .input-with-unit, .advanced-copy code, textarea.script-source {
 
 .topbar { position: sticky; top: 0; z-index: 9; display: flex; align-items: center; justify-content: space-between; min-height: 60px; gap: 16px; padding: 8px 38px; border-bottom: 1px solid var(--border); background: var(--background); }
 
-.breadcrumb { display: flex; flex: 1 1 60px; align-items: center; gap: 8px; min-width: 60px; color: var(--text-muted); font-size: 13px; }
+.breadcrumb { display: flex; overflow: hidden; flex: 1 1 60px; align-items: center; gap: 8px; min-width: 60px; color: var(--text-muted); font-size: 13px; }
 
+.breadcrumb > span { flex-shrink: 0; white-space: nowrap; }
 .breadcrumb strong { overflow: hidden; color: var(--text); font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 
 .breadcrumb-separator { color: var(--border-strong); }
 
 .topbar-tools { display: flex; min-width: 0; align-items: center; gap: 10px; }
-.sidebar-toggle { display: inline-flex; flex: 0 0 36px; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-soft); cursor: pointer; }
-.sidebar-toggle:hover { background: var(--surface-muted); color: var(--text); }
-.sidebar-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+.history-controls { display: flex; flex: none; align-items: center; }
+.history-controls button:disabled { background: transparent; color: var(--text-muted); opacity: .48; cursor: default; }
+.history-controls button:last-child svg { transform: scaleX(-1); }
+.history-notice { position: absolute; top: calc(100% + 8px); right: 16px; display: flex; align-items: center; gap: 8px; max-width: min(360px, calc(100% - 32px)); padding: 9px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-raised); box-shadow: var(--shadow-popover); color: var(--text); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; pointer-events: none; }
+.history-notice[role="alert"] { color: var(--danger); pointer-events: auto; }
+.history-notice button { display: grid; place-items: center; width: 32px; height: 32px; flex: none; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-soft); }
+.sidebar-toggle, .history-controls button { display: inline-flex; flex: 0 0 36px; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-soft); cursor: pointer; }
+.sidebar-toggle:hover, .history-controls button:enabled:hover, .history-notice button:hover { background: var(--surface-muted); color: var(--text); }
+.sidebar-toggle svg, .history-controls svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
 .topbar-fallback-control { position: relative; display: flex; align-items: center; gap: 9px; width: min(330px, 100%); min-width: 0; }
 .topbar-fallback-status { position: absolute; z-index: 1; top: 50%; right: 31px; display: grid; width: 14px; height: 14px; place-items: center; transform: translateY(-50%); pointer-events: none; }
 .topbar-fallback-status svg { width: 13px; height: 13px; }
@@ -870,7 +877,7 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
   .sidebar.is-mobile-open { visibility: visible; transform: translateX(0); }
   .close-mobile { display: grid; width: 27px; height: 27px; margin-left: auto; padding: 0; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); }
   .close-mobile svg { width: 15px; height: 15px; }
-  .sidebar-toggle { flex-basis: 44px; width: 44px; height: 44px; }
+  .sidebar-toggle, .history-controls button { flex-basis: 44px; width: 44px; height: 44px; }
   .topbar { gap: 8px 10px; padding: 10px 15px; }
   .breadcrumb { min-width: 60px; }
   .breadcrumb > span:first-child, .breadcrumb > span:nth-child(2) { display: none; }

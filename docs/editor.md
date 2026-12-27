@@ -112,8 +112,8 @@ Defaults; **1–5** open the Inserts, URLs, Shortcuts, Shell, and AppleScript
 lists, in that order. If the desktop rail is collapsed or the narrow drawer is
 closed, the shortcut reveals it and focuses the destination. These shortcuts
 leave the main editor unchanged and are ignored while typing in a field or
-using a dialog or menu outside the navigation drawer. The **⌘⇧S**, **⌘K**, and
-**0–5** keyboard shortcuts are listed in the **Editor details** popover at the
+using a dialog or menu outside the navigation drawer. These shortcuts and the ones for
+[Undo and Redo](#undo-and-redo) are listed in the **Editor details** popover at the
 bottom left of the sidebar. The sidebar no longer displays number hint
 badges. The existing Up/Down and Return navigation continues to work.
 
@@ -620,6 +620,26 @@ intact and is flagged until corrected. Structurally unsupported syntax stays
 visible as an exact raw occurrence and is never rewritten by the visual
 inspector. The raw payload remains canonical, and the editor never expands
 placeholders against private live app or clipboard context.
+
+## Undo and Redo
+
+Use the curved arrows beside **Fallback** to undo or redo a saved change.
+Hover over an arrow to see which setting or action it affects. Outside a text
+field, press **⌘Z** to undo and **⌘⇧Z** to redo. While typing, these shortcuts
+stay with the browser's text editor. Finish editing or use **Revert** to
+discard a draft before undoing an earlier save.
+
+Each successful configuration change counts as one step, including a text
+edit saved when you leave a field. Undoing a rename or deletion also restores
+the affected Fallback and next-action links in the same step. Undo and Redo
+save immediately in the live editor. If the write fails, the editor shows
+the error. You can retry the same step while the configuration is unchanged.
+
+Each tab remembers up to 100 changes in memory across sections and actions.
+A new change clears Redo. Reloading, closing the tab, changing configuration
+files, or detecting a change from another tab or app clears both histories.
+Navigation, appearance, pinning, and configuration upgrades are outside this
+history. In preview mode, Undo and Redo affect only the temporary sample data.
 
 ## Changes made elsewhere and invalid files
 

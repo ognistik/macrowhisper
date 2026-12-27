@@ -159,6 +159,14 @@ or expand placeholders against private runtime context.
   an unmet Payload rule skips the payload. Confirm inert saved rules remain
   visible with a route to configure their target, and unusual expressions keep
   their exact saved value until deliberate exceptional recovery.
+- Change a setting, edit a multiline script, then rename or delete an action
+  with inbound links. Check that Undo and Redo reverse each save in one step,
+  including the links. Confirm that ⌘Z and ⌘⇧Z operate on text while typing
+  and on saved changes outside text fields. Check that navigation preserves
+  the history, a new edit clears Redo, and a second tab's save clears both
+  stacks after the next refresh. In WebKit, click Delete in the action menu
+  and confirm the dialog opens even when the first menu item had keyboard
+  focus. Use an isolated configuration for live writes.
 - Create an Insert and a URL from their sidebar controls, then confirm the
   forms ask only for a name, the Insert starts with `{{swResult}}`, the URL
   starts empty, and both are created only after submission. A failed creation

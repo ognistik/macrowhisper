@@ -31,6 +31,9 @@ import { payloadFields, payloadModeFor, payloadDetail } from './payloadFields'
 import { defaultsSchema } from './generated/schema'
 import { ActionPicker } from './components/ActionPicker'
 import type { ActionPickerOption } from './components/ActionPicker'
+import { HistoryControls } from './components/HistoryControls'
+import { useConfigHistory } from './useConfigHistory'
+import type { HistoryDirection } from './store/undoHistory'
 import { useRegexValidation } from './regexValidation'
 import type { RegexCheck } from './regexValidation'
 import {
@@ -1342,6 +1345,8 @@ function EditorStatusControl({
           <div className="editor-details-section">
             <span className="editor-details-label">Keyboard shortcuts</span>
             <dl className="editor-shortcut-list">
+              <div><dt><kbd>⌘ Z</kbd></dt><dd>Undo saved change</dd></div>
+              <div><dt><kbd>⌘ ⇧ Z</kbd></dt><dd>Redo saved change</dd></div>
               <div><dt><kbd>⌘ K</kbd></dt><dd>Search</dd></div>
               <div><dt><kbd>⌘ ⇧ S</kbd></dt><dd>Toggle sidebar</dd></div>
               <div><dt><kbd>0</kbd></dt><dd>All sections</dd></div>
@@ -1457,11 +1462,21 @@ interface NavigationPrompt {
   focusTarget?: boolean
 }
 
+function historyFieldLabel([group, name, field]: string[]) {
+  if (group === 'defaults') return `change to ${defaultFieldLabels[name]?.label ?? name}`
+  const label = field === 'action' ? payloadFields[group as ActionGroup].label
+    : field === 'inputCondition' ? 'Input conditions'
+    : field === 'triggerLogic' ? 'Trigger logic'
+    : actionFieldLabels[field]?.label ?? triggerLabels[field]?.label ?? field
+  return `change to ${label} in “${name}”`
+}
+
 function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   const store = useMemo(() => suppliedStore ?? createDefaultStore(), [suppliedStore])
   const checkRegex = useMemo<RegexCheck | undefined>(() => store.validateRegex
     ? (pattern) => store.validateRegex!(pattern)
     : undefined, [store])
+  const { history, track, move, busy: movingHistory, notice, dismiss, reset: resetHistory } = useConfigHistory(store)
   const fixtureStore = store instanceof FixtureStore ? store : null
   const chooseDirectory = store.chooseDirectory
     ? (purpose: FolderPickerPurpose) => store.chooseDirectory!(purpose)
@@ -1992,7 +2007,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
       const expectedRevision = cloneValue(entryAtStart?.baseRevision ?? request.expectedRevision)
       request.expectedRevision = expectedRevision
       try {
-        const result = await store.mutate(request)
+        const result = await track(() => store.mutate(request), { label: historyFieldLabel(path) })
         const currentSnapshot = snapshotRef.current
         const resultIsCurrent = epoch === epochRef.current
           && (result.snapshot.revision.generation !== currentSnapshot.revision.generation
@@ -2083,7 +2098,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
       setPendingCount((count) => Math.max(0, count - 1))
     })
     return queued
-  }, [store, updateDrafts])
+  }, [store, track, updateDrafts])
 
   useEffect(() => store.subscribe((next) => {
     snapshotRef.current = next
@@ -2166,6 +2181,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     epochRef.current += 1
     setScenario(next)
     fixtureStore.setScenario(next)
+    resetHistory()
     draftsRef.current = {}
     setDrafts({})
     setLifecycleError('')
@@ -2177,7 +2193,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     setRailGroup(null)
     setSelectedName(next === 'empty' ? '' : 'dailyNotes')
     setMobileNavOpen(false)
-  }, [fixtureStore])
+  }, [fixtureStore, resetHistory])
 
   const reconnectFixture = () => {
     fixtureStore?.reconnect()
@@ -2296,7 +2312,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
   }
 
   const requestDeleteAction = async (group: ActionGroup, name: string) => {
-    if (isLegacySnapshot(snapshotRef.current)) return
+    if (movingHistory || isLegacySnapshot(snapshotRef.current)) return
     if (await requestNavigation({ screen: group, name, label: name, preserveRail: true, focusTarget: false })) setDeleteOpen(true)
   }
 
@@ -2405,12 +2421,15 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
           setLifecycleStatus('idle')
           return false
         }
-        const result = duplicate
-          ? await store.duplicateAction(group, selectedName, createName)
-          : await store.createAction(group, createName, { action: payloadFields[group].initial, triggerLogic: 'or' })
+        const createdName = createName.trim()
+        const result = await track(
+          () => duplicate
+            ? store.duplicateAction(group, selectedName, createName)
+            : store.createAction(group, createName, { action: payloadFields[group].initial, triggerLogic: 'or' }),
+          { label: `${duplicate ? 'duplication' : 'creation'} of “${createdName}”` },
+        )
         snapshotRef.current = result.snapshot
         setSnapshot(result.snapshot)
-        const createdName = createName.trim()
         setCreateOpen(false)
         setDuplicateOpen(false)
         setCreateName('')
@@ -2455,7 +2474,9 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         return false
       }
       try {
-        const result = await store.renameAction(group, selectedName, clean)
+        const result = await track(() => store.renameAction(group, selectedName, clean), {
+          label: `rename of “${selectedName}” to “${clean}”`,
+        })
         snapshotRef.current = result.snapshot
         setSnapshot(result.snapshot)
         if (isPinned(group, selectedName)) {
@@ -2494,7 +2515,11 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
     setLifecycleStatus('saving')
     const operation = (async () => {
       try {
-        const result = await store.deleteAction(group, selectedName)
+        const result = await track(() => store.deleteAction(group, selectedName), {
+          label: `deletion of “${selectedName}”`,
+          pinIndex: pinnedActions.findIndex((pin) => pin.group === group && pin.name === selectedName),
+          retainedPayload: payloadRecovery[selectedName],
+        })
         snapshotRef.current = result.snapshot
         setSnapshot(result.snapshot)
         if (isPinned(group, selectedName)) {
@@ -2535,6 +2560,62 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
 
   const hasDrafts = Object.values(drafts).some((entry) => entry.status === 'dirty' || entry.status === 'saving' || entry.status === 'error')
   const hasSaveError = Object.values(drafts).some((entry) => entry.status === 'error') || Boolean(lifecycleError)
+  const historyDisabled = movingHistory || hasDrafts || pendingCount > 0 || lifecycleStatus === 'saving'
+    || updateRequired || snapshot.disk.status !== 'valid' || snapshot.runtime.status !== 'connected'
+    || createOpen || duplicateOpen || deleteOpen || Boolean(navPrompt) || mobileNavOpen
+    || Boolean(currentAction && renameValue !== selectedName)
+
+  const moveHistory = async (direction: HistoryDirection) => {
+    if (historyDisabled || pendingMutationsRef.current.size || lifecyclePromiseRef.current) return
+    const change = await move(direction)
+    if (!change) return
+    updateDrafts((previous) => Object.fromEntries(Object.entries(previous).filter(([, entry]) => entry.status !== 'saved')))
+    setLifecycleError('')
+    setLifecycleStatus('idle')
+
+    // Replaying a switch to a built-in mode must keep the custom text
+    // available if the user then switches back using the mode picker.
+    const payload = change.request.edits.find(({ path }) => path.length === 3 && path[2] === 'action')
+    if (payload && typeof payload.value === 'string') {
+      const group = payload.path[0] as ActionGroup
+      const name = payload.path[1]
+      const previous = snapshot[group][name]?.action
+      const custom = payloadFields[group].mode
+      if (previous && payloadModeFor(group, previous) === custom && payloadModeFor(group, payload.value) !== custom) {
+        const text = group === 'inserts' ? presentMacrowhisperInsertPayload(previous) : previous
+        setPayloadRecovery((current) => ({ ...current, [name]: text }))
+      }
+    }
+
+    // Follow a renamed action and restore a deleted action's local UI state.
+    // Navigation and pin changes themselves never become history entries.
+    const actions = change.request.edits.filter(({ path }) => path.length === 2 && path[0] !== 'defaults')
+    if (!actions.length) return
+    const group = actions[0].path[0] as ActionGroup
+    const removed = actions.find((edit) => edit.operation === 'remove')?.path[1]
+    const added = actions.find((edit) => edit.operation === 'set')?.path[1]
+    const { pinIndex = -1, retainedPayload } = change.entry.metadata ?? {}
+    if (removed && isPinned(group, removed)) {
+      persistPinnedActions(pinnedActions.flatMap((pin) => pin.group !== group || pin.name !== removed
+        ? [pin] : added ? [{ group, name: added }] : []))
+    } else if (added && pinIndex >= 0 && !isPinned(group, added)) {
+      const pins = [...pinnedActions]
+      pins.splice(pinIndex, 0, { group, name: added })
+      persistPinnedActions(pins)
+    }
+    setPayloadRecovery((previous) => {
+      const next = { ...previous }
+      const retained = removed ? previous[removed] : retainedPayload
+      if (removed) delete next[removed]
+      if (added && retained !== undefined) next[added] = retained
+      return next
+    })
+    if (screen === group && added && (!removed || selectedName === removed)) {
+      setSelectedName(added)
+      setRenameValue(added)
+    }
+  }
+
   const sidebarIsOpen = isNarrow ? mobileNavOpen : !desktopSidebarCollapsed
   const sidebarToggleLabel = sidebarIsOpen ? 'Hide sidebar' : 'Show sidebar'
   const exitSidebarSearch = () => {
@@ -2554,13 +2635,13 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
 
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (!hasDrafts) return
+      if (!hasDrafts && !movingHistory) return
       event.preventDefault()
       event.returnValue = ''
     }
     window.addEventListener('beforeunload', beforeUnload)
     return () => window.removeEventListener('beforeunload', beforeUnload)
-  }, [hasDrafts])
+  }, [hasDrafts, movingHistory])
 
   return (
     <PreviewModeContext.Provider value={Boolean(fixtureStore)}>
@@ -2612,7 +2693,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
             onCancelCreate={() => { setCreateOpen(false); setDuplicateOpen(false); setLifecycleError('') }}
             lifecycleError={lifecycleError}
             lifecycleStatus={lifecycleStatus}
-            readOnly={updateRequired}
+            readOnly={updateRequired || movingHistory}
           />
         ) : (
           <nav className="sidebar-nav" aria-label="Configuration sections" aria-keyshortcuts="0" onKeyDown={handleRootNavigationKeyDown}>
@@ -2645,7 +2726,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         )}
 
         <div className="sidebar-bottom">
-          <EditorStatusControl snapshot={snapshot} pendingCount={pendingCount} hasSaveError={hasSaveError} updateRequired={updateRequired} theme={theme} onThemeChange={setTheme} revealConfiguration={revealConfiguration} />
+          <EditorStatusControl snapshot={snapshot} pendingCount={pendingCount + Number(movingHistory)} hasSaveError={hasSaveError} updateRequired={updateRequired} theme={theme} onThemeChange={setTheme} revealConfiguration={revealConfiguration} />
           {fixtureStore && snapshot.runtime.status === 'disconnected' && <button type="button" className="quiet-button compact connection-action" onClick={reconnectFixture}>Reconnect fixture</button>}
         </div>
       </aside>
@@ -2656,19 +2737,20 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
             <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5" /><path d="M5.25 2.5v11" /></svg>
           </button>
           <div className="breadcrumb"><span>Macrowhisper</span><span className="breadcrumb-separator">/</span><span>{screen === 'defaults' ? 'Defaults' : currentGroup?.label}</span>{currentAction && <><span className="breadcrumb-separator">/</span><strong title={selectedName}>{selectedName}</strong></>}</div>
+          <HistoryControls history={history} disabled={historyDisabled} onMove={moveHistory} notice={notice} onDismiss={dismiss} />
           <div className="topbar-tools">
             <FallbackTopbarControl
               snapshot={snapshot}
               value={valueFor(['defaults', 'activeAction'])}
               entry={drafts[pathKey(['defaults', 'activeAction'])]}
-              disabled={updateRequired || snapshot.disk.status !== 'valid' || snapshot.runtime.status === 'disconnected' || snapshot.runtime.status === 'loading'}
+              disabled={movingHistory || updateRequired || snapshot.disk.status !== 'valid' || snapshot.runtime.status === 'disconnected' || snapshot.runtime.status === 'loading'}
               onChange={(value) => void commitField(['defaults', 'activeAction'], value)}
               onRevert={() => revertField(['defaults', 'activeAction'])}
               onRetry={() => retryField(['defaults', 'activeAction'])}
               onResync={() => resyncField(['defaults', 'activeAction'])}
             />
             {fixtureStore && <label className="scenario-picker">Preview
-              <select aria-label="Preview scenario" value={scenario} onChange={(event) => handleScenario(event.target.value as StoreScenario)}>
+              <select disabled={movingHistory} aria-label="Preview scenario" value={scenario} onChange={(event) => handleScenario(event.target.value as StoreScenario)}>
                 <option value="populated">Populated</option><option value="invalid">Invalid field</option><option value="conflict">Conflict</option><option value="empty">Empty Inserts</option><option value="disconnected">Disconnected</option>
               </select>
               <ChevronDownIcon aria-hidden="true" />
@@ -2682,7 +2764,7 @@ function App({ store: suppliedStore }: { store?: EditorStore } = {}) {
         {snapshot.disk.status !== 'valid' && snapshot.runtime.status !== 'loading' && <DiskBanner snapshot={snapshot} hasDrafts={hasDrafts} />}
         {snapshot.runtime.status === 'disconnected' && snapshot.disk.status !== 'unavailable' && <div className="inline-banner warning"><ExclamationTriangleIcon aria-hidden="true" /><div><strong>Working offline</strong><span>{fixtureStore ? 'Drafts stay in this tab until the fixture adapter reconnects. Retry after choosing a connected scenario.' : 'Use macrowhisper --editor to open the current editor address. Keep this tab open until you copy or reapply any unsaved drafts; closing it can discard them.'}</span></div></div>}
 
-        <fieldset disabled={updateRequired} className="workspace-editing-disabled" aria-label={updateRequired ? 'Configuration editing disabled until migration' : undefined}>
+        <fieldset disabled={updateRequired || movingHistory} className="workspace-editing-disabled" aria-label={updateRequired ? 'Configuration editing disabled until migration' : undefined}>
           {screen === 'defaults' ? (
             <DefaultsScreen snapshot={snapshot} valueFor={valueFor} drafts={drafts} textHandlers={textHandlers} setDraftValue={setDraftValue} commitField={commitField} revertField={revertField} retryField={retryField} resyncField={resyncField} folderPickerPreview={Boolean(fixtureStore)} chooseDirectory={chooseDirectory} />
           ) : currentAction ? (
@@ -2876,6 +2958,7 @@ function FolderPathControl({ label, blurActionKey, children, chooseFolder, onSel
 }
 
 function NullableTextControl({
+  editing,
   kind,
   controlId,
   value,
@@ -2891,6 +2974,7 @@ function NullableTextControl({
   folderPickerPreview = false,
   chooseDirectory,
 }: {
+  editing: boolean
   kind: 'icon' | 'moveTo'
   controlId: string
   value: FieldValue
@@ -2911,6 +2995,11 @@ function NullableTextControl({
   const inheritedText = typeof inheritedValue === 'string' ? inheritedValue : ''
   const inheritedMode = isMove && inheritedText === '.delete' ? 'delete' : inheritedText === '' ? 'empty' : 'custom'
   const [customOpen, setCustomOpen] = useState(isCustomValue)
+  useEffect(() => {
+    // Clearing a draft keeps the input focused. Replaying a saved value
+    // switches the mode back to the corresponding built-in choice.
+    if (!editing) setCustomOpen(isCustomValue)
+  }, [editing, isCustomValue])
   const mode = customOpen || isCustomValue ? 'custom' : isMove && value === '.delete' ? 'delete' : collapseDefault ? 'empty' : pending ? 'pending' : 'empty'
   const inputId = `${controlId}-custom-value`
   const builtInActive = collapseDefault && mode === 'empty'
@@ -2997,7 +3086,7 @@ function DefaultField({ field, snapshot, valueFor, drafts, textHandlers, setDraf
   }
 
   if (field === 'icon' || field === 'moveTo') {
-    return <SettingRow label={meta.label} description={meta.description} state={<FieldState entry={entry} {...saveProps} />} controlId={field}><NullableTextControl kind={field} controlId={field} value={value} onChoice={onChoice} onText={(next) => setDraftValue(path, next)} onBlur={(next) => { if (entry?.status === 'dirty' || next !== displayValue(readPath(snapshot, path))) void commitField(path, next) }} ariaLabel={meta.label} errorId={fieldErrorId(path)} revertKey={pathKey(path)} collapseDefault folderPickerPreview={folderPickerPreview} chooseDirectory={chooseDirectory} /></SettingRow>
+    return <SettingRow label={meta.label} description={meta.description} state={<FieldState entry={entry} {...saveProps} />} controlId={field}><NullableTextControl editing={Boolean(entry && entry.status !== 'saved')} kind={field} controlId={field} value={value} onChoice={onChoice} onText={(next) => setDraftValue(path, next)} onBlur={(next) => { if (entry?.status === 'dirty' || next !== displayValue(readPath(snapshot, path))) void commitField(path, next) }} ariaLabel={meta.label} errorId={fieldErrorId(path)} revertKey={pathKey(path)} collapseDefault folderPickerPreview={folderPickerPreview} chooseDirectory={chooseDirectory} /></SettingRow>
   }
 
   if (field === 'watch' || field === 'clipboardIgnore' || field === 'bypassModes') {
@@ -3482,6 +3571,9 @@ function ActionEditor({ groupId, snapshot, selectedName, action, drafts, valueFo
   const conditionAnalysis = analyzeCondition(conditionRaw)
   const occurrences = useMemo(() => placeholderOccurrences(payload, isUrl), [isUrl, payload])
   const activeOccurrence = selectedPlaceholderIndex === null ? null : occurrences[selectedPlaceholderIndex] ?? null
+  useEffect(() => {
+    if (!payloadEntry && activeOccurrence) setInspectedPlaceholder(activeOccurrence.placeholder)
+  }, [activeOccurrence, payloadEntry])
   const urlPayloadError = isUrl ? urlPayloadLineBreakError(payload) : ''
   const guidanceId = isUrl ? 'url-payload-guidance' : 'payload-guidance'
   const payloadDescription = [guidanceId, (urlPayloadError || payloadEntry?.error) && fieldErrorId(payloadPath)].filter(Boolean).join(' ')
@@ -4378,7 +4470,9 @@ function ActionOverflowMenu({ actionName, pinned, onTogglePin, onDuplicate, onDe
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false)
   }}>
     <button ref={triggerRef} type="button" className="quiet-button action-menu-trigger" aria-label={`More actions for ${actionName}`} title="More actions" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => setOpen((current) => !current)}><DotsHorizontalIcon aria-hidden="true" /></button>
-    {open && <div ref={menuRef} className="action-overflow-menu" id={menuId} role="menu" aria-label={`Actions for ${actionName}`} onKeyDown={onMenuKeyDown}>
+    {open && <div ref={menuRef} className="action-overflow-menu" id={menuId} role="menu" aria-label={`Actions for ${actionName}`}
+      // WebKit blurs the focused item before dispatching a click on another button.
+      onMouseDown={(event) => event.preventDefault()} onKeyDown={onMenuKeyDown}>
       <button type="button" role="menuitem" onClick={() => run(onTogglePin)}>{pinned ? 'Unpin action' : 'Pin action'}</button>
       {onDuplicate && <button type="button" role="menuitem" disabled={mutationsDisabled} onClick={() => run(onDuplicate, false)}>Duplicate</button>}
       {onDelete && <button type="button" role="menuitem" className="is-destructive" disabled={mutationsDisabled} onClick={() => run(onDelete)}>Delete</button>}
@@ -4684,7 +4778,7 @@ function OverrideField({ field, path, value, inheritedValue, entry, meta, pendin
   let control: ReactNode = null
 
   if (field === 'icon' || field === 'moveTo') {
-    control = <NullableTextControl kind={field} controlId={inputId} value={value} pending={pending} inheritedValue={inheritedValue} onChoice={onChoice} onText={onText} onBlur={onBlur} ariaLabel={meta.label} errorId={fieldErrorId(path)} revertKey={pathKey(path)} folderPickerPreview={folderPickerPreview} chooseDirectory={chooseDirectory} />
+    control = <NullableTextControl editing={Boolean(entry && entry.status !== 'saved')} kind={field} controlId={inputId} value={value} pending={pending} inheritedValue={inheritedValue} onChoice={onChoice} onText={onText} onBlur={onBlur} ariaLabel={meta.label} errorId={fieldErrorId(path)} revertKey={pathKey(path)} folderPickerPreview={folderPickerPreview} chooseDirectory={chooseDirectory} />
   } else if (numberField) {
     const inheritedNumber = typeof inheritedValue === 'number' ? inheritedValue : Number(inheritedValue)
     const hasInheritedNumber = inheritedValue !== null && inheritedValue !== '' && Number.isFinite(inheritedNumber)

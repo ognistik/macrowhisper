@@ -99,15 +99,26 @@ function cloneValue<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
-function revisionRank(revision: Revision, current: Revision): number {
-  if (revision.generation !== current.generation) return 1
-  if (revision.version > current.version) return 1
-  if (revision.version < current.version) return -1
-  if (revision.fingerprint === current.fingerprint) return 0
-  // A manager revision should change its version with its fingerprint. If a
-  // proxy returns an inconsistent pair, accepting the fresh response is less
-  // surprising than retaining a stale disk status.
-  return 1
+function sameSource(a: ConfigSnapshot, b: ConfigSnapshot): boolean {
+  return a.path === b.path && a.revision.generation === b.revision.generation
+}
+
+function sameSnapshotRevision(a: ConfigSnapshot, b: ConfigSnapshot): boolean {
+  return sameSource(a, b)
+    && a.revision.version === b.revision.version
+    && a.revision.fingerprint === b.revision.fingerprint
+}
+
+/** A response from an older request must not roll back a newer publication.
+ * A source change is accepted only while the request's starting revision is
+ * still current, since generations cannot be ordered against one another.
+ */
+function shouldPublishSnapshot(next: ConfigSnapshot, current: ConfigSnapshot, startedAt: ConfigSnapshot): boolean {
+  if (sameSource(next, current)) {
+    if (next.revision.version !== current.revision.version) return next.revision.version > current.revision.version
+    return next.revision.fingerprint !== current.revision.fingerprint && sameSnapshotRevision(current, startedAt)
+  }
+  return sameSnapshotRevision(current, startedAt)
 }
 
 function initialSnapshot(status: 'loading' | 'disconnected', message: string): ConfigSnapshot {
@@ -828,6 +839,7 @@ export class ApiStore implements EditorStore {
 
   private async fetchSnapshot(publish: boolean): Promise<ConfigSnapshot> {
     if (!this.sessionToken) throw new EditorStoreError('disconnected', 'The editor is not connected.')
+    const startedAt = this.snapshot
     let response: ResponseLike
     try {
       response = await this.fetchImpl(this.endpoint('/api/config'), {
@@ -849,11 +861,15 @@ export class ApiStore implements EditorStore {
     } catch (error) {
       throw new EditorStoreError('persistence', error instanceof Error ? error.message : 'The configuration response was malformed.')
     }
-    if (publish && !this.disposed) this.publishSnapshot(mapped)
+    if (publish && !this.disposed) {
+      if (sameSnapshotRevision(mapped, this.snapshot) || shouldPublishSnapshot(mapped, this.snapshot, startedAt)) this.publishSnapshot(mapped)
+      return this.getSnapshot()
+    }
     return mapped
   }
 
   private async submitMutation(request: EditRequest): Promise<MutationResult> {
+    const startedAt = this.snapshot
     let response: ResponseLike
     try {
       response = await this.fetchImpl(this.endpoint('/api/config/edits'), {
@@ -880,7 +896,16 @@ export class ApiStore implements EditorStore {
     } catch (error) {
       throw new EditorStoreError('persistence', error instanceof Error ? error.message : 'The configuration response was malformed.', [], request)
     }
-    if (!this.disposed) this.publishSnapshot(snapshot)
+    // A write can commit while a later poll observes a subsequent write.
+    // Never publish the older write response or let callers treat it as the
+    // current result. A matching poll may already have published this commit.
+    if (!sameSource(snapshot, startedAt)
+      || !sameSource(snapshot, this.snapshot)
+      || snapshot.revision.version < this.snapshot.revision.version
+      || (snapshot.revision.version === this.snapshot.revision.version && !sameSnapshotRevision(snapshot, this.snapshot))) {
+      throw new EditorStoreError('stale', 'The configuration changed after this save. Review the current configuration before retrying.', [], request)
+    }
+    if (!this.disposed && !sameSnapshotRevision(snapshot, this.snapshot)) this.publishSnapshot(snapshot)
     return { snapshot, request: cloneValue(request) }
   }
 
@@ -942,12 +967,13 @@ export class ApiStore implements EditorStore {
   private async pollOnce(): Promise<void> {
     if (this.disposed || this.polling || !this.sessionToken) return
     this.polling = true
+    const startedAt = this.snapshot
     try {
-      const current = this.snapshot.revision
       const next = await this.fetchSnapshot(false)
-      if (!this.disposed && revisionRank(next.revision, current) > 0) this.publishSnapshot(next)
+      if (!this.disposed && (shouldPublishSnapshot(next, this.snapshot, startedAt)
+        || (sameSnapshotRevision(next, this.snapshot) && this.snapshot.runtime.status === 'disconnected'))) this.publishSnapshot(next)
     } catch (error) {
-      if (!this.disposed && error instanceof EditorStoreError && error.code === 'disconnected') {
+      if (!this.disposed && sameSnapshotRevision(this.snapshot, startedAt) && error instanceof EditorStoreError && error.code === 'disconnected') {
         this.markDisconnected(error.message)
       }
     } finally {

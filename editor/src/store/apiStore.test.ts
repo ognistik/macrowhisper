@@ -47,6 +47,16 @@ function edit(path: string[], value: unknown): Edit {
   return { path, operation: 'set', value: value as Edit['value'] }
 }
 
+function deferredResponse() {
+  let resolve!: (response: Response) => void
+  const promise = new Promise<Response>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+function versionPayload(version: number, overrides: Record<string, unknown> = {}) {
+  return snapshotPayload({ revision: { ...revision, version, fingerprint: `disk-${version}` }, ...overrides })
+}
+
 describe('ApiStore', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/editor/')
@@ -56,6 +66,7 @@ describe('ApiStore', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.useRealTimers()
     window.sessionStorage.clear()
   })
 
@@ -287,6 +298,109 @@ describe('ApiStore', () => {
       { path: ['defaults', 'simEsc'], operation: 'set', value: false },
       { path: ['defaults', 'icon'], operation: 'set', value: '' },
     ])
+    store.dispose()
+  })
+
+  it('does not publish a delayed poll over a newer write', async () => {
+    vi.useFakeTimers()
+    const poll = deferredResponse()
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload()))
+      .mockReturnValueOnce(poll.promise)
+      .mockResolvedValueOnce(jsonResponse(versionPayload(5)))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 10 })
+    await store.start()
+    const observed: number[] = []
+    store.subscribe((snapshot) => observed.push(snapshot.revision.version))
+    await vi.advanceTimersByTimeAsync(10)
+    await store.mutate(store.request([edit(['defaults', 'simEsc'], true)]))
+    poll.resolve(jsonResponse(versionPayload(4)))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.getSnapshot().revision.version).toBe(5)
+    expect(observed).toEqual([5])
+    store.dispose()
+  })
+
+  it('rejects a delayed write response when a newer poll has already been published', async () => {
+    vi.useFakeTimers()
+    const write = deferredResponse()
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload()))
+      .mockReturnValueOnce(write.promise)
+      .mockResolvedValueOnce(jsonResponse(versionPayload(5)))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 10 })
+    await store.start()
+    const observed: number[] = []
+    store.subscribe((snapshot) => observed.push(snapshot.revision.version))
+    const mutation = store.mutate(store.request([edit(['defaults', 'simEsc'], true)]))
+    const rejection = expect(mutation).rejects.toMatchObject({ code: 'stale' })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(store.getSnapshot().revision.version).toBe(5)
+    write.resolve(jsonResponse(versionPayload(4)))
+    await rejection
+    expect(store.getSnapshot().revision.version).toBe(5)
+    expect(observed).toEqual([5])
+    store.dispose()
+  })
+
+  it('accepts a write already observed by polling without publishing it twice', async () => {
+    vi.useFakeTimers()
+    const write = deferredResponse()
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload()))
+      .mockReturnValueOnce(write.promise)
+      .mockResolvedValueOnce(jsonResponse(versionPayload(4)))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 10 })
+    await store.start()
+    const observed: number[] = []
+    store.subscribe((snapshot) => observed.push(snapshot.revision.version))
+    const mutation = store.mutate(store.request([edit(['defaults', 'simEsc'], true)]))
+    await vi.advanceTimersByTimeAsync(10)
+    write.resolve(jsonResponse(versionPayload(4)))
+    await expect(mutation).resolves.toMatchObject({ snapshot: { revision: { version: 4 } } })
+    expect(observed).toEqual([4])
+    store.dispose()
+  })
+
+  it('ignores a delayed poll from a previous configuration source', async () => {
+    vi.useFakeTimers()
+    const poll = deferredResponse()
+    const newSource = versionPayload(1, {
+      configPath: '/tmp/other.json',
+      revision: { generation: 'daemon-2', version: 1, fingerprint: 'other-1' },
+    })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload()))
+      .mockReturnValueOnce(poll.promise)
+      .mockResolvedValueOnce(jsonResponse(newSource))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 10 })
+    await store.start()
+    await vi.advanceTimersByTimeAsync(10)
+    await store.refresh()
+    poll.resolve(jsonResponse(versionPayload(4)))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.getSnapshot()).toMatchObject({ path: '/tmp/other.json', revision: { generation: 'daemon-2' } })
+    store.dispose()
+  })
+
+  it('rejects a write response after the selected configuration changes', async () => {
+    const write = deferredResponse()
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(snapshotPayload()))
+      .mockReturnValueOnce(write.promise)
+      .mockResolvedValueOnce(jsonResponse(versionPayload(1, {
+        configPath: '/tmp/other.json',
+        revision: { generation: 'daemon-2', version: 1, fingerprint: 'other-1' },
+      })))
+    const store = new ApiStore({ fetch: fetchMock, pollIntervalMs: 0 })
+    await store.start()
+    const mutation = store.mutate(store.request([edit(['defaults', 'simEsc'], true)]))
+    const rejection = expect(mutation).rejects.toMatchObject({ code: 'stale' })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await store.refresh()
+    write.resolve(jsonResponse(versionPayload(4)))
+    await rejection
+    expect(store.getSnapshot()).toMatchObject({ path: '/tmp/other.json', revision: { generation: 'daemon-2' } })
     store.dispose()
   })
 
