@@ -7,6 +7,12 @@ import Carbon.HIToolbox
 private let UNIX_PATH_MAX = 104
 private let SOCKET_TIMEOUT_SECONDS = 10 // 10 second timeout for socket operations
 
+enum DaemonStatusProbeResult {
+    case running
+    case stopped
+    case ambiguous(String)
+}
+
 // Helper functions for fd_set operations (Darwin-specific)
 private func fdZero(_ set: inout fd_set) {
     set.fds_bits = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
@@ -37,6 +43,14 @@ class SocketCommunication {
     private let queue = DispatchQueue(label: "com.macrowhisper.socket", qos: .utility)
     private var configManagerRef: ConfigurationManager?
     private var clipboardMonitorRef: ClipboardMonitor?
+    /// Installed before the Unix socket starts accepting commands. The
+    /// returned JSON contains a clean editor address and a short-lived
+    /// fragment bootstrap URL; credentials are never logged here.
+    private var editorBootstrapHandler: (() -> String?)?
+    private var editorPortStatusHandler: (() -> String?)?
+    private var editorAccessStatusHandler: (() -> String?)?
+    private var editorAccessUpdateHandler: ((Bool) -> String?)?
+    private var editorPortUpdateHandler: ((String?, Bool) -> String?)?
 
     private enum CLIActionMetaSourceKind {
         case latestValid
@@ -166,6 +180,14 @@ class SocketCommunication {
         case removeAction
         case folderName
         case folderPath
+        case transcribe
+        case editorBootstrap
+        case editorPortStatus
+        case setEditorPort
+        case resetEditorPort
+        case editorAccessStatus
+        case enableEditor
+        case disableEditor
     }
     
     struct CommandMessage: Codable {
@@ -214,6 +236,42 @@ class SocketCommunication {
     /// Sets the clipboard monitor reference for CLI action cleanup
     func setClipboardMonitor(_ clipboardMonitor: ClipboardMonitor) {
         self.clipboardMonitorRef = clipboardMonitor
+    }
+
+    func setEditorBootstrapHandler(_ handler: (() -> String?)?) {
+        self.editorBootstrapHandler = handler
+    }
+
+    func setEditorPortHandlers(
+        status: (() -> String?)?,
+        update: ((String?, Bool) -> String?)?
+    ) {
+        self.editorPortStatusHandler = status
+        self.editorPortUpdateHandler = update
+    }
+
+    func setEditorAccessHandlers(
+        status: (() -> String?)?,
+        update: ((Bool) -> String?)?
+    ) {
+        self.editorAccessStatusHandler = status
+        self.editorAccessUpdateHandler = update
+    }
+
+    private func socketFileIsOwnedSocket(at path: String) -> Bool {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return false }
+        let fileType = info.st_mode & S_IFMT
+        return fileType == S_IFSOCK && info.st_uid == getuid()
+    }
+
+    private func peerBelongsToCurrentUser(_ socket: Int32) -> Bool {
+        var effectiveUID: uid_t = 0
+        var effectiveGID: gid_t = 0
+        guard getpeereid(socket, &effectiveUID, &effectiveGID) == 0 else {
+            return false
+        }
+        return effectiveUID == getuid()
     }
     
     /// Reads from socket with timeout to prevent blocking indefinitely
@@ -294,7 +352,52 @@ class SocketCommunication {
         }
         return true
     }
-    
+
+    /// Watcher pending state can outlive a failed transcription. Check audio
+    /// activity before treating a pending session as a live recording.
+    private func hasLiveRecordingAudio() -> Bool {
+        let paths = [
+            recordingsWatcher?.getMostRecentPendingRecordingPath(),
+            recordingsWatcher?.getMostRecentActiveRecordingPath()
+        ].compactMap { $0 }
+        return Set(paths).contains {
+            TranscriptionRequest.hasRecentAudio(in: URL(fileURLWithPath: $0, isDirectory: true))
+        }
+    }
+
+    /// Check the file again without blocking unrelated socket requests.
+    private func submitTranscription(_ audio: URL, replySocket: Int32) {
+        func reply(_ message: String) {
+            defer { close(replySocket) }
+            _ = sendResponse(message, to: replySocket)
+        }
+        let busy = "ERROR: A recording is still in progress. Try again after it finishes."
+        guard !hasLiveRecordingAudio(), let initial = TranscriptionRequest.audioSnapshot(audio) else {
+            logDebug("[Transcribe] Skipped submission. Recording active or audio unavailable.")
+            reply(busy)
+            return
+        }
+        queue.asyncAfter(deadline: .now() + 0.4) { [self] in
+            guard !hasLiveRecordingAudio(), TranscriptionRequest.audioSnapshot(audio) == initial else {
+                logDebug("[Transcribe] Skipped submission. Recording active or audio changed.")
+                reply(busy)
+                return
+            }
+            TranscriptionRequest.open(audio) { result in
+                self.queue.async {
+                    switch result {
+                    case .success:
+                        logInfo("[Transcribe] Opened audio in Superwhisper. The watcher will handle new recordings.")
+                        reply("OK")
+                    case .failure(let error):
+                        logWarning("[Transcribe] Superwhisper handoff failed (code \((error as NSError).code)).")
+                        reply("ERROR: \(error.localizedDescription)")
+                    }
+                }
+            }
+        }
+    }
+
     func startServer(configManager: ConfigurationManager) {
         self.configManagerRef = configManager
         let socketDir = (socketPath as NSString).deletingLastPathComponent
@@ -302,6 +405,10 @@ class SocketCommunication {
             try? FileManager.default.createDirectory(atPath: socketDir, withIntermediateDirectories: true)
         }
         if FileManager.default.fileExists(atPath: socketPath) {
+            guard socketFileIsOwnedSocket(at: socketPath) else {
+                logError("Refusing to replace a non-owned or non-socket path at \(socketPath)")
+                return
+            }
             try? FileManager.default.removeItem(atPath: socketPath)
         }
         serverSocket = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -322,11 +429,24 @@ class SocketCommunication {
             }
         }
         guard bindResult == 0 else {
-            logError("Failed to bind socket: \(errno)"); close(serverSocket); return
+            logError("Failed to bind socket: \(errno)"); close(serverSocket); serverSocket = -1; return
         }
-        chmod(socketPath, 0o777)
+        guard chmod(socketPath, mode_t(0o600)) == 0 else {
+            logError("Failed to restrict socket permissions: \(errno)")
+            close(serverSocket)
+            serverSocket = -1
+            try? FileManager.default.removeItem(atPath: socketPath)
+            return
+        }
+        guard socketFileIsOwnedSocket(at: socketPath) else {
+            logError("Refusing to serve through an unexpected socket file at \(socketPath)")
+            close(serverSocket)
+            serverSocket = -1
+            try? FileManager.default.removeItem(atPath: socketPath)
+            return
+        }
         guard listen(serverSocket, 5) == 0 else {
-            logError("Failed to listen on socket: \(errno)"); close(serverSocket); return
+            logError("Failed to listen on socket: \(errno)"); close(serverSocket); serverSocket = -1; return
         }
         server = DispatchSource.makeReadSource(fileDescriptor: serverSocket, queue: queue)
         server?.setEventHandler { [weak self] in
@@ -334,7 +454,7 @@ class SocketCommunication {
             let clientSocket = accept(self.serverSocket, nil, nil)
             guard clientSocket >= 0 else { logError("Failed to accept connection: \(errno)"); return }
             self.queue.async {
-                self.handleConnection(clientSocket: clientSocket, configManager: globalConfigManager)
+                self.handleConnection(clientSocket: clientSocket, configManager: self.configManagerRef)
             }
         }
         server?.setCancelHandler { [weak self] in
@@ -1120,7 +1240,10 @@ class SocketCommunication {
     
     // Helper to check if an action name already exists (for duplicate prevention)
     private func actionNameExists(_ actionName: String, configManager: ConfigurationManager) -> Bool {
-        let config = configManager.config
+        actionNameExists(actionName, in: configManager.config)
+    }
+
+    private func actionNameExists(_ actionName: String, in config: AppConfiguration) -> Bool {
         return config.inserts[actionName] != nil ||
                config.urls[actionName] != nil ||
                config.shortcuts[actionName] != nil ||
@@ -1128,6 +1251,14 @@ class SocketCommunication {
                config.scriptsAS[actionName] != nil
     }
     
+    /// Called inside the manager transaction so two clients cannot replace
+    /// an action that was created after the initial convenience check.
+    private func requireAvailableActionName(_ name: String, in config: AppConfiguration) throws {
+        if actionNameExists(name, in: config) {
+            throw ConfigurationManager.ConfigurationError.invalidJSON("Action name '\(name)' already exists")
+        }
+    }
+
     // Function to get the current active action
     private func getActiveAction(configManager: ConfigurationManager) -> (type: ActionType, action: Any?, name: String) {
         let activeActionName = configManager.config.defaults.activeAction ?? ""
@@ -3079,6 +3210,11 @@ class SocketCommunication {
 
     /// Handles client connections with timeout protection to prevent blocking
     private func handleConnection(clientSocket: Int32, configManager: ConfigurationManager?) {
+        guard peerBelongsToCurrentUser(clientSocket) else {
+            logWarning("Rejected a Unix-socket client from another user")
+            close(clientSocket)
+            return
+        }
         guard let configMgr = self.configManagerRef ?? configManager ?? globalConfigManager else {
             logError("No valid config manager"); close(clientSocket); return
         }
@@ -3103,12 +3239,38 @@ class SocketCommunication {
             var response = ""
             
             switch commandMessage.command {
+            case .editorBootstrap:
+                response = editorBootstrapHandler?() ?? "Editor server is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
+            case .editorPortStatus:
+                response = editorPortStatusHandler?() ?? "Editor listener status is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
+            case .setEditorPort:
+                response = editorPortUpdateHandler?(commandMessage.arguments?["port"], false)
+                    ?? "ERROR: Editor listener is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
+            case .resetEditorPort:
+                response = editorPortUpdateHandler?(nil, true)
+                    ?? "ERROR: Editor listener is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
+            case .editorAccessStatus:
+                response = editorAccessStatusHandler?() ?? "ERROR: Editor status is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
+            case .enableEditor:
+                response = editorAccessUpdateHandler?(true) ?? "ERROR: Editor control is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
+            case .disableEditor:
+                response = editorAccessUpdateHandler?(false) ?? "ERROR: Editor control is unavailable"
+                _ = sendResponse(response, to: clientSocket)
+
             case .reloadConfig:
-                if let loadedConfig = configMgr.loadConfig() {
-                    configMgr.config = loadedConfig
-                    configMgr.configurationSuccessfullyLoaded()
-                    configMgr.onConfigChanged?(nil)
-                    configMgr.resetFileWatcher()
+                if configMgr.reloadConfiguration() {
                     response = "Configuration reloaded successfully"
                     logInfo(response)
                 } else {
@@ -3137,51 +3299,23 @@ class SocketCommunication {
                 _ = sendResponse(response, to: clientSocket)
                 
             case .updateConfig:
-                // Handle configuration updates
-                if let arguments = commandMessage.arguments {
-                    var updated = false
-                    
-                    // Update active action with validation
-                    if let activeAction = arguments["activeAction"] {
-                        // Validate action exists if it's not empty
-                        if !activeAction.isEmpty && !validateActionExists(activeAction, configManager: configMgr) {
-                            response = "Error: Action '\(activeAction)' does not exist."
-                            _ = sendResponse(response, to: clientSocket)
-                            logError("Attempted to set non-existent action: \(activeAction)")
-                            notify(title: "Macrowhisper", message: "Non-existent action: \(activeAction)")
-                            return
+                if let activeAction = commandMessage.arguments?["activeAction"] {
+                    do {
+                        try configMgr.mutateConfiguration(reason: "commandLineUpdate") { candidate in
+                            if !activeAction.isEmpty && !self.actionNameExists(activeAction, in: candidate) {
+                                throw ConfigurationManager.ConfigurationError.invalidJSON("Action '\(activeAction)' does not exist")
+                            }
+                            candidate.defaults.activeAction = activeAction
                         }
-                        let defaultsNextAction = configMgr.config.defaults.nextAction?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        if !activeAction.isEmpty && !defaultsNextAction.isEmpty && activeAction == defaultsNextAction {
-                            response = "Error: activeAction cannot be the same as defaults.nextAction ('\(activeAction)')."
-                            _ = sendResponse(response, to: clientSocket)
-                            logError("Rejected activeAction update due to defaults.nextAction loop: \(activeAction)")
-                            notify(
-                                title: "Macrowhisper - Invalid Action",
-                                message: "activeAction cannot match defaults.nextAction (\(activeAction))."
-                            )
-                            return
-                        }
-                        configMgr.config.defaults.activeAction = activeAction
-                        updated = true
-                    }
-                    
-                    if updated {
-                        do {
-                            try configMgr.saveConfig()
-                            configMgr.onConfigChanged?(nil)
-                            response = "Configuration has been updated"
-                        } catch {
-                            response = "Failed to save configuration: \(error.localizedDescription)"
-                        }
-                    } else {
-                        response = "No configuration changes were made"
+                        response = "Configuration has been updated"
+                    } catch {
+                        response = "Failed to save configuration: \(error.localizedDescription)"
                     }
                 } else {
-                    response = "Configuration has been updated"
+                    response = "No configuration changes were made"
                 }
                 _ = sendResponse(response, to: clientSocket)
-                
+
             case .status:
                 // Gather status information
                 var lines: [String] = []
@@ -3404,14 +3538,13 @@ class SocketCommunication {
                         break
                     }
 
-                    configMgr.config.defaults.muteTriggers = enable
-                    if !enable {
-                        globalState.clearMuteTriggersTimeout()
-                    }
-
                     do {
-                        try configMgr.saveConfig()
-                        configMgr.onConfigChanged?(nil)
+                        try configMgr.mutateConfiguration(reason: "commandLineUpdate") { candidate in
+                            candidate.defaults.muteTriggers = enable
+                        }
+                        if !enable {
+                            globalState.clearMuteTriggersTimeout()
+                        }
                         response = enable
                             ? "Trigger matching muted persistently (config updated)."
                             : "Trigger matching unmuted persistently (config updated); runtime mute cleared."
@@ -3445,10 +3578,11 @@ class SocketCommunication {
                         response = "Action name '\(name)' already exists"
                         notify(title: "Macrowhisper", message: "Action name '\(name)' already exists")
                     } else {
-                        configMgr.config.urls[name] = AppConfiguration.Url(action: "")
                         do {
-                            try configMgr.saveConfig()
-                            configMgr.onConfigChanged?(nil)
+                            try configMgr.mutateConfiguration(reason: "commandLineUpdate") { candidate in
+                                try self.requireAvailableActionName(name, in: candidate)
+                                candidate.urls[name] = AppConfiguration.Url(action: "")
+                            }
                             response = "URL action '\(name)' added"
                         } catch {
                             response = "Failed to save URL action '\(name)': \(error.localizedDescription)"
@@ -3463,10 +3597,11 @@ class SocketCommunication {
                         response = "Action name '\(name)' already exists"
                         notify(title: "Macrowhisper", message: "Action name '\(name)' already exists")
                     } else {
-                        configMgr.config.shortcuts[name] = AppConfiguration.Shortcut(action: "")
                         do {
-                            try configMgr.saveConfig()
-                            configMgr.onConfigChanged?(nil)
+                            try configMgr.mutateConfiguration(reason: "commandLineUpdate") { candidate in
+                                try self.requireAvailableActionName(name, in: candidate)
+                                candidate.shortcuts[name] = AppConfiguration.Shortcut(action: "")
+                            }
                             response = "Shortcut action '\(name)' added"
                         } catch {
                             response = "Failed to save shortcut action '\(name)': \(error.localizedDescription)"
@@ -3481,10 +3616,11 @@ class SocketCommunication {
                         response = "Action name '\(name)' already exists"
                         notify(title: "Macrowhisper", message: "Action name '\(name)' already exists")
                     } else {
-                        configMgr.config.scriptsShell[name] = AppConfiguration.ScriptShell(action: "")
                         do {
-                            try configMgr.saveConfig()
-                            configMgr.onConfigChanged?(nil)
+                            try configMgr.mutateConfiguration(reason: "commandLineUpdate") { candidate in
+                                try self.requireAvailableActionName(name, in: candidate)
+                                candidate.scriptsShell[name] = AppConfiguration.ScriptShell(action: "")
+                            }
                             response = "Shell script action '\(name)' added"
                         } catch {
                             response = "Failed to save shell script action '\(name)': \(error.localizedDescription)"
@@ -3499,10 +3635,11 @@ class SocketCommunication {
                         response = "Action name '\(name)' already exists"
                         notify(title: "Macrowhisper", message: "Action name '\(name)' already exists")
                     } else {
-                        configMgr.config.scriptsAS[name] = AppConfiguration.ScriptAppleScript(action: "")
                         do {
-                            try configMgr.saveConfig()
-                            configMgr.onConfigChanged?(nil)
+                            try configMgr.mutateConfiguration(reason: "commandLineUpdate") { candidate in
+                                try self.requireAvailableActionName(name, in: candidate)
+                                candidate.scriptsAS[name] = AppConfiguration.ScriptAppleScript(action: "")
+                            }
                             response = "AppleScript action '\(name)' added"
                         } catch {
                             response = "Failed to save AppleScript action '\(name)': \(error.localizedDescription)"
@@ -3517,11 +3654,11 @@ class SocketCommunication {
                         response = "Action name '\(name)' already exists"
                         notify(title: "Macrowhisper", message: "Action name '\(name)' already exists")
                     } else {
-                        let newInsert = AppConfiguration.Insert(action: "")
-                        configMgr.config.inserts[name] = newInsert
                         do {
-                            try configMgr.saveConfig()
-                            configMgr.onConfigChanged?(nil)
+                            try configMgr.mutateConfiguration(reason: "commandLineUpdate") { candidate in
+                                try self.requireAvailableActionName(name, in: candidate)
+                                candidate.inserts[name] = AppConfiguration.Insert(action: "")
+                            }
                             response = "Insert '\(name)' added"
                         } catch {
                             response = "Failed to save insert '\(name)': \(error.localizedDescription)"
@@ -3539,41 +3676,31 @@ class SocketCommunication {
                     return
                 }
                 
-                var actionRemoved = false
-                var actionType = ""
-                
-                // Try to remove from each action type
-                if configMgr.config.inserts.removeValue(forKey: name) != nil {
-                    actionRemoved = true
-                    actionType = "insert"
-                } else if configMgr.config.urls.removeValue(forKey: name) != nil {
-                    actionRemoved = true
-                    actionType = "URL"
-                } else if configMgr.config.shortcuts.removeValue(forKey: name) != nil {
-                    actionRemoved = true
-                    actionType = "shortcut"
-                } else if configMgr.config.scriptsShell.removeValue(forKey: name) != nil {
-                    actionRemoved = true
-                    actionType = "shell script"
-                } else if configMgr.config.scriptsAS.removeValue(forKey: name) != nil {
-                    actionRemoved = true
-                    actionType = "AppleScript"
-                }
-                
-                if actionRemoved {
-                    // Clear active action if it was the one being removed
-                    if configMgr.config.defaults.activeAction == name {
-                        configMgr.config.defaults.activeAction = ""
+                do {
+                    var actionType = ""
+                    try configMgr.mutateConfiguration(reason: "commandLineUpdate") { candidate in
+                        if candidate.inserts.removeValue(forKey: name) != nil {
+                            actionType = "insert"
+                        } else if candidate.urls.removeValue(forKey: name) != nil {
+                            actionType = "URL"
+                        } else if candidate.shortcuts.removeValue(forKey: name) != nil {
+                            actionType = "shortcut"
+                        } else if candidate.scriptsShell.removeValue(forKey: name) != nil {
+                            actionType = "shell script"
+                        } else if candidate.scriptsAS.removeValue(forKey: name) != nil {
+                            actionType = "AppleScript"
+                        } else {
+                            throw ConfigurationManager.ConfigurationError.invalidJSON("Action '\(name)' not found")
+                        }
+                        // Preserve the CLI's explicit active-action cleanup. Other
+                        // inbound references are rejected by candidate validation.
+                        if candidate.defaults.activeAction == name {
+                            candidate.defaults.activeAction = ""
+                        }
                     }
-                    do {
-                        try configMgr.saveConfig()
-                        configMgr.onConfigChanged?(nil)
-                        response = "\(actionType.capitalized) action '\(name)' removed"
-                    } catch {
-                        response = "Failed to save after removing '\(name)': \(error.localizedDescription)"
-                    }
-                } else {
-                    response = "Action '\(name)' not found"
+                    response = "\(actionType.capitalized) action '\(name)' removed"
+                } catch {
+                    response = "Failed to remove '\(name)': \(error.localizedDescription)"
                 }
                 _ = sendResponse(response, to: clientSocket)
                 
@@ -4048,6 +4175,33 @@ class SocketCommunication {
                 }
                 _ = sendResponse(response, to: clientSocket)
 
+            case .transcribe:
+                let arguments = commandMessage.arguments ?? [:]
+                guard Set(arguments.keys).isSubset(of: ["selector"]),
+                      arguments["selector"]?.isEmpty != true else {
+                    _ = sendResponse("ERROR: Invalid transcription request.", to: clientSocket)
+                    return
+                }
+                do {
+                    let watchPath = (configMgr.config.defaults.watch as NSString).expandingTildeInPath
+                    let recordings = URL(fileURLWithPath: watchPath, isDirectory: true)
+                        .appendingPathComponent("recordings", isDirectory: true)
+                    let audio = try TranscriptionRequest.resolve(arguments["selector"], recordingsDirectory: recordings)
+                    // Keep a separate descriptor until Launch Services responds.
+                    // The socket worker and main queue remain free during open.
+                    let replySocket = dup(clientSocket)
+                    guard replySocket >= 0 else {
+                        _ = sendResponse("ERROR: Failed to prepare transcription response.", to: clientSocket)
+                        return
+                    }
+                    var noSigPipe: Int32 = 1
+                    _ = setsockopt(replySocket, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+                    submitTranscription(audio, replySocket: replySocket)
+                } catch {
+                    logWarning("[Transcribe] Could not resolve the requested recording or audio file.")
+                    _ = sendResponse("ERROR: \(error.localizedDescription)", to: clientSocket)
+                }
+
             case .folderName:
                 let rawIndex = commandMessage.arguments?["index"] ?? "0"
                 guard let index = Int(rawIndex), index >= 0 else {
@@ -4097,37 +4251,57 @@ class SocketCommunication {
     }
 
     func sendCommand(_ command: Command, arguments: [String: String]? = nil) -> String? {
-        // Check if socket file exists first - if not, no point in trying to connect
-        guard FileManager.default.fileExists(atPath: socketPath) else {
-            // Only return a simple failure message, no logging
+        switch UnixSocketConnectionProbe.connect(path: socketPath) {
+        case .connected(let clientSocket):
+            defer { close(clientSocket) }
+            return exchangeCommand(command, arguments: arguments, on: clientSocket)
+        case .socketCreationFailed(let code):
+            return "Failed to create socket: \(code)"
+        case .missing, .notOwnedSocket, .inspectionFailed, .connectionFailed:
+            // Preserve the existing quick-command behavior for unavailable
+            // sockets. The editor-port status probe keeps the exact failure
+            // reason when deciding whether a local preference write is safe.
             return nil
         }
-        
+    }
+
+    /// A missing endpoint or ECONNREFUSED on an owned socket proves that no
+    /// daemon is listening. Other failures can mean a live but unhealthy
+    /// daemon, so callers must not fall back to writing a local preference.
+    func probeDaemonStatus() -> DaemonStatusProbeResult {
+        switch UnixSocketConnectionProbe.connect(path: socketPath) {
+        case .missing:
+            return .stopped
+        case .connectionFailed(let code) where code == ECONNREFUSED:
+            return .stopped
+        case .connectionFailed(let code):
+            return .ambiguous("Could not connect to the owned daemon socket (errno \(code)).")
+        case .notOwnedSocket:
+            return .ambiguous("The daemon socket path exists but is not an owned Unix socket.")
+        case .inspectionFailed(let code):
+            return .ambiguous("Could not inspect the daemon socket (errno \(code)).")
+        case .socketCreationFailed(let code):
+            return .ambiguous("Could not create a daemon status socket (errno \(code)).")
+        case .connected(let clientSocket):
+            defer { close(clientSocket) }
+            guard let response = exchangeCommand(.status, arguments: nil, on: clientSocket) else {
+                return .ambiguous("The daemon socket connected but did not return a status response.")
+            }
+            guard response.hasPrefix("Macrowhisper version:") && response.contains("\nSocket path: ") else {
+                return .ambiguous("The daemon socket returned an unexpected status response.")
+            }
+            return .running
+        }
+    }
+
+    private func exchangeCommand(
+        _ command: Command,
+        arguments: [String: String]?,
+        on clientSocket: Int32
+    ) -> String? {
         let message = CommandMessage(command: command, arguments: arguments)
         guard let data = try? JSONEncoder().encode(message) else { return "Failed to encode command" }
-        
-        let clientSocket = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard clientSocket >= 0 else { return "Failed to create socket: \(errno)" }
-        defer { close(clientSocket) }
-        
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let pathLength = min(socketPath.utf8.count, Int(UNIX_PATH_MAX) - 1)
-        _ = withUnsafeMutablePointer(to: &addr.sun_path.0) { ptr in
-            socketPath.withCString { strncpy(ptr, $0, pathLength) }
-        }
-        
-        // Try to connect - but don't spam warnings if it fails
-        let addrSize = socklen_t(MemoryLayout<sockaddr_un>.size)
-        let connectResult = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(clientSocket, $0, addrSize) }
-        }
-        
-        guard connectResult == 0 else {
-            // Simply return nil if connection fails - no scary messages
-            return nil
-        }
-        
+
         // Only log for debugging commands or when explicitly needed for troubleshooting
         let debugCommands: [Command] = [.debug, .versionState, .versionClear, .forceUpdateCheck]
         if debugCommands.contains(command) {

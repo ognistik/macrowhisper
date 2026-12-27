@@ -43,6 +43,52 @@ manual runtime tests. The package has no test target. The focused regression
 runners in `src/Tests/` remain separate standalone binaries and are compiled
 with `swiftc` as listed below.
 
+### Local configuration editor
+
+The editor has two deliberately separate modes. A browser opened by
+`macrowhisper --editor` or by a URL printed with `--editor url` connects to the
+daemon and writes the canonical JSON file through authenticated, revision-checked transactions. The
+connected scope covers Defaults and all five action types. The standalone Vite
+preview is fixture-backed. The [user editor guide](../editor.md)
+covers the workflow and [prototype guide](web-editor-prototype.md) covers the
+synthetic preview.
+
+The preferred listener port is a user-defaults setting, not a configuration
+field. `--editor port <port>` and `--editor port reset` use same-user socket
+commands to rebind a running listener after accepted HTTP requests drain;
+`--editor port` (`-ep`) reports both preference and actual address. Do not run
+those commands against the user's active service during isolated verification.
+Editor availability is a separate user-defaults preference, enabled by default.
+`--editor disable` drains accepted requests, closes only the editor listener,
+and invalidates editor credentials; `--editor enable` reopens it using the saved
+port. `--editor status` reports the preference and listener address. These
+commands also save the next-start choice when no daemon is running. The
+`editor-access-cli`, `editor-port-cli`, `editor-server`, and `userdefaults-editor-pins`
+standalone runners below cover CLI routing and output with mocks, listener
+fallback and rollback, disable/re-enable behavior, idle session extension,
+parsing, persistence, and reset
+without changing the active service or user defaults.
+
+For frontend development, install the pinned Node dependencies and build the
+static output into `.build/editor`:
+
+```bash
+npm --prefix editor ci
+npm --prefix editor test
+npm --prefix editor run build
+```
+
+Use `swift build --package-path src --scratch-path .build/swiftpm` to keep
+editor-branch compile products under the root `.build/` directory. Node is a
+build dependency only; the daemon serves the bundled output and does not run a
+Vite development server.
+
+The daemon checks `index.html` and its referenced built assets before starting
+the editor listener, and checks again before issuing a fresh CLI link. A missing
+resource is reported through the daemon log and `--editor`/`--editor url`; it
+does not stop recording automation. Rebuild the frontend, then use
+`--editor enable` or restart the service to retry the listener.
+
 ### Signed Xcode build for manual testing
 
 The Xcode project signs local builds. Its Debug configuration uses the
@@ -66,22 +112,67 @@ if [ -x "$LOCAL_BINARY" ]; then
 fi
 ```
 
-Build the signed Release binary into the stable local derived-data directory:
+Build the frontend before the signed Xcode build. The Xcode target has a build
+phase that copies `.build/editor` beside the signed local binary, so a missing
+frontend build is a build error rather than a partially packaged editor:
 
 ```bash
+npm --prefix editor ci
+npm --prefix editor run build
 xcodebuild -project src/macrowhisper.xcodeproj -scheme macrowhisper -configuration Release -derivedDataPath .build/local-xcode build
 cp src/macrowhisper-schema.json .build/local-xcode/Build/Products/Release/
 ```
 
+The exact manual-test resources are:
+
+```text
+.build/local-xcode/Build/Products/Release/macrowhisper
+.build/local-xcode/Build/Products/Release/macrowhisper-schema.json
+.build/local-xcode/Build/Products/Release/editor/index.html
+.build/local-xcode/Build/Products/Release/editor/assets/...
+```
+
 Keep the matching schema beside the local binary so configuration creation and
-updates can discover it. `SchemaManager` uses local files and has no remote
+updates can discover it. `EditorResourceResolver` finds the editor directory
+beside this binary; `SchemaManager` uses the local schema and has no remote
 schema fallback.
+
+This is a manual-test build only. Building it does not install over Homebrew or
+the script-installed binary, change launchd, or start/modify a service. A
+connected runtime test cannot coexist with the normal singleton daemon. Record
+the current state, stop that daemon yourself, launch this exact binary in the
+foreground, then use another terminal to run its `--editor` command:
+
+```bash
+LOCAL_BINARY=".build/local-xcode/Build/Products/Release/macrowhisper"
+INSTALLED_BINARY="$(command -v macrowhisper)"
+"$INSTALLED_BINARY" --get-config
+"$INSTALLED_BINARY" --service-status
+"$INSTALLED_BINARY" --stop-service
+"$LOCAL_BINARY" --verbose
+# In another terminal, while the foreground daemon is running:
+"$LOCAL_BINARY" --editor
+```
+
+The foreground process uses the selected configuration and Unix socket.
+`--config` persists the normalized selection and is not an isolation switch.
+To roll back, stop the manual daemon with Control-C, restore a changed path with
+`"$INSTALLED_BINARY" --set-config '<recorded-path>'` (or use `--reset-config`
+only when the default path was the original selection), then run
+`"$INSTALLED_BINARY" --start-service` and verify
+`"$INSTALLED_BINARY" --service-status`. The build procedure itself leaves the
+installed files and saved configuration untouched; only the explicit manual
+runtime sequence above stops and restarts the service.
 
 Verify the identity and signature before launching it:
 
 ```bash
 LOCAL_BINARY=".build/local-xcode/Build/Products/Release/macrowhisper"
+LOCAL_EDITOR_DIR=".build/local-xcode/Build/Products/Release/editor"
 test -x "$LOCAL_BINARY"
+test -f "$LOCAL_EDITOR_DIR/index.html"
+test -d "$LOCAL_EDITOR_DIR/assets"
+test -n "$(find "$LOCAL_EDITOR_DIR/assets" -type f -print -quit)"
 codesign -d -r- "$LOCAL_BINARY" 2>&1
 codesign --display --verbose=4 "$LOCAL_BINARY" 2>&1 | grep -E 'Identifier=|TeamIdentifier=|Authority='
 codesign --verify --strict --verbose=2 "$LOCAL_BINARY"
@@ -181,10 +272,20 @@ The compile inputs and runner names are:
 | `cli-clipboard-chain-state` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/Tests/CLIClipboardChainStateRegression.swift` |
 | `defaults-watch` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/Tests/DefaultsWatchRegression.swift` |
 | `config-watcher-lifecycle` | `src/macrowhisper/Watcher/ConfigChangeWatcher.swift` + `src/Tests/ConfigChangeWatcherLifecycleRegression.swift` |
-| `configuration-v3-migration` | Add `-D CONFIGURATION_V3_TESTING`; compile `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/Tests/ConfigurationV3MigrationTestStubs.swift` + `src/Tests/ConfigurationV3MigrationRegression.swift` |
-| `action-chain-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/ActionChainValidationRegression.swift` |
-| `input-condition-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/InputConditionValidationRegression.swift` |
-| `recording-reference-selection` | `src/macrowhisper/Utils/RecordingReferenceResolver.swift` + `src/macrowhisper/Utils/RecordingMetadataSettlePolicy.swift` + `src/Tests/RecordingReferenceSelectionRegression.swift` (the runner supplies its manager/watcher stubs) |
+| `configuration-transactions` | Add `-D CONFIGURATION_TRANSACTION_TESTING`; compile `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationTransactionTestStubs.swift` + `src/Tests/ConfigurationTransactionRegression.swift` |
+| `configuration-v3-migration` | Add `-D CONFIGURATION_TRANSACTION_TESTING`; compile `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationTransactionTestStubs.swift` + `src/Tests/ConfigurationV3MigrationRegression.swift` |
+| `editor-server` | Add `-D CONFIGURATION_TRANSACTION_TESTING`; compile `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationTransactionTestStubs.swift` + `src/macrowhisper/Networking/EditorServer.swift` + `src/Tests/EditorServerRegression.swift` |
+| `unix-socket-connection-probe` | `src/macrowhisper/Networking/UnixSocketConnectionProbe.swift` + `src/Tests/UnixSocketConnectionProbeRegression.swift` |
+| `userdefaults-editor-pins` | `src/macrowhisper/Utils/UserDefaultsManager.swift` + `src/Tests/UserDefaultsEditorPinsRegression.swift`; also covers editor-port preference and quick-command parsing |
+| `editor-port-cli` | `src/macrowhisper/Utils/UserDefaultsManager.swift` + `src/macrowhisper/Utils/EditorPortCLI.swift` + `src/Tests/EditorPortCLIRegression.swift`; uses in-memory preference and daemon mocks |
+| `editor-access-cli` | `src/macrowhisper/Utils/UserDefaultsManager.swift` + `src/macrowhisper/Utils/EditorPortCLI.swift` + `src/macrowhisper/Utils/EditorAccessCLI.swift` + `src/Tests/EditorAccessCLIRegression.swift`; uses in-memory preference and daemon mocks |
+| `editor-command-cli` | `src/macrowhisper/Utils/EditorCommandCLI.swift` + `src/Tests/EditorCommandCLIRegression.swift`; covers editor opening and authenticated URL flags |
+| `action-chain-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/ActionChainValidationRegression.swift` |
+| `input-condition-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/InputConditionValidationRegression.swift` |
+| `superwhisper-import-lookup` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Utils/SuperwhisperImportLookup.swift` + `src/Tests/SuperwhisperImportLookupRegression.swift` |
+| `realtime-import-monitor` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Utils/SuperwhisperImportLookup.swift` + `src/macrowhisper/Utils/RealtimeImportMonitor.swift` + `src/Tests/RealtimeImportMonitorRegression.swift` |
+| `transcription-request` | `src/macrowhisper/Utils/TranscriptionRequest.swift` + `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Utils/SuperwhisperImportLookup.swift` + `src/macrowhisper/Utils/RecordingReferenceResolver.swift` + `src/macrowhisper/Utils/RecordingMetadataSettlePolicy.swift` + `src/Tests/TranscriptionRequestRegression.swift` |
+| `recording-reference-selection` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Utils/SuperwhisperImportLookup.swift` + `src/macrowhisper/Utils/RecordingReferenceResolver.swift` + `src/macrowhisper/Utils/RecordingMetadataSettlePolicy.swift` + `src/Tests/RecordingReferenceSelectionRegression.swift` (the runner supplies its manager/watcher stubs) |
 | `recording-audio-files` | `src/macrowhisper/Utils/RecordingAudioFiles.swift` + `src/Tests/RecordingAudioFilesRegression.swift` |
 | `recording-metadata-settle-policy` | `src/macrowhisper/Utils/RecordingMetadataSettlePolicy.swift` + `src/Tests/RecordingMetadataSettlePolicyRegression.swift` |
 | `sim-return-behavior` | `src/macrowhisper/Utils/SimReturnBehavior.swift` + `src/Tests/SimReturnBehaviorRegression.swift` |
@@ -194,10 +295,10 @@ The compile inputs and runner names are:
 | `accessibility-focus-policy` | `src/macrowhisper/Utils/AccessibilityFocusPolicy.swift` + `src/Tests/AccessibilityFocusPolicyRegression.swift` |
 | `paste-diagnostics` | `src/macrowhisper/Utils/PasteDiagnostics.swift` + `src/Tests/PasteDiagnosticsRegression.swift` |
 | `browser-url-normalization` | `src/macrowhisper/Utils/BrowserURLNormalization.swift` + `src/Tests/BrowserURLNormalizationRegression.swift` |
-| `trigger-voice-suffix` | `src/macrowhisper/Utils/TriggerEvaluator.swift` + `src/Tests/TriggerEvaluatorUrlMatchingTestStubs.swift` + `src/Tests/TriggerVoiceSuffixRegression.swift` |
 | `trigger-priority` | `src/macrowhisper/Utils/TriggerEvaluator.swift` + `src/Tests/TriggerEvaluatorUrlMatchingTestStubs.swift` + `src/Tests/TriggerPriorityRegression.swift` |
 | `trigger-url-matching` | `src/macrowhisper/Utils/TriggerEvaluator.swift` + `src/Tests/TriggerEvaluatorUrlMatchingTestStubs.swift` + `src/Tests/TriggerUrlMatchingRegression.swift` |
-| `trigger-logic-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/TriggerLogicValidationRegression.swift` |
+| `trigger-voice-suffix` | `src/macrowhisper/Utils/TriggerEvaluator.swift` + `src/Tests/TriggerEvaluatorUrlMatchingTestStubs.swift` + `src/Tests/TriggerVoiceSuffixRegression.swift` |
+| `trigger-logic-validation` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Config/ConfigurationManager.swift` + `src/macrowhisper/Config/ConfigurationTransaction.swift` + `src/Tests/ConfigurationValidationTestStubs.swift` + `src/Tests/TriggerLogicValidationRegression.swift` |
 | `placeholder-regex-pipeline` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Utils/ShellUtils.swift` + `src/macrowhisper/Utils/ClipboardMarkerAlignment.swift` + `src/macrowhisper/Utils/ClipboardMarkerPlan.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/Placeholders.swift` + `src/Tests/PlaceholderPipelineTestStubs.swift` + `src/Tests/PlaceholderRegexPipelineRegression.swift` |
 | `placeholder-migration-compatibility` | `src/macrowhisper/Config/AppConfiguration.swift` + `src/macrowhisper/Utils/ShellUtils.swift` + `src/macrowhisper/Utils/ClipboardMarkerAlignment.swift` + `src/macrowhisper/Utils/ClipboardMarkerPlan.swift` + `src/macrowhisper/Utils/ClipboardContextFormatting.swift` + `src/macrowhisper/Utils/Placeholders.swift` + `src/Tests/PlaceholderPipelineTestStubs.swift` + `src/Tests/PlaceholderMigrationCompatibilityRegression.swift` |
 | `app-vocabulary-extraction` | `src/macrowhisper/Utils/AppVocabulary.swift` + `src/Tests/AppVocabularyTestStubs.swift` + `src/Tests/AppVocabularyExtractionRegression.swift` |
@@ -212,6 +313,11 @@ The compile inputs and runner names are:
 | `superwhisper-folder-recovery` | `src/macrowhisper/Watcher/SuperwhisperFolderWatcher.swift` + `src/Tests/SuperwhisperFolderWatcherRecoveryRegression.swift` |
 | `update-check-result` | `src/macrowhisper/Networking/UpdateCheckResult.swift` + `src/Tests/UpdateCheckResultRegression.swift` |
 | `logger-concurrency` | `src/macrowhisper/Utils/Logger.swift` + `src/Tests/LoggerConcurrencyRegression.swift` |
+
+The `placeholder-migration-compatibility` runner compares all five action types
+against captured pre-v3 output. Both placeholder runners compile the production
+newline decoder and escape functions. The `configuration-transactions` runner
+also checks upgrades and backup behavior against temporary configuration files.
 
 The `logger-concurrency` runner writes to temporary directories from concurrent
 threads, logger instances, and child processes. It checks record integrity and
@@ -241,14 +347,6 @@ logging, and accessibility probes; it does not post real key events or write to
 the system clipboard. It also checks that delayed observations retain their
 state after the insertion caller returns and release bounded admission afterward.
 
-The `configuration-v3-migration` runner exercises production migration and
-newline helpers against temporary files, including legacy runtime parity,
-sequential backups, symlinks, backup failures, concurrent edits, and invalid or
-future configuration preservation. Its stubs keep user preferences and the
-running daemon untouched. `placeholder-migration-compatibility` locks in action
-outputs captured from the pre-v3 runtime across all five action types. Both
-placeholder runners compile the production newline decoder and escaping code.
-
 The `recording-reference-selection` runner also covers implicit meeting
 exclusion, including case and surrounding-whitespace normalization.
 
@@ -259,6 +357,7 @@ follows (repeat the same pattern for the other rows):
 swiftc -parse-as-library \
   src/macrowhisper/Config/AppConfiguration.swift \
   src/macrowhisper/Config/ConfigurationManager.swift \
+  src/macrowhisper/Config/ConfigurationTransaction.swift \
   src/Tests/ConfigurationValidationTestStubs.swift \
   src/Tests/InputConditionValidationRegression.swift \
   -o .build/regressions/input-condition-validation
@@ -274,6 +373,19 @@ swiftc -parse-as-library \
   src/Tests/ClipboardTransientActivityRegression.swift \
   -o .build/regressions/clipboard-transient-activity
 .build/regressions/clipboard-transient-activity
+
+swiftc -parse-as-library \
+  src/macrowhisper/Utils/UserDefaultsManager.swift \
+  src/macrowhisper/Utils/EditorPortCLI.swift \
+  src/Tests/EditorPortCLIRegression.swift \
+  -o .build/regressions/editor-port-cli
+.build/regressions/editor-port-cli
+
+swiftc -parse-as-library \
+  src/macrowhisper/Utils/EditorCommandCLI.swift \
+  src/Tests/EditorCommandCLIRegression.swift \
+  -o .build/regressions/editor-command-cli
+.build/regressions/editor-command-cli
 ```
 
 ### Testing Insert `inputCondition`
@@ -382,7 +494,7 @@ catalog. These examples highlight context sources relevant to runtime work.
 - `{{selectedText}}` - Gets selected text with action-type escaping
 - `{{json:selectedText}}` - Gets selected text with JSON escaping
 - `{{raw:selectedText}}` - Gets selected text with no escaping
-- `{{selectedText||\\n||newline}}` - Gets selected text and replaces newlines
+- `{{selectedText||\n||newline}}` - Gets selected text and replaces newlines
 - `{{clipboardContext}}` - Selected or stacked text from eligible clipboard operations during recording
 - `{{appContext}}` - Structured app context (app name, window, URL, input content)
 - `{{appVocabulary}}` - Comma-separated app vocabulary terms (names, nouns, identifiers)

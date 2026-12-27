@@ -30,7 +30,12 @@ brew install ognistik/formulae/macrowhisper
 curl -L https://raw.githubusercontent.com/ognistik/macrowhisper/main/scripts/install.sh | sudo sh
 ```
 
-The script installs the prebuilt release specified in the script and its JSON schema after checking the archive's SHA-256 hash. The release process updates that version and hash. It installs to `/usr/local/bin` by default; pass an absolute directory as the script argument when you need another location.
+The script installs the prebuilt release specified in the script after checking
+the archive's SHA-256 hash. It installs the binary to `/usr/local/bin` by
+default and the schema plus local editor resources to
+`/usr/local/share/macrowhisper`; pass an absolute directory as the script
+argument when you need another prefix. The release process updates the version
+and hash in the installer.
 
 ## First use
 
@@ -63,25 +68,56 @@ macrowhisper --service-status
 
 `--reveal-config` creates the file when it does not exist and opens it in Finder. The default path is `~/.config/macrowhisper/macrowhisper.json`. A generated configuration creates an `autoPaste` insert and uses it as `defaults.activeAction`, so you can dictate into a normal text field immediately after granting Accessibility permission and starting the service.
 
-The background service runs a copy of the executable in `~/Library/Application Support/Macrowhisper/runtime/bin/`. If macOS asks for Accessibility access, authorize that copy. After upgrading an existing installation, run `macrowhisper --restart-service` to refresh the service copy. macOS may ask you to authorize the new path once.
+The background service runs a copy of the executable in `~/Library/Application Support/Macrowhisper/runtime/bin/`. Installing or starting the managed service requires the project’s signed executable. If macOS asks for Accessibility access, authorize the service copy. After upgrading an existing installation, run `macrowhisper --restart-service` to refresh it. macOS may ask you to authorize the new path once.
 
 The generated `defaults.watch` value follows Superwhisper's configured folder when it can read that setting. A fresh installation normally uses `~/superwhisper`; existing `~/Documents/superwhisper` and custom locations are supported. The value is the Superwhisper folder containing `recordings`, rather than the `recordings` directory itself.
 
 If the recording window does not close reliably, try a small `defaults.actionDelay` such as `0.05` to `0.2` seconds.
 
+Once the service is running, you can edit the live configuration in a local
+browser:
+
+```bash
+macrowhisper -e             # open and authenticate the editor in the default browser
+macrowhisper -eu            # print a fresh link for another browser
+macrowhisper --editor status
+macrowhisper --editor disable
+macrowhisper --editor enable
+macrowhisper --editor port  # show preferred and actual bound port
+macrowhisper --editor port 5200
+macrowhisper --editor port reset
+```
+
+Editor hosting is enabled by default. `--editor status` reports its state;
+`--editor disable` stops the local HTTP listener, and `--editor enable` starts
+it again. This preference is stored in macOS user defaults and applies across
+all configuration paths. A running daemon applies a change immediately without
+restarting recording automation; when the daemon is stopped, the saved choice
+is used on its next start. Disabling the editor invalidates its browser
+credentials after accepted requests finish. If one does not finish in time,
+the command reports failure and leaves hosting enabled so drafts remain
+recoverable. While disabled, `-e` and `-eu` report that editor hosting is
+disabled.
+
+The editor is bound to `127.0.0.1` when enabled and writes Defaults, Inserts,
+URLs, Shortcuts, Shell, and AppleScript actions. The separate Vite preview
+uses synthetic fixtures and never writes the configuration file.
+See the [local configuration editor guide](docs/editor.md) for sessions,
+conflicts, invalid files, the complete scope, and advanced port commands.
+A new browser tab needs a fresh `-e` or `-eu` link. `-e` aliases `--editor`;
+`-eu` prints the same credential-bearing URL as `--editor url`. `--editor port`
+and `-ep` show the preferred and actual bound port; `--editor port <number>`
+changes the preference, and `--editor port reset` restores the built-in port
+49172.
+
 ## Configuration
 
 `configVersion: 3` is the current configuration format. It keeps version 2's
-inheritance rules (`null` inherits defaults and `""` means intentionally empty)
-and makes Insert escaping unambiguous: Macrowhisper syntax
+inheritance rules and makes Insert escaping unambiguous: Macrowhisper syntax
 uses `\n` for a line break and `\\n` for the literal characters `\n`. Because the
 configuration is JSON, those same values appear in the file as `\\n` and
 `\\\\n`. The generated `$schema` reference is managed automatically when a local
-schema is available. Version 1 and 2 files migrate automatically when
-`defaults.autoUpdateConfig` is enabled, with a backup before each version change.
-Startup also sorts settings alphabetically within `defaults` and each action and adds missing clipboard settings to current-version files without changing existing values or creating a backup. Set it to `false` to keep the existing file and run `--update-config` later.
-Before using CLI commands that save changes to an older configuration, migrate
-it with `--update-config`; ordinary action execution continues to work.
+schema is available.
 
 To use a different configuration location, pass a file or directory. A directory receives the default filename `macrowhisper.json`:
 
@@ -95,7 +131,8 @@ macrowhisper --reset-config
 
 After editing, validate the file. `--update-config` migrates older files through
 each configuration version, adds missing clipboard settings, and sorts settings
-alphabetically within `defaults` and each action.
+alphabetically within `defaults` and each action. Each version upgrade keeps
+an immutable backup; ordinary saves and current-version updates create none.
 
 ```bash
 macrowhisper --validate-config
@@ -143,7 +180,10 @@ The first applicable level wins. Trigger matches are ranked by voice, Superwhisp
 
 ## Essential commands
 
-Configuration and service commands do not require a running daemon:
+Configuration and service commands do not require a running daemon. Opening
+the editor with `--editor` or `--editor url` requires one. Editor status,
+enable, disable, and port preferences can also be managed while the daemon is
+stopped.
 
 ```bash
 macrowhisper --help
@@ -154,6 +194,14 @@ macrowhisper --update-config
 macrowhisper --start-service
 macrowhisper --service-status
 macrowhisper --restart-service
+macrowhisper --editor
+macrowhisper --editor url
+macrowhisper --editor status
+macrowhisper --editor disable
+macrowhisper --editor enable
+macrowhisper --editor port
+macrowhisper --editor port <number>
+macrowhisper --editor port reset
 ```
 
 Runtime and action commands use the running service:
@@ -167,6 +215,7 @@ macrowhisper --get-action [name]
 macrowhisper --copy-action <name>
 macrowhisper --exec-action <name>
 macrowhisper --run-auto
+macrowhisper --transcribe            # transcribe the latest available audio again
 macrowhisper --schedule-action <name> # use an action for the next session
 macrowhisper --schedule-action       # cancel the scheduled action
 macrowhisper --auto-return true       # enable one-shot Return behavior
@@ -174,6 +223,14 @@ macrowhisper --mute-triggers 10m     # mute triggers temporarily
 ```
 
 `--exec-action`, `--run-auto`, and `--copy-action` use the latest valid result by default. Use `--meta` to target a recording folder, folder path, or compatible JSON file; the [CLI reference](docs/cli-reference.md) covers those forms and the full command set.
+
+With the service running, use [`--transcribe`](docs/cli-reference.md#transcribe-audio) alone, with a recording index or folder, or with an audio path such as `~/Desktop/interview.mp3`. It opens the audio directly in Superwhisper without requiring its CLI.
+
+The local configuration editor connects to the running daemon through a fresh
+same-user authenticated link. Defaults and all five action types are editable.
+See the [editor guide](docs/editor.md) for the live workflow
+and the [prototype guide](docs/development/web-editor-prototype.md) to review
+the synthetic fixtures without a daemon.
 
 ## Documentation
 

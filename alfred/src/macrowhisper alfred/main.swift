@@ -5,6 +5,7 @@
 //  Created by Robert J. P. Oberg  on 8/7/25.
 //
 
+import AppKit
 import Foundation
 
 // MARK: - Alfred env inputs
@@ -19,11 +20,13 @@ enum EnvKeys {
     static let dictateMode = "dictateMode"
     static let kmMacro = "kmMacro"
     static let debugKM = "debugKM"
+    static let notifications = "notifications"
 }
 
 enum OutputVarKeys {
     static let pressMods = "pressMods"
     static let theAction = "theAction"
+    static let utilityAction = "utilityAction"
 }
 
 private let typeFilterPrefix: String = "@"
@@ -35,6 +38,18 @@ struct CLI {
     static var query: String = queryFull
 
     static func run() -> Never {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--utility" {
+            executeUtility(CommandLine.arguments[2])
+        }
+
+        if let selectedUtility = Workflow.Env.environment[OutputVarKeys.utilityAction] {
+            executeUtility(selectedUtility)
+        }
+
+        if queryFull.hasPrefix(":") {
+            Workflow.return(utilityResponse(query: String(queryFull.dropFirst())))
+        }
+
         guard let configPath: String = Workflow.Env.environment[EnvKeys.configPath]?.trimmed, !configPath.isEmpty else {
             Workflow.quit("Missing 'configPath' variable from Alfred.")
         }
@@ -272,6 +287,173 @@ struct CLI {
     }
 }
 
+// MARK: - Tools menu
+
+private enum UtilityAction: String {
+    case openEditor = "open-editor"
+    case copyEditorLink = "copy-editor-link"
+    case revealConfiguration = "reveal-configuration"
+    case startService = "start-service"
+    case stopService = "stop-service"
+    case restartService = "restart-service"
+}
+
+private enum DaemonAvailability: Equatable {
+    case running, stopped, unknown
+}
+
+private struct UtilityStatus {
+    let daemon: DaemonAvailability
+    let serviceLoaded: Bool
+
+    init(cliPath: String) {
+        let service = ProcessRunner.capture(
+            executable: "/bin/launchctl",
+            arguments: ["list", "com.aft.macrowhisper"]
+        )
+        serviceLoaded = service.status == 0
+        let result = ProcessRunner.capture(executable: cliPath, arguments: ["--editor", "status"])
+        guard result.status == 0 else {
+            daemon = .unknown
+            return
+        }
+        if result.output.contains("(saved; daemon is not running)") {
+            daemon = .stopped
+        } else if result.output.contains("Editor listener: running") ||
+                    result.output.contains("Editor listener: stopped") {
+            daemon = .running
+        } else {
+            daemon = .unknown
+        }
+    }
+}
+
+private func utilityResponse(query: String) -> Response {
+    let term = query.trimmed
+    var items: [Item] = []
+
+    func add(_ action: UtilityAction, title: String, subtitle: String, aliases: String = "") {
+        let searchable = "\(title) \(aliases)"
+        guard term.isEmpty || searchable.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) != nil else {
+            return
+        }
+        var item = Item(title: title)
+        item.uid = "tool::\(action.rawValue)"
+        item.subtitle = subtitle
+        item.arg = .string("")
+        item.variables = .nested([OutputVarKeys.utilityAction: .string(action.rawValue)])
+        item.cmd = .suppressed
+        item.alt = .suppressed
+        item.ctrl = .suppressed
+        item.shift = .suppressed
+        item.fn = .suppressed
+        item.cmdalt = .suppressed
+        item.cmdshift = .suppressed
+        item.altshift = .suppressed
+        item.ctrlshift = .suppressed
+        items.append(item)
+    }
+
+    add(.openEditor, title: "Open Editor", subtitle: "Open a fresh editor session in your browser", aliases: "browser")
+    add(.copyEditorLink, title: "Copy Editor Link", subtitle: "Copy a fresh, one-use link", aliases: "url")
+    add(.revealConfiguration, title: "Reveal Configuration", subtitle: "Show Macrowhisper's configuration in Finder", aliases: "config finder")
+    add(.startService, title: "Start Service", subtitle: "Start Macrowhisper in the background")
+    add(.restartService, title: "Restart Service", subtitle: "Restart Macrowhisper's background service")
+    add(.stopService, title: "Stop Service", subtitle: "Stop Macrowhisper")
+    if items.isEmpty {
+        var empty = Item(title: "No matching tools")
+        empty.valid = false
+        items.append(empty)
+    }
+    return Response(items: items)
+}
+
+private func utilityFeedback(
+    _ title: String,
+    _ detail: String = "",
+    failed: Bool = false,
+    notify: Bool = true
+) -> Never {
+    let notificationsEnabled = Workflow.Env.environment[EnvKeys.notifications].map {
+        ["true", "1", "yes", "y", "on"].contains($0.trimmed.lowercased())
+    } ?? true
+    if notify && notificationsEnabled && Workflow.Env.workflowBundleID != nil {
+        let message = detail.isEmpty ? title : String(detail.replacingOccurrences(of: "\n", with: " ").prefix(180))
+        let script = "on run argv\n display notification (item 2 of argv) with title \"Macrowhisper\" subtitle (item 1 of argv)\nend run"
+        _ = ProcessRunner.capture(executable: "/usr/bin/osascript", arguments: ["-e", script, title, message])
+    }
+    if failed {
+        Workflow.quit(title, detail)
+    }
+    Workflow.info(title, detail)
+}
+
+private func executeUtility(_ rawAction: String) -> Never {
+    guard let action = UtilityAction(rawValue: rawAction) else {
+        utilityFeedback("Unknown Macrowhisper tool", rawAction, failed: true)
+    }
+    guard let cliPath = ProcessRunner.which("macrowhisper") else {
+        utilityFeedback("Macrowhisper CLI not found", "Install it or make it available on Alfred's PATH.", failed: true)
+    }
+    let arguments: [String]
+    let successTitle: String
+    switch action {
+    case .openEditor, .copyEditorLink:
+        arguments = action == .openEditor ? ["--editor"] : ["--editor", "url"]
+        successTitle = action == .openEditor ? "Editor opened" : "Editor link copied"
+    case .revealConfiguration:
+        arguments = ["--reveal-config"]
+        successTitle = "Configuration revealed"
+    case .startService:
+        let status = UtilityStatus(cliPath: cliPath)
+        if status.daemon == .running {
+            utilityFeedback("Macrowhisper is already running")
+        }
+        if status.serviceLoaded {
+            utilityFeedback("Service already loaded", "Choose Restart Service if Macrowhisper is not responding.")
+        }
+        guard status.daemon == .stopped else {
+            utilityFeedback("Could not confirm Macrowhisper is stopped", "Check the service status and try again.", failed: true)
+        }
+        arguments = ["--start-service"]
+        successTitle = "Service started"
+    case .stopService:
+        let status = UtilityStatus(cliPath: cliPath)
+        if status.daemon == .stopped && !status.serviceLoaded {
+            utilityFeedback("Macrowhisper is already stopped")
+        }
+        if status.daemon == .unknown && !status.serviceLoaded {
+            utilityFeedback("Could not confirm Macrowhisper is running", "Check the service status and try again.", failed: true)
+        }
+        arguments = ["--stop-service"]
+        successTitle = "Macrowhisper stopped"
+    case .restartService:
+        let status = UtilityStatus(cliPath: cliPath)
+        guard status.serviceLoaded else {
+            utilityFeedback("Service is not loaded", "Choose Start Service to run Macrowhisper in the background.", failed: true)
+        }
+        arguments = ["--restart-service"]
+        successTitle = "Service restarted"
+    }
+
+    let result = ProcessRunner.capture(executable: cliPath, arguments: arguments)
+    guard result.status == 0 else {
+        let detail = result.output.isEmpty ? "The command failed. Check the Alfred debugger for details." : result.output
+        utilityFeedback("Macrowhisper command failed", detail, failed: true)
+    }
+    if action == .copyEditorLink {
+        let link = result.output
+        guard let url = URL(string: link), url.scheme == "http", url.host == "127.0.0.1" else {
+            utilityFeedback("Could not copy editor link", "The CLI did not return a valid local editor link.", failed: true)
+        }
+        NSPasteboard.general.clearContents()
+        guard NSPasteboard.general.setString(link, forType: .string) else {
+            utilityFeedback("Could not copy editor link", "Request a new link and try again.", failed: true)
+        }
+    }
+    utilityFeedback(successTitle, notify: action != .openEditor && action != .revealConfiguration)
+}
+
 // MARK: - Selection Execution
 
 private enum SelectionLabel: String {
@@ -352,4 +534,3 @@ private func executeSelectionIfApplicable() -> Bool {
 }
 
 CLI.run()
-

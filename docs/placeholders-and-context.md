@@ -12,8 +12,7 @@ This is one of the most powerful parts of Macrowhisper.
 
 For each action payload, Macrowhisper processes values in this order:
 
-1. Decode Insert action text; for other action types, decode newline escapes
-   only inside complete placeholder replacement values.
+1. Parse placeholder structure and decode its versioned argument escapes.
 2. Extract requested XML tag content and remove those blocks from the selected Superwhisper result.
 3. Resolve each placeholder value, then apply its transform and ordered regex replacements.
 4. Apply escaping rules based on action type.
@@ -72,7 +71,7 @@ Supported formats:
 - `{{json:xml:tagName}}`
 - `{{raw:xml:tagName}}`
 
-XML values support the same transform and regex suffixes as other placeholders:
+XML values support the same transform and regex suffixes as other placeholders. Macrowhisper applies them to the extracted tag content before escaping the result:
 
 - `{{xml:tagName::trim}}`
 - `{{xml:tagName::uppercase||\s+|| }}`
@@ -84,7 +83,7 @@ Behavior:
 - if the tag exists, Macrowhisper inserts the content
 - if the tag is empty or missing, the placeholder becomes empty
 - extracted XML blocks are removed from whichever source was used before `{{swResult}}`, `{{llmResult}}`, or `{{result}}` is finalized
-- transforms and regex replacements operate on extracted tag content before final action-specific, `json:`, or `raw:` escaping
+- transforms and regex replacements operate on the extracted tag content before final action-specific, `json:`, or `raw:` escaping
 - placeholder-looking text inside an extracted tag remains literal content; Macrowhisper does not expand it as another placeholder
 
 ### Metadata keys and paths
@@ -342,6 +341,13 @@ before URL encoding the placeholder value:
 "action": "mailto:team@example.com?subject={{swResult||^.*$||First line\\nSecond line}}"
 ```
 
+The editor shows a replacement line break as a real Return in **Replace with**
+and as `\n` in the URL field. Pressing Return or typing `\n` in the
+replacement inspector inserts a line break. A literal backslash+n is shown as
+`\\n`. On save, both Inserts and URLs use the v3 action syntax above. The
+resolved URL placeholder value is then URL-encoded; static URL text is never
+encoded or newline-decoded.
+
 Insert actions apply the v3 newline rule to the entire action, including
 ordinary payload text and placeholder arguments. The other action groups apply
 it only inside complete placeholder replacement values. Static URLs, Shortcut
@@ -349,15 +355,17 @@ names, and Shell or AppleScript code retain their literal text, including any
 `\n` they contain. Regex patterns retain their regex meaning; `\b`, for
 example, stays a word boundary.
 
-The resolved URL placeholder value is percent-encoded after transforms and
-regex replacements; static URL text keeps its configured spelling. A real
-line break in a replacement value is encoded as `%0A`.
+The URL field wraps long addresses without adding line breaks. A Return in
+static URL text or an incomplete placeholder is blocked; existing actual line
+breaks there cause a save error until repaired. A real line break inside a
+complete replacement is accepted and written using the canonical `\n` token.
 
 The version 2 to 3 migration preserves existing action results while rewriting
 replacement newline spellings to the v3 form. With automatic migration off,
 the same conversion runs in memory, leaving the version 2 file unchanged.
-An already-version-3 file keeps its action text on load and unrelated settings
-saves leave other actions alone.
+An already-version-3 file keeps its action text on load. Editing a replacement
+writes the canonical spelling; saving an unrelated setting leaves other
+actions alone.
 
 ### Prompt template for AI help
 

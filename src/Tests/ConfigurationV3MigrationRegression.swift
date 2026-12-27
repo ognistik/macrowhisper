@@ -348,11 +348,10 @@ private func testCurrentConfigSavePreservesUntouchedActions() throws {
         try write(original, to: path)
 
         let manager = ConfigurationManager(configPath: path)
-        var settingsOnlyEdit = manager.config
-        settingsOnlyEdit.defaults.activeAction = "insert"
-        settingsOnlyEdit.defaults.muteTriggers = true
-        manager.config = settingsOnlyEdit
-        try manager.saveConfig()
+        try manager.mutateConfiguration { settingsOnlyEdit in
+            settingsOnlyEdit.defaults.activeAction = "insert"
+            settingsOnlyEdit.defaults.muteTriggers = true
+        }
 
         var savedRoot = try rootObject(Data(contentsOf: URL(fileURLWithPath: path)))
         expect(actionValue(savedRoot, section: "inserts", name: "insert") == actions["insert"], "settings-only save must preserve untouched Insert action bytes as a string")
@@ -366,24 +365,23 @@ private func testCurrentConfigSavePreservesUntouchedActions() throws {
         let editedShortcut = "{{result||x||shortcut\r\nreplacement}}"
         let editedShell = "echo 12.34567\n{{result||x||shell\nreplacement}}"
         let editedAppleScript = "return {{result||x||apple\r\nreplacement}}"
-        var changedActions = manager.config
-        var insert = changedActions.inserts["insert"]!
-        insert.action = editedInsert
-        changedActions.inserts["insert"] = insert
-        var url = changedActions.urls["url"]!
-        url.action = editedURL
-        changedActions.urls["url"] = url
-        var shortcut = changedActions.shortcuts["shortcut"]!
-        shortcut.action = editedShortcut
-        changedActions.shortcuts["shortcut"] = shortcut
-        var shell = changedActions.scriptsShell["shell"]!
-        shell.action = editedShell
-        changedActions.scriptsShell["shell"] = shell
-        var appleScript = changedActions.scriptsAS["appleScript"]!
-        appleScript.action = editedAppleScript
-        changedActions.scriptsAS["appleScript"] = appleScript
-        manager.config = changedActions
-        try manager.saveConfig()
+        try manager.mutateConfiguration { changedActions in
+            var insert = changedActions.inserts["insert"]!
+            insert.action = editedInsert
+            changedActions.inserts["insert"] = insert
+            var url = changedActions.urls["url"]!
+            url.action = editedURL
+            changedActions.urls["url"] = url
+            var shortcut = changedActions.shortcuts["shortcut"]!
+            shortcut.action = editedShortcut
+            changedActions.shortcuts["shortcut"] = shortcut
+            var shell = changedActions.scriptsShell["shell"]!
+            shell.action = editedShell
+            changedActions.scriptsShell["shell"] = shell
+            var appleScript = changedActions.scriptsAS["appleScript"]!
+            appleScript.action = editedAppleScript
+            changedActions.scriptsAS["appleScript"] = appleScript
+        }
 
         savedRoot = try rootObject(Data(contentsOf: URL(fileURLWithPath: path)))
         let expectedInsert = "typed\\ninsert\r\\nline " + String(repeating: "\\", count: 2) + "x"
@@ -470,7 +468,6 @@ private func testRaceSymlinkAndInvalidPreservation() throws {
         try write(futureBytes, to: futurePath)
         let futureManager = ConfigurationManager(configPath: futurePath)
         expect(futureManager.migrateConfigurationIfNeeded() == .failed, "future version must fail closed")
-        futureManager.config = AppConfiguration.defaultConfig()
         do {
             try futureManager.saveConfig()
             fatalError("future config save should be refused")

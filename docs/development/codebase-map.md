@@ -28,7 +28,8 @@ src/
 │   ├── main.swift                        # Entry point, CLI parsing, daemon/bootstrap, watcher lifecycle
 │   ├── Config/
 │   │   ├── AppConfiguration.swift        # Codable config model, action definitions, configVersion 3
-│   │   └── ConfigurationManager.swift    # Loading, validation, migration, live reload, persistence
+│   │   ├── ConfigurationManager.swift    # Loading, validation, migration, live reload, transactions
+│   │   └── ConfigurationTransaction.swift # Structured edits, revisions, snapshots, stable errors
 │   ├── History/
 │   │   └── HistoryManager.swift          # Retention-based recordings cleanup
 │   ├── Watcher/
@@ -42,6 +43,9 @@ src/
 │   │   ├── Placeholders.swift            # Placeholder parsing, transforms, meta traversal
 │   │   ├── RecordingReferenceResolver.swift # Resolve current/previous recording folders for placeholders and CLI
 │   │   ├── RecordingMetadataSettlePolicy.swift # Realtime finalization and integrated S1 transcript grace
+│   │   ├── SuperwhisperImportLookup.swift # Optional read-only import flag lookup
+│   │   ├── RealtimeImportMonitor.swift    # Coalesced retries for delayed import history
+│   │   ├── TranscriptionRequest.swift     # Select audio and open it in Superwhisper
 │   │   ├── AppVocabulary.swift           # Accessibility-driven app vocabulary extraction
 │   │   ├── BrowserURLNormalization.swift # Browser URL normalization for trigger/url context
 │   │   ├── SmartInsertBoundary.swift     # Smart casing/punctuation/spacing boundary logic
@@ -59,7 +63,8 @@ src/
 │   │   ├── PasteDiagnostics.swift        # Privacy-safe paste event, clipboard, timing, and AX diagnostics
 │   │   └── UserDefaultsManager.swift     # Saved config-path persistence
 │   └── Networking/
-│       ├── SocketCommunication.swift     # Unix socket server and CLI command handling
+│       ├── SocketCommunication.swift     # Unix socket server, CLI commands, editor bootstrap
+│       ├── EditorServer.swift             # Authenticated loopback editor HTTP server and resources
 │       ├── UpdateCheckResult.swift       # Typed update-check outcomes and CLI/socket presentation
 │       └── VersionChecker.swift          # Update checks
 ├── macrowhisper-schema.json              # JSON schema for config editing/validation
@@ -67,6 +72,13 @@ src/
 ├── Package.swift                        # SwiftPM compile-check manifest; output is a developer binary under src/.build/
 └── Tests/                                # Focused regression tests for parser/runtime edge cases
 ```
+
+The root `editor/` directory contains the React/TypeScript configuration
+interface. Its connected editor serves and edits Defaults and all five action
+types through the daemon. The standalone
+Vite preview is fixture-backed. `npm --prefix editor run build` writes static assets to
+`.build/editor`; the daemon never runs Vite. See the [user editor guide](../editor.md)
+and [prototype guide](web-editor-prototype.md).
 
 ## Build topology
 
@@ -89,14 +101,22 @@ standalone runners in `src/Tests/` remain independent `swiftc` binaries. See
 the [SwiftPM compile check](README.md#swiftpm-compile-check) and [focused
 regression runners](README.md#focused-regression-runners) for the commands.
 
+The signed Xcode build copies `.build/editor` into
+`.build/local-xcode/Build/Products/<Configuration>/editor/` beside the binary.
+Release and installation packaging move that same resource tree into
+`share/macrowhisper/editor/`, with the schema at
+`share/macrowhisper/macrowhisper-schema.json` and the executable at
+`bin/macrowhisper`.
+
 ---
 
 ## Core Components
 
 ### 1. Main Application ([src/macrowhisper/main.swift](../../src/macrowhisper/main.swift))
 - Parses CLI commands, starts the socket server, and owns watcher lifecycle
-- Applies sequential startup migration to older config versions and adds missing clipboard marker and attachment paste settings when `defaults.autoUpdateConfig` is enabled
+- Applies sequential startup migration to older config versions when `defaults.autoUpdateConfig` is enabled; current versions receive missing clipboard marker and attachment paste fields without a backup
 - Exposes config utilities like `--update-config`, `--validate-config`, `--set-config`, and `--reset-config`
+- Exposes `--editor` / `-e` and `--editor url` / `-eu` to obtain a fresh authenticated editor link from the running daemon, plus grouped status, enable/disable, and port controls
 - Exposes runtime/action commands like `--exec-action`, `--run-auto`, `--get-action`, `--copy-action`, `--folder-name`, `--folder-path`, and `--mute-triggers`
 - Reinitializes watchers live when config path or watch path changes
 
@@ -106,7 +126,6 @@ regression runners](README.md#focused-regression-runners) for the commands.
 - Defines the full config model and sets `currentConfigVersion = 3`
 - Centralizes defaults and normalized persistence behavior for root defaults and all action types
 - Provides `clipboardAttachments` (default `false`) with nullable action overrides; the effective root setting applies to the full chain and enables native handoff independently of string-placeholder use
-- Provides insert overrides for `clipboardAttachmentsPaste` (default `false`) and `clipboardAttachmentsPasteDelay` (default `0.3` seconds)
 - All action types support `nextAction`, `inputCondition`, trigger fields, and per-action clipboard timing settings
 - Script-like actions (`shortcut`, `shell`, `AppleScript`) also support `scriptAsync` and `scriptWaitTimeout`
 - Reserved action templates are runtime-significant:
@@ -117,9 +136,12 @@ regression runners](README.md#focused-regression-runners) for the commands.
 #### [src/macrowhisper/Config/ConfigurationManager.swift](../../src/macrowhisper/Config/ConfigurationManager.swift)
 - Loads config from explicit path, saved path, or default path
 - Performs semantic validation, not just JSON decoding
-- Migrates version 1 → 2 → 3 sequentially when allowed, preserving legacy runtime output and immutable pre-version backups
+- Migrates version 1 → 2 → 3 sequentially when allowed, including canonical placeholder escapes for version 3
 - Preserves schema references and normalizes persisted config values
 - Reports detailed validation issues for `--validate-config`
+- Owns serialized configuration transactions used by CLI edits and the connected editor
+- Supplies revision-checked, typed snapshots and edits to the connected editor while preserving invalid-file fallback state separately
+- Separates disk validation and revision checks from runtime fallback loading
 
 ### 3. Recording / Watcher Pipeline
 
@@ -181,9 +203,12 @@ regression runners](README.md#focused-regression-runners) for the commands.
 - Handles overlap/pending-restore execution groups so chained or adjacent recordings do not corrupt each other
 - Filters duplicate/system clipboard writes and resets contaminated history after action execution
 - Treats `NSPasteboard.changeCount` as the operation boundary for ordered text/file-URL/PNG/TIFF representations; attachment retention is bounded to 64 MiB per image and 192 MiB total
-- Keeps the context payload separate from the original snapshot; successful eligible chains can hand attachments off even when `restoreClipboard` is `false`. A final watcher insert can opt into automatic pasting.
+- Keeps the context payload separate from the original snapshot; successful eligible chains can hand attachments off for manual paste even when `restoreClipboard` is `false`
 - Converts final file/raw-image/mixed handoff into one eager ordered Finder filename array from which AppKit synthesizes file URLs; raw PNG is validated and raw TIFF is normalized to PNG only at successful final handoff, in a managed cache that preserves existing current-clipboard files across restart, rejects stale references, reclaims interrupted empty generations, retains unreferenced files for 24 hours, and caps generated data at 1 GiB
 - Provides CLI-safe clipboard cleanup/restoration hooks used by socket commands
+
+#### [src/macrowhisper/Utils/AttachmentPasteSequence.swift](../../src/macrowhisper/Utils/AttachmentPasteSequence.swift)
+- Schedules individual file pastes and optional Return after a successful final watcher insert. It rechecks the focused field and clipboard ownership before dispatch and hands finalization back to the monitor.
 
 ### 6. Placeholder / Context System
 
@@ -216,10 +241,30 @@ regression runners](README.md#focused-regression-runners) for the commands.
   - unified action listing/get/remove/execute/copy
   - `--run-auto` with runtime-style resolution
   - `--meta` against latest result, recording folder name, folder path, or direct `meta.json`
+  - `--transcribe` for fresh transcription of existing or external audio
   - folder lookup commands (`--folder-name`, `--folder-path`)
+  - same-user editor bootstrap, preferred-port status, and live port changes
 - Preserves CLI clipboard behavior separately from watcher execution while matching chain-level restore semantics; pure CLI and `copyAction` do not perform attachment handoff, although supported original restoration may be shared
 
-### 8. Supporting Infrastructure
+#### [src/macrowhisper/Networking/EditorServer.swift](../../src/macrowhisper/Networking/EditorServer.swift)
+- Binds the local editor to `127.0.0.1`, trying the saved preferred port (default `49172`) before an OS-selected fallback; a live port change drains accepted requests before replacing the listener
+- Serves only the bundled `index.html` and `assets/` tree from the executable/resource layout
+- Exchanges same-user Unix-socket bootstrap tokens for expiring bearer sessions
+- Exposes authenticated configuration snapshots and revision-checked typed edits; `ConfigurationManager` remains the persistence owner
+- Owns the authenticated, single-operation native directory-picker bridge and returns only the user-selected path through short-lived polled status
+- Keeps disk validity and runtime fallback separate, and returns stable errors for stale revisions, invalid files, validation failures, and persistence failures
+
+### 8. Frontend editor
+
+#### [editor/src/App.tsx](../../editor/src/App.tsx) and [editor/src/store/apiStore.ts](../../editor/src/store/apiStore.ts)
+- Render Defaults and all five action types against the shared `EditorStore` contract
+- Use the live API adapter for a credential-bearing daemon URL and the fixture adapter for disconnected/prototype review
+- Queue mutations per tab, save choices immediately, and save text controls on blur while retaining dirty drafts on failure or conflict
+- Provide type-specific payload controls, including URL opening choices, Shortcut run modes, and multiline script source. Vite-preview data remains fixture-backed.
+- Poll authenticated snapshots so clean fields can follow external changes without replacing dirty drafts
+- Start and poll native folder selection in connected mode while keeping the fixture preview explicitly non-filesystem-backed
+
+### 9. Supporting Infrastructure
 - [src/macrowhisper/Utils/MainThreadRead.swift](../../src/macrowhisper/Utils/MainThreadRead.swift): bounded main-thread context reads with synchronized result publication and cancellation after timeout
 - [src/macrowhisper/Utils/RuntimeDiagnostics.swift](../../src/macrowhisper/Utils/RuntimeDiagnostics.swift): privacy-safe recording phase markers before work, before local autorelease cleanup, and after cleanup
 - [src/macrowhisper/Utils/SchemaManager.swift](../../src/macrowhisper/Utils/SchemaManager.swift): finds a local schema and manages `$schema` references without requiring network access
@@ -252,8 +297,8 @@ regression runners](README.md#focused-regression-runners) for the commands.
 ## Config Version 3 Notes
 
 - `configVersion: 3` is the current semantic baseline
-- Insert text and placeholder replacements distinguish `\n` line breaks from `\\n` literal text; JSON source escapes each backslash once more
-- Version migration preserves legacy output and creates an immutable backup before each version change
+- placeholder syntax uses `\n` for a line break and `\\n` for a literal `\n`; JSON source escapes each of those backslashes once more
+- version 1 and 2 files are normalized in memory for runtime compatibility. Automatic and explicit upgrades preserve an immutable snapshot for each format change before replacing the original file. See [versioning notes](../configuration.md#versioning-notes)
 - `null` means inherit from defaults or built-in behavior
 - `""` means intentionally empty
 - `.none` is reserved for action-template semantics, not for fields like `icon` or `moveTo`

@@ -19,23 +19,28 @@ private func getSortedRecordingDirectories(configManager: ConfigurationManager?)
     guard let configManager = configManager else { return [] }
 
     let expandedWatchPath = (configManager.config.defaults.watch as NSString).expandingTildeInPath
-    let recordingsPath = expandedWatchPath + "/recordings"
+    return sortedRecordingDirectories(in: URL(fileURLWithPath: expandedWatchPath + "/recordings"))
+}
 
+/// Collect resource values once per folder rather than requesting dates on every sort comparison.
+func sortedRecordingDirectories(in directory: URL) -> [URL] {
     guard let contents = try? FileManager.default.contentsOfDirectory(
-        at: URL(fileURLWithPath: recordingsPath),
+        at: directory,
         includingPropertiesForKeys: [.creationDateKey, .isDirectoryKey],
         options: .skipsHiddenFiles
     ) else {
         return []
     }
 
-    return contents
-        .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false }
-        .sorted {
-            let date1 = try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate
-            let date2 = try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate
-            return (date1 ?? .distantPast) > (date2 ?? .distantPast)
-        }
+    var dated: [(url: URL, date: Date)] = []
+    dated.reserveCapacity(contents.count)
+    for url in contents {
+        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .creationDateKey]),
+              values.isDirectory == true else { continue }
+        dated.append((url, values.creationDate ?? .distantPast))
+    }
+    dated.sort { $0.date > $1.date }
+    return dated.map(\.url)
 }
 
 /// Superwhisper meetings are not dictations. Other and missing kinds keep the
@@ -46,7 +51,7 @@ func isMeetingRecordingMetaJson(_ json: [String: Any]) -> Bool {
         .caseInsensitiveCompare("meeting") == .orderedSame
 }
 
-private func isMeetingRecording(at directoryPath: String) -> Bool {
+func isMeetingRecording(at directoryPath: String) -> Bool {
     let metaJsonPath = (directoryPath as NSString).appendingPathComponent("meta.json")
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: metaJsonPath)),
           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -79,8 +84,22 @@ func isValidRecordingMetaJson(_ json: [String: Any]) -> Bool {
     return true
 }
 
-private func isCompletedRecordingMetaJson(_ json: [String: Any]) -> Bool {
-    isValidRecordingMetaJson(json) && !RecordingMetadataSettlePolicy.shouldAwaitRealtimeFinalResult(in: json)
+private func isCompletedRecordingMetaJson(
+    _ json: [String: Any],
+    path: String,
+    lookup: (String) -> SuperwhisperImportLookup.Outcome = SuperwhisperImportLookup.lookup(recordingPath:)
+) -> Bool {
+    guard isValidRecordingMetaJson(json) else { return false }
+    guard RecordingMetadataSettlePolicy.shouldAwaitRealtimeFinalResult(in: json) else { return true }
+
+    // CLI selection is a snapshot. Only the watcher waits for late database writes.
+    switch lookup(path) {
+    case .imported: return true
+    case .live, .missing: return false
+    case .unavailable(let reason):
+        logWarning("[ImportLookup] CLI lookup failed (\(reason)). Keeping Realtime metadata requirements.")
+        return false
+    }
 }
 
 private func missingExpectedLLMResult(in json: [String: Any]) -> String? {
@@ -110,9 +129,10 @@ private func missingExpectedLLMResult(in json: [String: Any]) -> String? {
         : nil
 }
 
-func selectLatestValidRecordingReference(
-    from candidates: [(path: String, metaJson: [String: Any])]
-) -> LatestValidRecordingResolution {
+func selectLatestValidRecordingReference<Candidates: Sequence>(
+    from candidates: Candidates,
+    lookup: (String) -> SuperwhisperImportLookup.Outcome = SuperwhisperImportLookup.lookup(recordingPath:)
+) -> LatestValidRecordingResolution where Candidates.Element == (path: String, metaJson: [String: Any]) {
     var skippedNewerRecordings: [SkippedRecordingAwaitingLLMResult] = []
 
     for candidate in candidates {
@@ -120,7 +140,7 @@ func selectLatestValidRecordingReference(
             continue
         }
 
-        if isCompletedRecordingMetaJson(candidate.metaJson) {
+        if isCompletedRecordingMetaJson(candidate.metaJson, path: candidate.path, lookup: lookup) {
             return LatestValidRecordingResolution(
                 reference: ValidRecordingReference(path: candidate.path, metaJson: candidate.metaJson),
                 skippedNewerRecordings: skippedNewerRecordings
@@ -173,7 +193,7 @@ func getValidRecordingReferences(configManager: ConfigurationManager?) -> [Valid
               let data = try? Data(contentsOf: URL(fileURLWithPath: metaJsonPath)),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               !isMeetingRecordingMetaJson(json),
-              isCompletedRecordingMetaJson(json) else {
+              isCompletedRecordingMetaJson(json, path: directory.path) else {
             continue
         }
 
@@ -192,26 +212,15 @@ func getLatestValidRecordingReference(configManager: ConfigurationManager?) -> V
 /// Resolves the latest valid recording and reports any newer completed raw
 /// transcriptions that are still missing an expected LLM result.
 func getLatestValidRecordingResolution(configManager: ConfigurationManager?) -> LatestValidRecordingResolution {
-    var candidates: [(path: String, metaJson: [String: Any])] = []
-
-    for directory in getSortedRecordingDirectories(configManager: configManager) {
-        let metaJsonPath = directory.appendingPathComponent("meta.json").path
-        guard FileManager.default.fileExists(atPath: metaJsonPath),
-              let data = try? Data(contentsOf: URL(fileURLWithPath: metaJsonPath)),
+    let candidates = getSortedRecordingDirectories(configManager: configManager).lazy.compactMap {
+        directory -> (path: String, metaJson: [String: Any])? in
+        let metaJsonPath = directory.appendingPathComponent("meta.json")
+        guard let data = try? Data(contentsOf: metaJsonPath),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            continue
+            return nil
         }
-
-        if isMeetingRecordingMetaJson(json) {
-            continue
-        }
-
-        candidates.append((path: directory.path, metaJson: json))
-        if isCompletedRecordingMetaJson(json) {
-            return selectLatestValidRecordingReference(from: candidates)
-        }
+        return (directory.path, json)
     }
-
     return selectLatestValidRecordingReference(from: candidates)
 }
 
@@ -246,7 +255,7 @@ func resolveRecordingFolderPath(
               let data = try? Data(contentsOf: URL(fileURLWithPath: metaJsonPath)),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               !isMeetingRecordingMetaJson(json),
-              isCompletedRecordingMetaJson(json) else {
+              isCompletedRecordingMetaJson(json, path: directory.path) else {
             continue
         }
 

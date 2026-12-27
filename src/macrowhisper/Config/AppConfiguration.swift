@@ -45,15 +45,15 @@ func decodeMacrowhisperNewlineEscapes(_ value: String) -> String {
 }
 
 /// Converts raw control newlines in an Insert action to the canonical v3
-/// token. Existing backslash runs stay unchanged except when immediately
-/// before a raw LF, where they are doubled so decoding preserves them. This is
-/// a persistence-layer operation, not runtime escape decoding.
+/// token. Existing backslash runs stay unchanged except immediately before a
+/// raw LF, where they are doubled so decoding preserves them. This is a
+/// persistence-layer operation, not runtime escape decoding.
 func canonicalizeMacrowhisperInsertAction(_ value: String) -> String {
     var result = String()
     result.reserveCapacity(value.count)
 
-    // Unicode scalars distinguish CR from LF even when Swift would represent
-    // a CRLF pair as one extended grapheme Character.
+    // Unicode scalars distinguish CR from LF when Swift groups CRLF as one
+    // extended grapheme Character.
     let characters = Array(value.unicodeScalars)
     var index = 0
     while index < characters.count {
@@ -97,13 +97,13 @@ func canonicalizeLegacyMacrowhisperInsertAction(_ value: String) -> String {
             while index < characters.count, characters[index] == "\\" { index += 1 }
             let slashCount = index - start
             if index < characters.count, characters[index] == "n" {
-                // Legacy Insert execution replaced every matching \n pair,
-                // including one at the end of an even-length slash run.
-                // Encode that observed result through the v3 odd/even parser.
+                // Legacy Insert execution replaced every matching newline
+                // token, including one at the end of an even-length run.
+                // Encode that result through the v3 odd/even parser.
                 result += String(repeating: "\\", count: max(1, slashCount * 2 - 1)) + "n"
                 index += 1
             } else if index < characters.count, characters[index] == "\n" {
-                // A raw legacy LF already meant an LF. Keep any preceding
+                // A raw legacy LF already meant an LF. Preserve preceding
                 // literal backslashes while spelling it as a v3 token.
                 result += String(repeating: "\\", count: slashCount * 2 + 1) + "n"
                 index += 1
@@ -188,8 +188,8 @@ func canonicalizePlaceholderReplacementNewlines(_ action: String, legacy: Bool) 
     }
 
     func rewriteReplacement(_ value: String) -> String {
-        // Scalar iteration keeps the LF distinct in CRLF even though Swift's
-        // Character iterator groups that pair as one grapheme.
+        // Scalar iteration keeps LF distinct when Swift groups CRLF as one
+        // extended grapheme Character.
         let input = Array(value.unicodeScalars)
         var output = String()
         var index = 0
@@ -346,7 +346,9 @@ struct AppConfiguration: Codable {
     // Configuration semantics version
     // v1: legacy empty-string fallback behavior for some action-level string fields
     // v2: explicit empty-string semantics (null=inherits, ""=explicit empty)
-    // v3: Insert and placeholder replacement newline escapes are distinct from JSON escapes.
+    // v3: Insert action and cross-action placeholder replacement newline escapes.
+    // An odd run before the letter n is an LF token; an even run leaves a
+    // literal backslash followed by n.
     var configVersion: Int?
     static let currentConfigVersion = 3
 
@@ -794,7 +796,7 @@ struct AppConfiguration: Codable {
         var inputCondition: String?
         var nextAction: String?
         // --- Trigger fields for future extensibility ---
-        /// Voice trigger phrase (plain prefix; leading `*` suffix; `==...==` raw regex)
+        /// Voice trigger phrases (plain = prefix, leading `*` = suffix, `==...==` = raw regex)
         var triggerVoice: String?
         /// App trigger regex (matches app name or bundle ID)
         var triggerApps: String?
@@ -814,6 +816,7 @@ struct AppConfiguration: Codable {
         // Custom encoding to preserve null values and ensure trigger fields are always present
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
+            // Only the persistence layer knows whether this payload was edited.
             try container.encode(action, forKey: .action)
             try container.encode(icon, forKey: .icon)
             try container.encode(moveTo, forKey: .moveTo)
@@ -930,7 +933,7 @@ struct AppConfiguration: Codable {
         var inputCondition: String?
         var nextAction: String?
         // --- Trigger fields for future extensibility ---
-        /// Voice trigger phrase (plain prefix; leading `*` suffix; `==...==` raw regex)
+        /// Voice trigger phrases (plain = prefix, leading `*` = suffix, `==...==` = raw regex)
         var triggerVoice: String?
         /// App trigger regex (matches app name or bundle ID)
         var triggerApps: String?
@@ -1050,7 +1053,7 @@ struct AppConfiguration: Codable {
         var inputCondition: String?
         var nextAction: String?
         // --- Trigger fields for future extensibility ---
-        /// Voice trigger phrase (plain prefix; leading `*` suffix; `==...==` raw regex)
+        /// Voice trigger phrases (plain = prefix, leading `*` = suffix, `==...==` = raw regex)
         var triggerVoice: String?
         /// App trigger regex (matches app name or bundle ID)
         var triggerApps: String?
@@ -1168,7 +1171,7 @@ struct AppConfiguration: Codable {
         var inputCondition: String?
         var nextAction: String?
         // --- Trigger fields for future extensibility ---
-        /// Voice trigger phrase (plain prefix; leading `*` suffix; `==...==` raw regex)
+        /// Voice trigger phrases (plain = prefix, leading `*` = suffix, `==...==` = raw regex)
         var triggerVoice: String?
         /// App trigger regex (matches app name or bundle ID)
         var triggerApps: String?

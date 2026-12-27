@@ -46,7 +46,7 @@ class GlobalStateManager {
         get { queue.sync { _disableNotifications } }
         set { queue.async(flags: .barrier) { self._disableNotifications = newValue } }
     }
-    
+
     /// Applies startup notification policy synchronously.  The daemon may
     /// decide whether to show its one startup-only migration notice before
     /// asynchronous state updates have drained.
@@ -396,7 +396,7 @@ private func beginPersistentWatchPathRecovery() {
     let timer = Timer(timeInterval: 60, repeats: true) { _ in
         if attemptWatchPathRecovery(reason: "the recovery wait check found Superwhisper's folder") {
             stopPersistentWatchPathRecovery()
-            configManager.onConfigChanged?("watchPathChanged")
+            // The committed transaction publishes the configuration callback.
         } else if configuredRecordingsFolderExists() {
             stopPersistentWatchPathRecovery()
             configManager.onConfigChanged?("watchPathChanged")
@@ -417,18 +417,13 @@ private func attemptWatchPathRecovery(reason: String) -> Bool {
         return false
     }
 
-    var updatedConfig = configManager.config
-    updatedConfig.defaults.watch = recoveredWatchPath
-    configManager.config = updatedConfig
-
     do {
-        try configManager.saveConfig()
-        guard let savedConfig = configManager.loadConfig(),
-              savedConfig.defaults.watch == recoveredWatchPath else {
-            updatedConfig.defaults.watch = previousWatchPath
-            configManager.config = updatedConfig
-            logError("Recovered Superwhisper watch path could not be verified on disk")
-            return false
+        try configManager.mutateConfiguration(reason: "watchPathChanged") { candidate in
+            // Recovery was resolved from this path. A newer selection wins.
+            guard candidate.defaults.watch == previousWatchPath else {
+                throw ConfigurationManager.ConfigurationError.invalidJSON("Watch path changed during recovery")
+            }
+            candidate.defaults.watch = recoveredWatchPath
         }
         logInfo("Recovered Superwhisper watch path from '\(previousWatchPath)' to '\(recoveredWatchPath)' (\(reason))")
         notify(
@@ -437,8 +432,6 @@ private func attemptWatchPathRecovery(reason: String) -> Bool {
         )
         return true
     } catch {
-        updatedConfig.defaults.watch = previousWatchPath
-        configManager.config = updatedConfig
         logError("Failed to save recovered Superwhisper watch path: \(error.localizedDescription)")
         return false
     }
@@ -461,7 +454,7 @@ private func scheduleWatchPathRecovery(reason: String) {
             if attemptWatchPathRecovery(reason: reason) {
                 cancelWatchPathRecoveryRetries()
                 stopPersistentWatchPathRecovery()
-                configManager.onConfigChanged?("watchPathChanged")
+                // The committed transaction publishes the configuration callback.
                 return
             }
 
@@ -591,6 +584,10 @@ func rearmFilesystemWatchersAfterWake(versionChecker: VersionChecker? = nil) {
         logError("History manager not initialized. Cannot re-arm watchers after wake.")
         return
     }
+
+    // A recovery transaction also queues a configuration callback. This wake
+    // flow is already rebuilding the watcher for the committed path.
+    lastWatchPath = currentWatchPath
 
     if FileManager.default.fileExists(atPath: recordingsPath) {
         recordingsWatcher = makeRecordingsWatcher(basePath: currentWatchPath, historyManager: currentHistoryManager, versionChecker: versionChecker)
@@ -742,6 +739,76 @@ func stopSocketHealthMonitor() {
 // ---- QUICK COMMANDS: These should never start the daemon ----
 let args = CommandLine.arguments
 
+// Transcription is a single daemon request. Validate before other commands can
+// consume its arguments or start the daemon.
+if args.contains("--transcribe") {
+    suppressConsoleLogging = true
+    let arguments: [String: String]?
+    do {
+        arguments = try TranscriptionRequest.arguments(args, currentDirectory: FileManager.default.currentDirectoryPath)
+    } catch {
+        fputs("\(error.localizedDescription)\n", stderr)
+        exit(1)
+    }
+    guard let response = socketCommunication.sendCommand(.transcribe, arguments: arguments) else {
+        fputs("macrowhisper is not running. Start it first.\n", stderr)
+        exit(1)
+    }
+    guard response == "OK" else {
+        let message = response.hasPrefix("ERROR: ") ? String(response.dropFirst(7)) : response
+        fputs("\(message)\n", stderr)
+        exit(1)
+    }
+    print("Opened audio in Superwhisper.")
+    exit(0)
+}
+
+private struct EditorBootstrapCLIResponse: Decodable {
+    let address: String
+    let bootstrapURL: String
+    let expiresAt: TimeInterval
+}
+
+private func editorCommandFailure(_ message: String) -> Never {
+    fputs("\(message)\n", stderr)
+    exit(1)
+}
+
+private struct SocketEditorPortCLIDaemon: EditorPortCLIDaemon, EditorAccessCLIDaemon {
+    let communication: SocketCommunication
+
+    func probeDaemonStatus() -> EditorPortCLIDaemonStatus {
+        switch communication.probeDaemonStatus() {
+        case .running:
+            return .running
+        case .stopped:
+            return .stopped
+        case .ambiguous(let detail):
+            return .ambiguous(detail)
+        }
+    }
+
+    func getEditorPortStatus() -> String? {
+        communication.sendCommand(.editorPortStatus)
+    }
+
+    func setEditorPort(_ port: UInt16) -> String? {
+        communication.sendCommand(.setEditorPort, arguments: ["port": String(port)])
+    }
+
+    func resetEditorPort() -> String? {
+        communication.sendCommand(.resetEditorPort)
+    }
+
+    func getEditorAccessStatus() -> String? {
+        communication.sendCommand(.editorAccessStatus)
+    }
+
+    func setEditorEnabled(_ enabled: Bool) -> String? {
+        communication.sendCommand(enabled ? .enableEditor : .disableEditor)
+    }
+}
+
 // Handle verbose logging for quick commands too
 if args.contains("--verbose") {
     logger.setConsoleLogLevel(.debug)
@@ -764,6 +831,86 @@ if args.contains("--debug-ax-tree") {
     redactedLogsEnabled = false
     debugDumpFrontAppAccessibilityTree(maxDepth: 8)
     exit(0)
+}
+
+// Editor access can be switched without starting or restarting automation.
+do {
+    let handler = EditorAccessCLIHandler(
+        preferences: { UserDefaultsManager.shared },
+        daemon: { SocketEditorPortCLIDaemon(communication: SocketCommunication(socketPath: socketPath)) }
+    )
+    if let outcome = try handler.execute(arguments: Array(args.dropFirst())) {
+        switch outcome {
+        case .success(let output):
+            print(output)
+            exit(0)
+        case .failure(let message):
+            editorCommandFailure(message)
+        }
+    }
+} catch {
+    editorCommandFailure(error.localizedDescription)
+}
+
+// Editor-port preferences are quick commands. If the daemon is running,
+// apply the listener change there so UserDefaults is written only after a
+// successful rebind. Otherwise, save the value for its next start.
+do {
+    let handler = EditorPortCLIHandler(
+        preferences: { UserDefaultsManager.shared },
+        daemon: { SocketEditorPortCLIDaemon(communication: SocketCommunication(socketPath: socketPath)) }
+    )
+    if let outcome = try handler.execute(arguments: Array(args.dropFirst())) {
+        switch outcome {
+        case .success(let output):
+            print(output)
+            exit(0)
+        case .failure(let message):
+            editorCommandFailure(message)
+        }
+    }
+} catch {
+    editorCommandFailure(error.localizedDescription)
+}
+
+// Editor opening commands are deliberately handled before lock acquisition or
+// daemon startup. They must talk to the existing same-user daemon rather than
+// creating a second process with a competing configuration/socket.
+do {
+    if let editorCommand = try EditorCommandCLI.parse(arguments: Array(args.dropFirst())) {
+        guard UserDefaultsManager.shared.isEditorEnabled() else {
+            editorCommandFailure("The browser editor is disabled. Run --editor enable to turn it on.")
+        }
+        let editorCommunication = SocketCommunication(socketPath: socketPath)
+        guard let bootstrapResponse = editorCommunication.sendCommand(.editorBootstrap) else {
+            editorCommandFailure("The running macrowhisper daemon could not provide an editor URL. Start the daemon and try again.")
+        }
+        if bootstrapResponse.hasPrefix("ERROR:") {
+            editorCommandFailure(String(bootstrapResponse.dropFirst("ERROR:".count)).trimmingCharacters(in: .whitespaces))
+        }
+        guard let responseData = bootstrapResponse.data(using: .utf8),
+              let payload = try? JSONDecoder().decode(EditorBootstrapCLIResponse.self, from: responseData),
+              !payload.bootstrapURL.isEmpty,
+              URL(string: payload.bootstrapURL) != nil else {
+            editorCommandFailure("The running macrowhisper daemon could not provide an editor URL. Start the daemon and try again.")
+        }
+
+        if editorCommand == .printURL {
+            // This is intentionally the only command that prints the credential
+            // URL. It is supplied for scripts; --editor output remains a clean
+            // address and opens the browser directly.
+            print(payload.bootstrapURL)
+        } else {
+            guard let editorURL = URL(string: payload.bootstrapURL),
+                  NSWorkspace.shared.open(editorURL) else {
+                editorCommandFailure("Could not open the editor URL. Copy a fresh URL from --editor url into a browser.")
+            }
+            print("Opened the Macrowhisper editor at \(payload.address)")
+        }
+        exit(0)
+    }
+} catch {
+    editorCommandFailure(error.localizedDescription)
 }
 
 // Config management commands (work without daemon)
@@ -1610,8 +1757,8 @@ if args.count > 1 {
         "--reset-config", "--get-config", "--update-config", "--validate-config", "--schema-info",
         "--install-service", "--start-service", "--stop-service", "--restart-service", 
         "--uninstall-service", "--service-status", "--test-update-dialog", "--test-version", 
-        "--test-description", "--version-state", "--version-clear", "--debug-ax-tree"
-    ]
+        "--test-description", "--version-state", "--version-clear", "--debug-ax-tree",
+    ] + EditorCommandCLI.recognizedFlags + ["-ep"]
     let allValidCommands = validDaemonArgs + validQuickCommands + requireDaemonCommands
     
     // Check for unrecognized arguments (skip the program name at index 0)
@@ -1622,7 +1769,7 @@ if args.count > 1 {
         let arg = args[i]
         
         // Skip arguments that are values for flags (like paths after --config)
-        if i > 1 && (args[i-1] == "--config" || args[i-1] == "--set-config" || 
+        if i > 1 && (args[i-1] == "--config" || args[i-1] == "--set-config" ||
                      args[i-1] == "--add-url" || args[i-1] == "--add-shortcut" ||
                      args[i-1] == "--add-shell" || args[i-1] == "--add-as" ||
                      args[i-1] == "--add-insert" || args[i-1] == "--remove-action" || 
@@ -1700,6 +1847,16 @@ func printHelp() {
       -h, --help                    Show this help message
       -v, --version                 Show version information
       --debug-ax-tree               Dump front app AX tree to logs for diagnostics
+
+    EDITOR COMMANDS (links need a running daemon; settings also work without one):
+      -e, --editor                  Open the authenticated local configuration editor
+      --editor url, -eu             Print a fresh authenticated editor URL only
+      --editor status              Show saved access setting and actual listener address
+      --editor disable             Stop the browser listener and save the opt-out
+      --editor enable              Start the browser listener and clear the opt-out
+      --editor port, -ep           Show the preferred port and actual bound address
+      --editor port <port>         Save and apply a preferred loopback port (1024–65535)
+      --editor port reset          Return to the built-in preferred port (49172)
       
     CONFIG MANAGEMENT (work without running instance):
       --set-config <path>           Persist config path without starting daemon
@@ -1707,8 +1864,8 @@ func printHelp() {
       --reset-config                Persist default config path without starting daemon
                                     (if daemon is running, switches to it immediately)
       --get-config                  Show the currently saved config path
-      --update-config               Migrate configs, sort settings and add missing clipboard fields
-                                    (preserves existing settings)
+      --update-config               Migrate configurations, sort settings and add
+                                    missing clipboard fields
       --validate-config             Validate config and print detailed path-based issues
       --reveal-config               Open the configuration file in Finder
                                     (creates default config if none exists)
@@ -1718,7 +1875,7 @@ func printHelp() {
 
     SERVICE MANAGEMENT (allows users to run in bg - work without running instance):
       --install-service             Install a signed service copy in Application Support
-      --start-service               Start the service (installs if needed, stops existing daemon)
+      --start-service               Start or refresh the service (keeps an unchanged service running)
       --stop-service                Stop the service and any running daemon instances
       --restart-service             Refresh the service copy and restart after upgrades
       --uninstall-service           Stop and remove the service and its managed copy
@@ -1728,6 +1885,10 @@ func printHelp() {
       -s, --status                  Get the status of the running instance
       --reset-clipboard             Discard captured clipboard context and start fresh
                                     for the active recording or pre-recording buffer
+      --transcribe [<index|folderName|folderPath|audioPath>]
+                                    Ask Superwhisper to transcribe audio again (0 = latest)
+                                    Exact recording names take priority over indexes.
+                                    Use ./ for a file in the current directory.
 
     ACTION MANAGEMENT (require running instance):
       --get-action [<name>]         Get name of active action (if run without <name>)
@@ -1826,6 +1987,15 @@ func printHelp() {
       macrowhisper --list-actions
         # Lists all actions with their types (INSERT: name, URL: name, etc.)
 
+      macrowhisper --transcribe
+        # Reprocess the newest available recording, even if its transcript failed
+
+      macrowhisper --transcribe 1
+        # Reprocess the preceding recording with audio
+
+      macrowhisper --transcribe ~/Desktop/interview.mp3
+        # Open a file in Superwhisper. The watcher handles the new transcript.
+
       macrowhisper --folder-name 1
         # Gets the previous recording folder name (index 1)
 
@@ -1885,19 +2055,20 @@ if verboseLogging {
 configManager = ConfigurationManager(configPath: configPath)
 globalConfigManager = configManager
 
-// Apply muteNotifications before any startup migration notice. Legacy-version
-// reminders belong only to the daemon's genuine startup path.
+// Apply muteNotifications before any startup migration notice.  Configuration
+// managers are intentionally notification-free; only the daemon's genuine
+// startup path may announce a legacy file.
 var config = configManager.config
 globalState.setNotificationsDisabledSynchronously(config.defaults.muteNotifications)
 
-// Migrate older versions and keep settings in alphabetical order on startup.
+// Automatic updates sort current settings and add missing clipboard fields.
 let shouldAutoUpdateConfig = configManager.config.defaults.autoUpdateConfig
 if shouldAutoUpdateConfig {
     switch configManager.migrateConfigurationIfNeeded() {
     case .migrated:
-        logInfo("Configuration file automatically updated")
+        logInfo("Configuration automatically updated for configVersion \(AppConfiguration.currentConfigVersion)")
     case .alreadyCurrent:
-        logDebug("Configuration is already up to date; startup left it unchanged")
+        logDebug("Configuration is already current; startup left it unchanged")
     case .failed:
         logDebug("Configuration migration failed")
         if configManager.hasLegacyConfigOnDisk {
@@ -1951,9 +2122,8 @@ if runWatcher { logDebug("Watcher: \(watchFolderPath)/recordings") }
 // Server setup - only if jsonPath is provided
 // MARK: - Server and Watcher Setup
 
-// Start the socket server
-logDebug("About to start socket server...")
-socketCommunication.startServer(configManager: configManager)
+// Initialize dependencies before installing callbacks or accepting commands.
+let versionChecker = VersionChecker()
 
 // Add a deinit to stop the server and watchers when the app terminates
 defer {
@@ -2017,27 +2187,29 @@ if runWatcher {
 
 // Set up configuration change handler for live updates
 configManager.onConfigChanged = { reason in
+    // Use one accepted snapshot throughout this runtime reconfiguration.
+    let committedConfiguration = configManager.config
     // Store previous values to detect changes using thread-safe access
     let previousDisableUpdates = globalState.disableUpdates
     
     // Update global state variables using thread-safe operations
-    globalState.disableUpdates = configManager.config.defaults.disableUpdateCheck
-    globalState.disableNotifications = configManager.config.defaults.muteNotifications
-    redactedLogsEnabled = verboseLogging ? false : configManager.config.defaults.redactedLogs
+    globalState.disableUpdates = committedConfiguration.defaults.disableUpdateCheck
+    globalState.disableNotifications = committedConfiguration.defaults.muteNotifications
+    redactedLogsEnabled = verboseLogging ? false : committedConfiguration.defaults.redactedLogs
     
     // Apply clipboard buffer changes live to the global ClipboardMonitor
     if let watcher = recordingsWatcher {
-        let bufferSeconds = configManager.config.defaults.clipboardBuffer
+        let bufferSeconds = committedConfiguration.defaults.clipboardBuffer
         watcher.getClipboardMonitor().updateClipboardBuffer(seconds: bufferSeconds)
         
         // Apply clipboard ignore pattern changes live to the global ClipboardMonitor
-        let ignorePattern = configManager.config.defaults.clipboardIgnore ?? ""
+        let ignorePattern = committedConfiguration.defaults.clipboardIgnore ?? ""
         watcher.getClipboardMonitor().updateClipboardIgnore(pattern: ignorePattern)
 
         // Retain binary clipboard representations only when at least one
         // currently selectable root action can enable attachment handling.
         watcher.getClipboardMonitor().updateClipboardAttachments(
-            enabled: configManager.config.canCaptureClipboardAttachments
+            enabled: committedConfiguration.canCaptureClipboardAttachments
         )
     }
     
@@ -2051,7 +2223,7 @@ configManager.onConfigChanged = { reason in
     }
     
     // Handle watch path changes and validation
-    let currentWatchPath = expandTilde(configManager.config.defaults.watch)
+    let currentWatchPath = expandTilde(committedConfiguration.defaults.watch)
     let recordingsPath = "\(currentWatchPath)/recordings"
     let recordingsFolderExists = FileManager.default.fileExists(atPath: recordingsPath)
 
@@ -2127,8 +2299,117 @@ configManager.onConfigChanged = { reason in
 }
 
 
-// Initialize version checker
-let versionChecker = VersionChecker()
+// Accept commands only after the runtime configuration callback is installed.
+logDebug("About to start socket server...")
+let editorPortPreferences = UserDefaultsManager.shared
+let editorServer = EditorServer(
+    configManager: configManager,
+    preferredPort: editorPortPreferences.getEditorPort()
+)
+socketCommunication.setEditorBootstrapHandler { [weak editorServer] in
+    guard editorPortPreferences.isEditorEnabled() else {
+        return "ERROR: The browser editor is disabled. Run --editor enable to turn it on."
+    }
+    return editorServer?.bootstrapCLIResponse()
+}
+socketCommunication.setEditorPortHandlers(
+    status: { [weak editorServer, weak editorPortPreferences] in
+        guard let editorServer, let editorPortPreferences else { return nil }
+        let savedPort = editorPortPreferences.getSavedEditorPort()
+        let preferredPort = savedPort ?? UserDefaultsManager.defaultEditorPort
+        let preferenceSource = savedPort == nil ? "default" : "saved"
+        let actualPort = editorServer.port.map(String.init) ?? "unavailable"
+        let address = editorServer.cleanAddress ?? "unavailable"
+        return "Preferred editor port: \(preferredPort) (\(preferenceSource))\nActual bound port: \(actualPort)\nEditor address: \(address)"
+    },
+    update: { [weak editorServer, weak editorPortPreferences] rawPort, shouldReset in
+        guard let editorServer, let editorPortPreferences else {
+            return "ERROR: Editor listener is unavailable"
+        }
+
+        let requestedPort: UInt16
+        if shouldReset {
+            requestedPort = UserDefaultsManager.defaultEditorPort
+        } else if let rawPort, let port = EditorPortCLICommand.parsePort(rawPort) {
+            requestedPort = port
+        } else {
+            return "ERROR: Editor port must be a decimal integer from 1024 through 65535."
+        }
+
+        do {
+            if !editorServer.isRunning {
+                try editorServer.setPreferredPortWhileStopped(requestedPort)
+                if shouldReset {
+                    editorPortPreferences.resetEditorPort()
+                } else {
+                    _ = editorPortPreferences.setEditorPort(requestedPort)
+                }
+                let description = shouldReset
+                    ? "Preferred editor port reset to the built-in default \(requestedPort)."
+                    : "Preferred editor port saved as \(requestedPort)."
+                return "\(description)\nActual bound port: unavailable (editor listener is stopped)\nEditor address: unavailable"
+            }
+            let change = try editorServer.changePreferredPort(to: requestedPort)
+            if shouldReset {
+                editorPortPreferences.resetEditorPort()
+            } else {
+                _ = editorPortPreferences.setEditorPort(requestedPort)
+            }
+
+            let preferenceDescription = shouldReset
+                ? "Preferred editor port reset to the built-in default \(requestedPort)."
+                : "Preferred editor port saved as \(requestedPort)."
+            let fallbackDescription = change.usedFallback
+                ? " The preferred port is occupied, so the listener is using the available fallback port."
+                : ""
+            let addressGuidance = "Open tabs at the previous address may disconnect if the bound port changed; leave them open until any drafts are recovered."
+            return "\(preferenceDescription)\(fallbackDescription)\nActual bound port: \(change.actualPort)\nEditor address: \(change.address)\n\(addressGuidance)"
+        } catch {
+            return "ERROR: Could not change the editor port: \(error.localizedDescription)"
+        }
+    }
+)
+socketCommunication.setEditorAccessHandlers(
+    status: { [weak editorServer] in
+        guard let editorServer else { return nil }
+        let setting = editorPortPreferences.isEditorEnabled() ? "enabled" : "disabled"
+        let listener = editorServer.isRunning ? "running" : "stopped"
+        return "Editor status: \(setting)\nEditor listener: \(listener)\nEditor address: \(editorServer.cleanAddress ?? "unavailable")"
+    },
+    update: { [weak editorServer] enabled in
+        guard let editorServer else { return "ERROR: Editor listener is unavailable" }
+        do {
+            if enabled {
+                if !editorServer.isRunning {
+                    try editorServer.setPreferredPortWhileStopped(editorPortPreferences.getEditorPort())
+                    try editorServer.start()
+                }
+                editorPortPreferences.setEditorEnabled(true)
+                return "Editor status: enabled\nEditor listener: running\nEditor address: \(editorServer.cleanAddress ?? "unavailable")"
+            }
+            try editorServer.stopAfterDraining()
+            editorPortPreferences.setEditorEnabled(false)
+            return "Editor status: disabled\nEditor listener: stopped\nEditor address: unavailable"
+        } catch {
+            return "ERROR: Could not \(enabled ? "enable" : "disable") the browser editor: \(error.localizedDescription). The saved setting was not changed."
+        }
+    }
+)
+// The editor is auxiliary to transcription automation. If its listener or
+// resources are unavailable, keep the daemon and existing CLI/socket behavior
+// running and report the editor failure through logs.
+if editorPortPreferences.isEditorEnabled() {
+    do {
+        try editorServer.start()
+    } catch {
+        logWarning("Editor server unavailable; macrowhisper automation will continue: \(error.localizedDescription)")
+    }
+} else {
+    logInfo("Browser editor disabled by saved preference; automation will continue")
+}
+// Begin accepting CLI commands only after the initial editor preference has
+// been applied, so an arriving disable cannot race startup into a listener.
+socketCommunication.startServer(configManager: configManager)
 
 if !configuredRecordingsFolderExists() {
     beginPersistentWatchPathRecovery()

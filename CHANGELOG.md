@@ -2,28 +2,52 @@
 
 ## UNRELEASED
 
-### Added
-* Optional automatic attachment pasting for a successful final watcher insert. Enable `clipboardAttachments` and `clipboardAttachmentsPaste`, and adjust `clipboardAttachmentsPasteDelay` for the receiving app. Files are pasted in order before Return. The default remains manual handoff. See [attachment handoff](docs/clipboard-and-recordings.md#attachment-handoff).
-* Macrowhisper now recognizes CRA (`dk.kildahl.cra`) for [URL triggers](docs/triggers-and-conditions.md#triggerurls) and browser context.
-* Voice-only dictations can now include timed filename references with `clipboardAttachmentMarkers` and references to copied text with `clipboardContextMarkers`. Both default to off. Filename references require `clipboardAttachments`. Text references require `{{clipboardContext}}` in the template. Recordings with LLM output skip both. **For more accurate marker timing, turn off Silence removal in Superwhisper.** Removing pauses can shift inline references away from the words you were saying when you copied. See [clipboard markers](docs/clipboard-and-recordings.md#clipboard-markers).
+### Highlights
 
-### Changed
-* Configuration updates now sort settings alphabetically within `defaults` and each action. This also moves previously appended clipboard settings into place. With automatic updates disabled, run `macrowhisper --update-config` to apply the change.
-* **Check actions using `clipboardStacking: true`.** A single copied text item now gets `<clipboard-context-1>` tags just like the first of several items, even with markers off. Remove redundant XML wrappers or adjust regex rules that expect plain text. For a plain URL, path or script argument, set both `clipboardStacking` and `clipboardContextMarkers` to `false`. Empty context stays empty.
+* **Edit your configuration in a browser.** Run `macrowhisper -e` to edit Defaults and all five action types, with validation and Undo/Redo.
+* **Retry a failed transcription or import audio.** Run `macrowhisper --transcribe` for your latest recording, or pass an audio file such as `macrowhisper --transcribe ~/Desktop/interview.mp3`.
+* **Paste files and images automatically** after dictation, in the order you copied them, before an optional Return.
+* **Experimental clipboard markers** put filenames and text references where you mentioned them. **Turn off Silence removal in Superwhisper’s Advanced settings before recording.** Removing pauses can shift markers far from the words you were saying when you copied.
 
-### Improved
-* In supported browsers and Electron apps, smart insertion now uses Accessibility text markers when the editor reports missing or incomplete cursor information. If the paragraph appears to stop at the cursor, Macrowhisper checks the line to the left or right within the focused field. This can prevent extra periods, missing spaces, and incorrect capitalization when dictating mid-sentence.
-* `clipboardContextMarkers: true` now wraps a single clipboard value in numbered XML even with stacking off in CLI actions, LLM modes and recordings without word timing. Inline references still require timed voice-only dictation.
-* Clipboard markers estimate positions when several words share a zero-duration timestamp or a stretched word is followed by unusually compressed speech.
-* Clipboard markers prefer nearby sentence endings and commas. During an unusually long gap or word, they can move a little farther to a sentence ending followed by a clear pause.
-* Automatic configuration updates add missing clipboard marker settings to current files while preserving existing values. Only version changes create migration backups.
-* The background service now runs from a stable location in `~/Library/Application Support/Macrowhisper/runtime/` to help macOS retain Accessibility permission across Homebrew upgrades. Run `macrowhisper --restart-service` after upgrading. macOS may ask you to authorize the new location once.
-* `--service-status` now shows the CLI and running daemon versions, the service executable path, and when to restart to refresh the service copy.
+### Important when upgrading
 
-### Fixed
-* Smart casing now capitalizes dictation at empty graphical shell prompts when Accessibility reports decorative font symbols followed by blank terminal cells. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
-* Smart casing now treats an empty `❯` prompt as the start of a sentence and still recognizes text you’ve already typed after the prompt. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
-* Smart casing, spacing, and punctuation now treat a field as empty when its Accessibility value matches its placeholder and the cursor is at the end. This can prevent an unwanted lowercase letter or leading space in web apps. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
+* **Run `macrowhisper --restart-service` after updating.** macOS may ask you to grant Accessibility access once more. The [background service](https://github.com/ognistik/macrowhisper/blob/v2.4.0/docs/cli-reference.md#service-commands) now runs from a stable path under `~/Library/Application Support/Macrowhisper/runtime/bin/` so future Homebrew upgrades are less likely to require reauthorization.
+* **Check actions that use `clipboardStacking: true`.** Even one copied text item now comes wrapped in `<clipboard-context-1>` tags, including when markers are off. Remove duplicate wrappers and check regex rules that expect plain text. To keep a URL, path or script argument plain, set both `clipboardStacking` and `clipboardContextMarkers` to `false`. Empty context stays empty.
+
+### Local configuration editor
+
+* Open the [editor](https://github.com/ognistik/macrowhisper/blob/v2.4.0/docs/editor.md) with `macrowhisper -e` while the service is running. Use `macrowhisper -eu` for a private, single-use link to open in another browser. Changes save directly to your existing JSON file.
+* Edit Defaults and create, duplicate, rename or delete Inserts, URLs, Shortcuts, Shell and AppleScript actions. Choose the fallback action, link steps, set overrides and build conditions and triggers, including voice commands at the beginning or end of a dictation.
+* Insert and inspect placeholders, set escaping and XML formatting, and check patterns with Macrowhisper’s regex engine. Edit multiline scripts and configure how long to wait for them.
+* [Undo or redo](https://github.com/ognistik/macrowhisper/blob/v2.4.0/docs/editor.md#undo-and-redo) up to 100 saved changes per tab. Use the toolbar or ⌘Z and ⌘⇧Z outside text fields. Undoing a rename or deletion restores affected links. Reloading or detecting an external change clears that tab’s history.
+* If another app or tab changes the file, review the conflict before reapplying your draft. Older configurations stay read-only until you choose to upgrade. Invalid files stay intact. Active tabs renew their eight-hour sessions, and drafts remain available if a port change disconnects a tab.
+* The authenticated editor listens only on this Mac and is enabled by default. Use `--editor status`, `--editor disable` or `--editor enable` without interrupting automation. Check the port with `--editor port`, choose one with `--editor port 5200`, or restore the default with `--editor port reset`. If the port is busy, Macrowhisper selects an available one.
+
+### Clipboard and attachments
+
+* **[Automatic attachment pasting](https://github.com/ognistik/macrowhisper/blob/v2.4.0/docs/clipboard-and-recordings.md#automatic-attachment-pasting)** is optional. Enable `clipboardAttachments` on the first action and `clipboardAttachmentsPaste` on the final Insert, or set them in Defaults. After a successful, nonempty dictation insert, Macrowhisper pastes each file before Return. Adjust `clipboardAttachmentsPasteDelay` for slower apps (default 0.3 seconds). Manual pasting remains the default.
+* **Buffered copies count too.** To paste only files copied during the recording, set `defaults.clipboardBuffer` to `0`. If focus changes during automatic pasting, Macrowhisper stops the sequence and suppresses Return.
+* **[Experimental inline markers](https://github.com/ognistik/macrowhisper/blob/v2.4.0/docs/clipboard-and-recordings.md#clipboard-markers)** are off by default. Enable `clipboardAttachmentMarkers` with attachments to insert filenames like `[panel.png]`. Enable `clipboardContextMarkers` with `{{clipboardContext}}` to insert references like `[clipboard-context-1]` and put the copied text where the placeholder appears.
+* Inline placement uses word timing from voice-only dictation. It favors nearby sentence endings and commas and estimates positions when timestamps overlap. It skips recordings with AI output and actions run from the CLI. Text markers still number the copied text with XML tags in those cases, even with stacking off.
+
+### Transcription and recording history
+
+* [`--transcribe`](https://github.com/ognistik/macrowhisper/blob/v2.4.0/docs/cli-reference.md#transcribe-audio) asks Superwhisper for a fresh transcription, even when the original transcript failed. Choose the latest audio, an earlier recording by index or folder, or an audio file. The running service opens it directly in Superwhisper without requiring the Superwhisper CLI. The new transcription can trigger your usual actions.
+* Some imported Realtime dictations lack the timing field that signals a live recording has finished. Macrowhisper can now [check Superwhisper’s local recording history](https://github.com/ognistik/macrowhisper/blob/v2.4.0/docs/runtime.md#recording-readiness-and-arrival-boundaries) in read-only mode to confirm an import. The watcher retries delayed entries. If the database is unavailable or the import cannot be confirmed, normal metadata checks still apply and that recording may remain pending. AI modes still require their output.
+* Finding recent recordings now reads each folder’s creation date only once before sorting.
+
+### Smart insertion and browser support
+
+* Fixed unwanted lowercase letters at empty `❯` and decorated terminal prompts, and unwanted lowercase letters or spaces in web fields that report placeholder text as their value. Text you type after a prompt still counts as context. ([#35](https://github.com/ognistik/macrowhisper/issues/35))
+* In supported browsers and Electron apps, [smart insertion](https://github.com/ognistik/macrowhisper/blob/v2.4.0/docs/actions.md#insert-actions) can recover missing cursor context from Accessibility text markers. This helps prevent extra periods, missing spaces and incorrect capitalization mid-sentence.
+* CRA (`dk.kildahl.cra`) now supports URL triggers and browser context.
+
+### Configuration, installation and Alfred
+
+* The configuration format stays at **version 3**. Automatic updates and `--update-config` fill in missing clipboard settings and sort settings within Defaults and each action. Existing values stay intact. New marker and automatic paste options default to off, and action overrides inherit with `null`.
+* Only a [configuration format upgrade](https://github.com/ognistik/macrowhisper/blob/v2.4.0/docs/configuration.md#versioning-notes) creates a safety snapshot for each version crossed. Restarting the service, saving edits or updating Macrowhisper while staying on configuration version 3 creates no additional backups. If you manage upgrades manually, the service can remind you at startup when a format upgrade is available.
+* Homebrew and the script installer now include the editor alongside the schema. `--service-status` shows the CLI and running service versions, the executable path and when to restart.
+* **[Alfred workflow 1.1.0](https://github.com/ognistik/macrowhisper/blob/v2.4.0/alfred/README.md)** adds the `mw :` menu. Open the editor, copy a fresh link, manage the service or reveal your configuration. The `mw` external trigger accepts `editor-copy`, and workflow notifications can be turned off.
 
 ---
 ## [v2.3.1](https://github.com/ognistik/macrowhisper/releases/tag/v2.3.1) - 2026/11/19

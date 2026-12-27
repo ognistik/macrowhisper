@@ -42,8 +42,8 @@ no effect without a URL payload.
 | `restoreClipboardDelay` | number/null | Override clipboard restoration delay |
 | `clipboardStacking` | bool/null | Override clipboard stacking for this action and its chain |
 | `clipboardAttachments` | bool/null | Override attachment handoff for this action and its chain |
-| `clipboardAttachmentMarkers` | bool/null | Override [inline filename references](clipboard-and-recordings.md#clipboard-markers) for this chain. Requires attachment handoff. |
-| `clipboardContextMarkers` | bool/null | Number clipboard text with XML in this chain, including CLI actions. Add inline references in timed voice-only dictations. |
+| `clipboardAttachmentMarkers` | bool/null | Override [experimental inline filename references](clipboard-and-recordings.md#clipboard-markers) for this chain. Requires attachment handoff. |
+| `clipboardContextMarkers` | bool/null | Number clipboard text with XML in this chain, including CLI actions. Add experimental inline references in timed voice-only dictations. |
 | `scriptAsync` | bool/null | Override async behavior for Shortcut, shell, or AppleScript actions |
 | `scriptWaitTimeout` | number/null | Override how long Macrowhisper waits when `scriptAsync` is `false`; values below `0.1` seconds are clamped at runtime |
 | `inputCondition` | string/null | Apply some fields only in or outside input fields |
@@ -59,7 +59,7 @@ How to interpret those fields:
 - `null` on most boolean and number overrides means "use the default"
 - for `clipboardStacking`, `null` inherits `defaults.clipboardStacking`, while `true` and `false` explicitly override it
 - for `clipboardAttachments`, `null` inherits `defaults.clipboardAttachments`, while `true` and `false` explicitly override it for the full chain
-- both marker settings inherit their respective defaults when omitted or `null`. The root action controls the chain.
+- both marker settings inherit their respective defaults when omitted or `null`. The root action controls the chain. All five action types support these overrides.
 - for `icon` and `nextAction`, `null` means inherit, while `""` means intentionally empty
 - for `moveTo`, `null` or omission inherits `defaults.moveTo`, `""` keeps the recording folder in place even when that default is nonempty, and a nonempty path or `.delete` overrides the default
 - `trigger*` fields help Macrowhisper choose the action; a normal positive `triggerVoice` match also removes the spoken prefix, or a suffix marked with leading `*`, before the payload is expanded
@@ -96,10 +96,6 @@ An empty `icon` explicitly disables the icon for this action. `.none` is an acti
 
 Insert actions are for pasting or typing text into the current app.
 
-In configuration version 3, Macrowhisper newline syntax is separate from JSON
-escaping. See [action newline escaping](configuration.md#action-newline-escaping-in-version-3)
-for line breaks, literal backslashes, and migration from older versions.
-
 Extra insert-only fields:
 
 - `simKeypress`
@@ -133,7 +129,7 @@ Prompt delimiters such as `❯` are skipped when looking for preceding text. A p
 
 If an insert also chains with `nextAction`, any required `simReturn` happens before Macrowhisper starts the next step. Automatic attachment pasting applies only to a successful final nonempty insert. When enabled, it happens before Return. See [attachment handoff](clipboard-and-recordings.md#attachment-handoff) for timing and interruption behavior.
 
-The first action selected for a chain controls clipboard stacking and attachment collection for the whole chain. A later action's overrides for those settings take effect when that action is invoked as the root of a separate run. The final insert uses its own automatic-paste settings, inheriting the defaults when omitted or `null`.
+The first action selected for a chain controls clipboard stacking, attachment collection, and both marker settings for the whole chain. A later action's overrides for those settings take effect when that action is invoked as the root of a separate run. The final insert uses its own automatic-paste settings, inheriting the defaults when omitted or `null`.
 
 Examples:
 
@@ -196,8 +192,10 @@ example, a static `already%20encoded` stays that way while a dynamic value
 `a b/c` expands to `a%20b%2Fc`. `raw:` bypasses that placeholder encoding and
 can produce an invalid URL if the value is not safe for its position.
 
-Enter the complete address, not just a path or query. Non-web schemes such as
-`mailto:`, `tel:`, and app-specific schemes can also be used. Placeholder
+The editor labels the payload choices **Open a URL** and **Do nothing**. Enter
+the complete address, not just a path or query. A web address commonly starts
+with `https://`, but the editor does not require `://` or reject non-web
+schemes; `mailto:`, `tel:`, and app-specific schemes are also valid. Placeholder
 newlines and URL replacement behavior are described in [Placeholders and
 context](placeholders-and-context.md#escapes-and-replacement-line-breaks).
 
@@ -253,11 +251,14 @@ Examples:
 
 ### Shell actions
 
-Shell actions run Terminal commands.
+Shell actions run commands with Bash. Put ordinary text placeholders inside
+double quotes so that the [default shell escaping](editor.md#shortcut-shell-and-applescript-payloads)
+applies in the intended context. In the editor, type the quotes directly.
+The examples below escape them for JSON.
 
 | Field | Type | Typical values | Notes |
 | --- | --- | --- | --- |
-| `action` | string | `"echo '{{swResult}}' \| pbcopy"`, `".none"` | The shell command to run. |
+| `action` | string | `"echo \"{{swResult}}\" \| pbcopy"`, `".none"` | The shell command to run. |
 
 By default, shell actions launch asynchronously. If you want Macrowhisper to wait for completion before continuing, set `scriptAsync: false`.
 
@@ -265,7 +266,7 @@ Examples:
 
 ```json
 "copyResult": {
-  "action": "echo '{{swResult}}' | pbcopy",
+  "action": "echo \"{{swResult}}\" | pbcopy",
   "restoreClipboard": false,
   "triggerVoice": "copy result"
 }
@@ -273,7 +274,7 @@ Examples:
 
 ```json
 "logMode": {
-  "action": "echo 'Mode: {{modeName}} | Text: {{swResult}}' >> ~/Desktop/mw-log.txt"
+  "action": "echo \"Mode: {{modeName}} | Text: {{swResult}}\" >> ~/Desktop/mw-log.txt"
 }
 ```
 
@@ -296,6 +297,9 @@ Example:
 ```
 
 Context placeholders are escaped differently depending on action type. See [Escaping Rules](placeholders-and-context.md#escaping-rules).
+The [local editor](editor.md#shortcut-shell-and-applescript-payloads) provides
+run modes, multiline source editing, and placeholder escaping choices for
+these action types.
 
 ---
 

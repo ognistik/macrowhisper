@@ -12,15 +12,17 @@ For release-specific behavior, consult the documentation at that release's Git t
 
 1. [Getting started](getting-started.md): what Macrowhisper does, setup, and what happens after you dictate.
 2. [Configuration](configuration.md): the configuration structure, inheritance, special values, and every global default.
-3. [Actions](actions.md) and [triggers and conditions](triggers-and-conditions.md): choose what runs and when it runs.
-4. [Examples](examples.md): complete configurations and workflows to adapt.
+3. [Local configuration editor](editor.md): check listener status, set its port, open the authenticated local browser editor, edit Defaults and actions, use keyboard navigation, and recover from conflicts.
+4. [Actions](actions.md) and [triggers and conditions](triggers-and-conditions.md): choose what runs and when it runs.
+5. [Examples](examples.md): complete configurations and workflows to adapt.
 
 ## User reference
 
 | Document | What you will find |
 | --- | --- |
 | [Getting started](getting-started.md) | Capabilities, installation, essential Superwhisper settings, first use, and the recording-to-action sequence. |
-| [CLI reference](cli-reference.md) | Commands for configuration, services, and actions; runtime behavior matrix; `--meta`; updates; full uninstall. |
+| [Local configuration editor](editor.md) | Listener availability and port controls, authenticated loopback editor commands, keyboard navigation, Defaults and all five action types, save behavior, [Undo and Redo](editor.md#undo-and-redo), conflicts, invalid files, and resource layout. |
+| [CLI reference](cli-reference.md) | Commands for configuration, services, the editor subcommands, and actions; runtime behavior matrix; `--meta`; updates; full uninstall. |
 | [Configuration](configuration.md) | Top-level sections, defaults and action overrides, `null` and empty values, special action values, watch-folder recovery, and validation rules. |
 | [Actions](actions.md) | Insert, URL, Shortcut, shell, and AppleScript actions; shared and type-specific fields; `nextAction` chains; script output and wait behavior. |
 | [Triggers and conditions](triggers-and-conditions.md) | Voice, app, mode, and browser URL triggers; matching priority, exceptions, regex, `triggerLogic`, and `inputCondition`. |
@@ -37,9 +39,11 @@ For release-specific behavior, consult the documentation at that release's Git t
 - **Change a default or override one action:** read [configuration](configuration.md), then the relevant fields in [actions](actions.md).
 - **Use selected text, app information, or clipboard context:** read [placeholders and context](placeholders-and-context.md); use [clipboard and recordings](clipboard-and-recordings.md) for restoration and attachment behavior.
 - **Run several steps or reuse script output:** read [actions](actions.md), then [examples](examples.md).
+- **Retry a failed transcription or import audio** with [`--transcribe`](cli-reference.md#transcribe-audio).
 - **Run an action against an earlier recording:** read the `--meta` and recording-selection commands in the [CLI reference](cli-reference.md).
 - **Understand why an action did not run:** begin with [troubleshooting](troubleshooting.md), then check [triggers and conditions](triggers-and-conditions.md) and [runtime](runtime.md).
 - **Update or uninstall:** use the [CLI reference](cli-reference.md).
+- **Edit the live configuration in a browser:** use the [local configuration editor](editor.md), then return to the [configuration reference](configuration.md) for field semantics.
 - **Build a signed binary for manual testing:** use the [development guide](development/README.md).
 
 ## Development and maintenance
@@ -52,6 +56,8 @@ These pages describe implementation and contributor workflows. The user referenc
 | [Codebase map](development/codebase-map.md) | Source layout, component responsibilities, and where to make changes. |
 | [Processing flow](development/processing-flow.md) | Watchers, action selection and execution, clipboard synchronization, timing, and edge cases. |
 | [Releasing](development/releasing.md) | Release setup, preparation, preflight, signing and notarization, draft review, publication, and recovery. |
+| [Local editor prototype and connected preview](development/web-editor-prototype.md) | Run the fixture preview, understand live versus fixture mode, and review editor verification scenarios. |
+| [Local editor plan](development/web-editor-plan.md) | Approved editor design, connected action editors, architecture, packaging, and release verification. |
 
 Agents working on the repository should also read [AGENTS.md](../AGENTS.md). Version history is in the root [changelog](../CHANGELOG.md).
 

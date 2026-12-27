@@ -132,7 +132,9 @@ curl -L https://raw.githubusercontent.com/ognistik/macrowhisper/main/scripts/ins
 ```
 
 The script installs the prebuilt release version specified in the script and
-verifies its SHA-256 hash before copying the binary.
+verifies its SHA-256 hash before copying the binary. It also installs the JSON
+schema and local editor resources under the `share/macrowhisper` directory
+next to the selected `bin` directory; paths containing spaces are supported.
 
 ### Set up Superwhisper
 
@@ -155,7 +157,7 @@ Also configure Superwhisper's recording window and shortcut:
 | Cancel recording shortcut | **Escape (Esc)** | Macrowhisper sends Escape to close the recording window. |
 | Always close | **Off** | Lets Macrowhisper control when the window closes through `simEsc`. |
 
-If you enable [inline clipboard markers](clipboard-and-recordings.md#clipboard-markers), turn off **Silence removal** in Superwhisper before dictating. Removing pauses can shift word timestamps relative to your copies.
+If you enable [experimental inline clipboard markers](clipboard-and-recordings.md#clipboard-markers), turn off **Silence removal** in Superwhisper’s Advanced settings before dictating. Removing pauses can shift word timestamps relative to your copies.
 
 Keep Macrowhisper's built-in defaults for this setup: `simEsc: true`, `simKeypress: false`, and `restoreClipboard: true`. Action overrides and special payloads can change their effective behavior; the generated `autoPaste` action is explained under [First test](#first-test).
 
@@ -188,6 +190,22 @@ Check that it is running:
 ```bash
 macrowhisper --service-status
 ```
+
+### Optional: open the local configuration editor
+
+With the service running, open a fresh authenticated editor link:
+
+```bash
+macrowhisper --editor
+```
+
+Use `macrowhisper -e` as the short alias, or
+`macrowhisper --editor url` (`-eu`) to print the credential-bearing link
+without opening a browser. These commands contact the existing daemon and do
+not start or install a second service. The editor is local-only and writes
+Defaults, Inserts, URLs, Shortcuts, Shell, and AppleScript actions. The
+standalone Vite preview is fixture-backed. See the [local configuration editor guide](editor.md)
+for authentication, save behavior, conflicts, and invalid configuration files.
 
 ### First test
 
@@ -248,7 +266,9 @@ The short version:
   `llmResult` string
 - otherwise, it waits for a non-empty `result` string
 - with voice-only Realtime dictation on Superwhisper 3.4.0 or later, it
-  also waits for Superwhisper to finish writing the final transcript
+  also waits for Superwhisper to finish writing the final transcript.
+  [Confirmed file imports](runtime.md#recording-readiness-and-arrival-boundaries)
+  can omit the live timing marker
 - for the integrated S1 pair (`languageModelKey` `sl-1` and `modelKey` `sv-1`),
   a non-empty `llmResult` with an empty `result` gets a one-second settle grace
   period before processing

@@ -15,6 +15,12 @@ macrowhisper --reveal-config
 macrowhisper --validate-config
 macrowhisper --service-status
 macrowhisper --get-config
+macrowhisper --editor
+macrowhisper --editor url
+macrowhisper --editor status
+macrowhisper --editor disable
+macrowhisper --editor enable
+macrowhisper --editor port
 ```
 
 Short aliases are available for the common commands: `-h` is `--help`, `-v` is
@@ -68,8 +74,98 @@ Useful notes:
   opens it in Finder
 - `--validate-config` checks both JSON validity and config rules; an explicit
   `--config` path is validated for that command without being saved
-- `--update-config` migrates older configurations, adds missing clipboard settings,
-  and sorts the settings inside `defaults` and each action alphabetically
+- `--update-config` migrates older versions one at a time, adds missing clipboard settings, and sorts settings alphabetically inside `defaults` and each action. Each version upgrade keeps an immutable backup for that target version. Routine updates create no backup. See [configuration upgrades](configuration.md#versioning-notes).
+
+### Local configuration editor
+
+Editor hosting is enabled by default. Its preference is stored in macOS user
+defaults, outside the JSON configuration, and applies across all configuration
+paths. Availability changes apply immediately to a running daemon without
+restarting recording automation. If the daemon is stopped, the saved preference
+is used on its next start.
+
+```bash
+macrowhisper --editor status
+macrowhisper --editor disable
+macrowhisper --editor enable
+```
+
+`--editor disable` lets accepted requests finish, then stops the HTTP listener
+and invalidates outstanding bootstrap tokens and bearer sessions. If a request
+does not finish in time, the command fails and leaves the listener and saved
+preference unchanged. `--editor enable` starts the listener using
+the saved preferred port, with an OS-selected loopback port if that port is
+occupied. If startup fails, hosting remains disabled and the command reports
+the error. While hosting is disabled, `-e` and `-eu` report the disabled state
+instead of opening the editor or returning a URL.
+
+The browser-link commands contact the already-running daemon and require editor
+hosting to be enabled. They do not start a second daemon, install or modify a
+service, switch the configuration path, or fall back to the fixture preview:
+
+```bash
+# Start once if the service is not running
+macrowhisper --start-service
+
+# Open a fresh authenticated browser link
+macrowhisper --editor
+
+# Print only the fresh credential-bearing URL
+macrowhisper --editor url
+```
+
+`-e` is an alias for `--editor`, and `-eu` is an alias for `--editor url`.
+`--editor` opens the URL with the default browser and
+prints the clean loopback address that was opened. If opening the browser
+fails, use `--editor url` and paste that fresh URL into a browser.
+`--editor url` writes only the URL to standard output; failures go to
+standard error and return a nonzero status. Both commands require a reachable
+daemon; they do not start one automatically.
+If the editor page or a referenced built asset is missing, both commands fail
+with the missing resource named on standard error instead of returning a link.
+Use one editor opening command per invocation. `--editor` may be combined with
+`--verbose`; `--editor url` rejects extra arguments to keep its output
+URL-only.
+
+When enabled, the daemon binds the editor to `127.0.0.1`. It tries the saved
+preferred port, or `49172` by default, and uses an OS-selected available loopback port when that port is occupied. The
+URL always contains the actual port. The CLI obtains a short-lived, single-use
+bootstrap token through the same-user Unix socket. The browser exchanges the
+token from the URL fragment for a bearer session and removes the fragment from
+the address bar. Sessions are held in that tab's `sessionStorage` and expire
+after eight hours without authenticated activity; an active tab extends the
+idle deadline. They are invalidated when the editor is disabled, the listener
+changes port, or the daemon restarts. A clean-URL reload in the same tab normally
+remains connected while hosting is enabled; a new tab or expired session needs
+a fresh editor command. Browser tab restoration may restore a session. Treat
+the URL as a secret while it is valid.
+
+An editor port preference lives in macOS user defaults, outside the JSON
+configuration:
+
+```bash
+macrowhisper --editor port           # saved/default preference and actual address (-ep)
+macrowhisper --editor port 5200      # set preference; decimal port 1024...65535
+macrowhisper --editor port reset     # prefer built-in port 49172 again
+```
+
+`-ep` is an alias for `--editor port` with no port argument.
+
+Set and reset apply immediately to a running editor listener when hosting is
+enabled, without restarting the daemon's recording automation. With no daemon,
+they save the preference for the next start. Port preferences remain readable
+and settable while hosting is disabled; in that state, these commands only read
+or change the preferred port and never activate the listener. When enabled, the
+commands report the preferred port and actual bound address separately; an
+occupied preferred port yields a usable fallback address. If a rebind fails,
+the old listener and preference remain. An old tab may disconnect, so keep it
+open until any unsaved drafts are copied or reapplied after opening the current
+address with `-e` or `--editor url`.
+
+The connected editor writes Defaults, Inserts, URLs, Shortcuts, Shell, and
+AppleScript actions. The standalone Vite preview is the fixture-backed mode. See the
+[local configuration editor guide](editor.md) for the controls, inheritance,
+save timing, conflict handling, invalid-file behavior, and resource layout.
 
 ### Service commands
 
@@ -84,16 +180,25 @@ macrowhisper --service-status
 
 `--install-service` copies the signed executable to
 `~/Library/Application Support/Macrowhisper/runtime/bin/macrowhisper`, copies
-the available schema to `runtime/share/macrowhisper/`, and updates the
-launchd plist. `--start-service` refreshes the service copy and bootstraps
-the job; the top-level command also stops a manually running daemon first.
+the schema and editor assets to `runtime/share/macrowhisper/`, and updates the
+launchd plist. `--start-service` refreshes the service files and starts the job
+if needed. An unchanged running service stays running. If the files changed, it
+restarts the managed service. If no service is running, the command stops a
+reachable foreground daemon before starting the job.
 `--stop-service` stops both the launchd job and any daemon reachable through the
 local socket. `--restart-service` stops, waits briefly, and starts again using
 the refreshed copy. `--uninstall-service` stops the job and removes the plist
 and managed runtime directory. The original installation, config, and logs remain.
 
-The foreground command still runs the executable you invoke. The background
-copy has a stable path across upgrades. macOS may require Accessibility access
+`--service-status` reports the CLI version, the running service version when
+available, and the configured service executable path. It also indicates when
+the managed files need refreshing with `--restart-service`.
+
+The foreground command still runs the executable you invoke. Installing or
+starting the managed service requires the project’s signed executable. A
+SwiftPM build or a differently signed binary cannot install the service copy.
+The background copy has a stable path across upgrades. After upgrading, run
+`--restart-service` to refresh it. macOS may require Accessibility access
 for that path when migrating an existing service. See
 [service troubleshooting](troubleshooting.md#service-status-and-lifecycle).
 
@@ -130,6 +235,9 @@ macrowhisper --get-action [<name>] [--meta <value>]
 macrowhisper --get-icon
 macrowhisper --folder-name [<index>]
 macrowhisper --folder-path [<index>]
+
+# Request a fresh transcription
+macrowhisper --transcribe [<index|folderName|folderPath|audioPath>]
 
 # Set or clear the default action
 macrowhisper --action [<name>]
@@ -212,7 +320,45 @@ You can check mute state through `--status`.
 - `--exec-action` clears pending auto-return and scheduled-action state when no recording session is active. If a recording is active, it preserves that one-time state for the session.
 - if persistent trigger muting is already `true`, then `--mute-triggers <duration>` is ignored
 
-### `--meta`: use a different `meta.json`
+### Transcribe audio
+
+Use `--transcribe` to ask Superwhisper to transcribe audio again, even if the
+original recording has missing, malformed or incomplete metadata. The running
+Macrowhisper service opens the audio in Superwhisper with a request to keep
+your current app in front. No Superwhisper CLI installation is needed.
+
+```bash
+macrowhisper --transcribe                         # newest usable recording
+macrowhisper --transcribe 1                       # previous recording with audio
+macrowhisper --transcribe 1797816515              # exact recording folder name
+macrowhisper --transcribe ~/Archive/1797816515    # folder path
+macrowhisper --transcribe "./Interview 1.mp3"     # audio file
+```
+
+- Without an argument, Macrowhisper looks in the configured `recordings` directory,
+  newest folder creation date first. Indexes start at `0`. Known meetings and
+  folders without nonempty audio are skipped. A failed transcription still
+  counts, so indexes can differ from `--folder-name` and `--folder-path`.
+- An exact recording folder name takes precedence over an index, including
+  for numeric names. An explicit folder can be a meeting. If the selected
+  folder has no usable audio, the request fails without choosing another one.
+- Use a slash, a leading dot or `~` to indicate a path. Relative paths use the
+  calling directory. Use `./clip.wav` for a file in that directory.
+- A folder lookup prefers `output.ogg`, then `output.wav`, then the first other
+  nonempty audio file in filename order. You can also specify an OGG, WAV,
+  MP3, M4A or other macOS-recognized audio file directly. Superwhisper must
+  support the file and your account must have file transcription available.
+- If a recording appears to be in progress or the file changes during the
+  stability check, wait until recording finishes before trying again.
+
+Success confirms that macOS opened the audio in Superwhisper. Transcription
+and action execution happen afterward. The watcher handles the new recording
+with its usual [readiness and action rules](runtime.md#recording-readiness-and-arrival-boundaries),
+including any pending one-time action. The new session captures its own
+context. To run an action using an existing transcript, use `--run-auto` with
+an optional `--meta` instead.
+
+### Meta: use a different `meta.json`
 
 By default, action commands use the latest valid, eligible Superwhisper result.
 Recordings whose metadata `kind`, after trimming surrounding whitespace,
@@ -340,6 +486,12 @@ Macrowhisper has four main parts:
 - the executable itself
 - usually installed by Homebrew or at `/usr/local/bin/macrowhisper`
 
+**Editor resources**
+
+- the JSON schema and bundled browser files
+- usually installed by Homebrew at `/opt/homebrew/share/macrowhisper` or
+  `/usr/local/share/macrowhisper`, alongside the selected `bin` prefix
+
 **Your config files**
 
 - your settings and preferences
@@ -370,7 +522,14 @@ If you installed with the script:
 ```bash
 macrowhisper --uninstall-service
 sudo rm -f /usr/local/bin/macrowhisper
+sudo rm -rf /usr/local/share/macrowhisper
 ```
+
+For a custom script-install directory, remove only the matching binary and
+owned resource root: if `BIN_DIR` was `/path/with spaces/bin`, remove
+`/path/with spaces/bin/macrowhisper` and
+`/path/with spaces/share/macrowhisper`. The installer never owns or removes
+the rest of the prefix.
 
 ### Step 3: Complete data cleanup
 
