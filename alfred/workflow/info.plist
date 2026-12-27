@@ -676,6 +676,12 @@ fi</string>
 
 This Alfred workflow lets you run your [Macrowhisper](https://by.afadingthought.com/macrowhisper) actions directly, using your voice input from Superwhisper. It’s built to complement Macrowhisper's CLI and [Superwhisper](https://superwhisper.com/?via=robert), so you can schedule actions, execute with the last result, or set an action as active so that future dictations continue to run through it.
 
+### New in 1.1.0
+
+Update to Macrowhisper 2.4.0 or later and run `macrowhisper --restart-service` once after upgrading. If macOS asks for Accessibility access, authorize the new service copy.
+
+Type `mw :` and choose **Open Editor** to edit Defaults and all five action types in your browser. **Copy Editor Link** creates a private, single-use link for another browser. The same menu lets you start, stop or restart the service and reveal the configuration in Finder. Turn off **Notifications** in the workflow settings for quieter operation.
+
 ### What you can do
 - **Schedule &amp; Dictate**: Schedule an action in Macrowhisper and immediately start dictation with Superwhisper, sending the new transcription to that action.
 - **Schedule Only**: Schedule an action now; start dictation yourself when you’re ready (scheduled actions have a default timeout setting of 5 seconds in Macrowhisper). This and the above may be the most useful.
@@ -710,7 +716,7 @@ Set these in the workflow’s configuration:
 ### Service and editor tools
 Type your workflow keyword (default `mw`) followed by `:` to see the tools menu immediately. All tools are listed; the workflow checks availability when you select one. **Open Editor** opens a fresh authenticated browser session. **Copy Editor Link** copies a fresh, short-lived, one-use link. Treat the copied link as a secret.
 
-Open Editor and Copy Editor Link require a running daemon and ready editor listener; failed commands report why. If editor hosting is disabled, use the CLI to change that preference; this workflow does not offer an enable control. **Start Service** leaves an already running Macrowhisper alone. **Stop Service** reports when nothing is running. **Restart Service** requires a loaded launchd job. **Reveal Configuration** opens the effective Macrowhisper configuration in Finder.
+Open Editor and Copy Editor Link require a running daemon and ready editor listener; failed commands report why. If hosting is disabled, run `macrowhisper --editor enable` in Terminal. **Start Service** leaves an already running Macrowhisper alone. **Stop Service** reports when nothing is running. **Restart Service** requires a loaded launchd job. **Reveal Configuration** opens the effective Macrowhisper configuration in Finder.
 
 The existing external trigger `mw` accepts `editor-copy` to copy a fresh editor link. With no argument, it keeps opening the action menu. Open Editor remains available in the tools menu or through `macrowhisper --editor`. These commands require the Macrowhisper CLI on Alfred’s PATH.
 
@@ -1170,7 +1176,7 @@ The existing external trigger `mw` accepts `editor-copy` to copy a fresh editor 
 	<key>variablesdontexport</key>
 	<array/>
 	<key>version</key>
-	<string>1.0.2</string>
+	<string>1.1.0</string>
 	<key>webaddress</key>
 	<string>https://github.com/ognistik/macrowhisper/tree/main/alfred</string>
 </dict>

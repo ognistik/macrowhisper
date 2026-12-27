@@ -6,6 +6,12 @@
 
 This Alfred workflow lets you run your [Macrowhisper](https://by.afadingthought.com/macrowhisper) actions directly, using your voice input from [Superwhisper](https://superwhisper.com/?via=robert). It’s built to complement Macrowhisper's CLI and Superwhisper, so you can schedule actions, execute with the last result, or set an action as active so that future dictations continue to run through it.
 
+### New in 1.1.0
+
+Update to Macrowhisper 2.4.0 or later and run `macrowhisper --restart-service` once after upgrading. If macOS asks for Accessibility access, authorize the new service copy.
+
+Type `mw :` and choose **Open Editor** to edit Defaults and all five action types in your browser. **Copy Editor Link** creates a private, single-use link for another browser. The same menu lets you start, stop or restart the service and reveal the configuration in Finder. Turn off **Notifications** in the workflow settings for quieter operation.
+
 ### What you can do
 - **Schedule & Dictate**: Schedule an action in Macrowhisper and immediately start dictation with Superwhisper, sending the new transcription to that action.
 - **Schedule Only**: Schedule an action now; start dictation yourself when you’re ready (**scheduled actions have a default timeout setting of 5 seconds in Macrowhisper which can be customized in the config)**. This and the above may be the most useful.
