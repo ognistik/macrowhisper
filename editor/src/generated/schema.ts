@@ -250,7 +250,7 @@ export const defaultsSchema = {
       "boolean",
       "null"
     ],
-    "description": "For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording. null or omitted = use built-in default (false).",
+    "description": "For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. Inline placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording to keep markers aligned. null or omitted = use built-in default (false).",
     "default": false
   },
   "clipboardContextMarkers": {
@@ -258,7 +258,7 @@ export const defaultsSchema = {
       "boolean",
       "null"
     ],
-    "description": "Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording. null or omitted = use built-in default (false).",
+    "description": "Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. Inline placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording to keep markers aligned. null or omitted = use built-in default (false).",
     "default": false
   },
   "clipboardBuffer": {
@@ -425,7 +425,7 @@ export const insertSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. Inline placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording to keep markers aligned.",
     "default": null
   },
   "clipboardContextMarkers": {
@@ -433,7 +433,7 @@ export const insertSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. Inline placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording to keep markers aligned.",
     "default": null
   },
   "nextAction": {
@@ -689,7 +689,7 @@ export const urlSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. Inline placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording to keep markers aligned.",
     "default": null
   },
   "clipboardContextMarkers": {
@@ -697,7 +697,7 @@ export const urlSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. Inline placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording to keep markers aligned.",
     "default": null
   },
   "nextAction": {
@@ -916,7 +916,7 @@ export const shortcutSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. Inline placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording to keep markers aligned.",
     "default": null
   },
   "clipboardContextMarkers": {
@@ -924,7 +924,7 @@ export const shortcutSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. Inline placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording to keep markers aligned.",
     "default": null
   },
   "nextAction": {
@@ -1137,7 +1137,7 @@ export const shellSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. Inline placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording to keep markers aligned.",
     "default": null
   },
   "clipboardContextMarkers": {
@@ -1145,7 +1145,7 @@ export const shellSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. Inline placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording to keep markers aligned.",
     "default": null
   },
   "nextAction": {
@@ -1359,7 +1359,7 @@ export const appleScriptSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "description": "Override clipboardAttachmentMarkers for this action and its chain. null or omitted = use defaults.clipboardAttachmentMarkers. For timed voice dictations, insert [filename.ext] references in the result for eligible clipboard attachments. Requires clipboardAttachments. Inline placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording to keep markers aligned.",
     "default": null
   },
   "clipboardContextMarkers": {
@@ -1367,7 +1367,7 @@ export const appleScriptSchema = {
       "boolean",
       "null"
     ],
-    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. For more accurate inline marker timing, turn off Silence removal in Superwhisper before recording.",
+    "description": "Override clipboardContextMarkers for this action and its chain. null or omitted = use defaults.clipboardContextMarkers. Wrap clipboardContext in numbered XML even for a single copy, including CLI and LLM actions. Timed voice-only dictations also insert [clipboard-context-N] references. Inline placement is experimental. Turn off Silence removal in Superwhisper’s Advanced settings before recording to keep markers aligned.",
     "default": null
   },
   "nextAction": {

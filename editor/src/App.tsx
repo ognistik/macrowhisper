@@ -237,7 +237,7 @@ const defaultFieldLayouts: Partial<Record<string, DefaultFieldLayoutGroup[]>> = 
     { key: 'capture', label: 'Capture and filter', description: 'Control which recent clipboard changes Macrowhisper can use as context.', fields: ['clipboardBuffer', 'clipboardIgnore'] },
     { key: 'context', label: 'Clipboard context', description: 'Choose how eligible text and attachments are collected for an action chain.', fields: ['clipboardStacking', 'clipboardAttachments'] },
     { key: 'paste', label: 'Attachment pasting', description: 'Optionally paste captured files in order after a successful final Insert, before Return. Buffered files are included.', fields: ['clipboardAttachmentsPaste', 'clipboardAttachmentsPasteDelay'] },
-    { key: 'markers', label: 'Inline markers', description: 'Inline references require timed voice dictation without language model output. For better timing, turn off Silence removal in Superwhisper before recording.', fields: ['clipboardAttachmentMarkers', 'clipboardContextMarkers'] },
+    { key: 'markers', label: 'Inline markers', description: 'Experimental inline references require timed voice dictation without language model output. For accurate timing, turn off Silence removal in Superwhisper’s Advanced settings before recording.', fields: ['clipboardAttachmentMarkers', 'clipboardContextMarkers'] },
     { key: 'restore', label: 'After the action chain', description: 'Choose whether and when the original clipboard returns.', fields: ['restoreClipboard', 'restoreClipboardDelay'] },
   ],
   scripts: [
@@ -269,8 +269,8 @@ const defaultFieldLabels: Record<string, { label: string; description: string }>
   scriptAsync: { label: 'Run scripts asynchronously', description: 'Continue immediately instead of waiting for a script.' },
   scriptWaitTimeout: { label: 'Script wait timeout', description: 'Default maximum wait when a script action runs synchronously.' },
   clipboardStacking: { label: 'Stack clipboard context', description: 'Keep eligible copies in order. Even one text item gets numbered XML tags.' },
-  clipboardAttachmentMarkers: { label: 'Clipboard attachment markers', description: 'Show filenames in voice-only dictations. Requires clipboard attachments.' },
-  clipboardContextMarkers: { label: 'Clipboard context markers', description: 'Wrap {{clipboardContext}} in numbered XML, including in CLI actions. Timed voice-only dictations also get inline references.' },
+  clipboardAttachmentMarkers: { label: 'Clipboard attachment markers', description: 'Experimental. Show filenames in voice-only dictations. Requires clipboard attachments. Turn off Silence removal in Superwhisper’s Advanced settings for accurate timing.' },
+  clipboardContextMarkers: { label: 'Clipboard context markers', description: 'Wrap {{clipboardContext}} in numbered XML, including in CLI actions. Experimental inline references in timed voice-only dictations work best with Silence removal off in Superwhisper’s Advanced settings.' },
   clipboardAttachments: { label: 'Clipboard attachments', description: 'Allow supported files and images during handoff.' },
   clipboardAttachmentsPaste: { label: 'Paste clipboard attachments', description: 'Paste captured files in order after a successful final Insert, before Return. Requires clipboard attachments.' },
   clipboardAttachmentsPasteDelay: { label: 'Attachment paste delay', description: 'Wait before the first paste and between files. The effective minimum is 0.05 seconds.' },
@@ -297,8 +297,8 @@ const actionFieldLabels: Record<string, { label: string; description: string }> 
   restoreClipboard: { label: 'Restore clipboard', description: 'Override clipboard restoration for this action chain.' },
   restoreClipboardDelay: { label: 'Clipboard restore delay', description: 'Override the delay before clipboard restoration.' },
   clipboardStacking: { label: 'Stack clipboard context', description: 'Override stacking for the chain rooted at this action.' },
-  clipboardAttachmentMarkers: { label: 'Clipboard attachment markers', description: 'Show filenames in voice-only dictations. Requires clipboard attachments. For better timing, turn off Silence removal in Superwhisper.' },
-  clipboardContextMarkers: { label: 'Clipboard context markers', description: 'Wrap {{clipboardContext}} in numbered XML, including in CLI actions. Timed voice-only dictations also get inline references. For better timing, turn off Silence removal in Superwhisper.' },
+  clipboardAttachmentMarkers: { label: 'Clipboard attachment markers', description: 'Experimental. Show filenames in voice-only dictations. Requires clipboard attachments. Turn off Silence removal in Superwhisper’s Advanced settings for accurate timing.' },
+  clipboardContextMarkers: { label: 'Clipboard context markers', description: 'Wrap {{clipboardContext}} in numbered XML, including in CLI actions. Experimental inline references in timed voice-only dictations work best with Silence removal off in Superwhisper’s Advanced settings.' },
   clipboardAttachments: { label: 'Clipboard attachments', description: 'Override attachment capture for the chain rooted at this action.' },
   clipboardAttachmentsPaste: { label: 'Paste clipboard attachments', description: 'Paste captured files in order when this is the successful final Insert, before Return. Requires clipboard attachments on the root action.' },
   clipboardAttachmentsPasteDelay: { label: 'Attachment paste delay', description: 'Override the wait before the first paste and between files. The effective minimum is 0.05 seconds.' },
@@ -2836,7 +2836,7 @@ function LegacyMigrationBanner({ snapshot, status, error, canUpdate, onUpdate }:
     <ExclamationTriangleIcon aria-hidden="true" />
     <div className="legacy-migration-copy">
       <h2 id="legacy-migration-title">Update required before editing</h2>
-      <p id="legacy-migration-description">This v1/v2 configuration is running in compatibility mode, so the editor is read-only. Update it to version 3 to use the workspace. Macrowhisper creates a backup beside <code>{snapshot.path.split('/').filter(Boolean).pop() || 'your configuration file'}</code> before migrating, and this explicit update does not change the automatic update setting.</p>
+      <p id="legacy-migration-description">This v1/v2 configuration is running in compatibility mode, so the editor is read-only. Update it to version 3 to use the workspace. Macrowhisper saves one backup per format upgrade beside <code>{snapshot.path.split('/').filter(Boolean).pop() || 'your configuration file'}</code>. Updating now leaves your automatic update setting unchanged.</p>
       {error && <span className="legacy-migration-error" role="status">{error}</span>}
       <div className="legacy-migration-actions">
         <button type="button" className="primary-button compact" onClick={onUpdate} disabled={!canUpdate || updating}>{updating ? 'Updating to version 3…' : 'Update to version 3'}</button>
